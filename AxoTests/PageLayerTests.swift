@@ -4,18 +4,17 @@ import Testing
 import WebKit
 @testable import Axo
 
-/// Where the page sits in the real browser window (#67), which these tests host in: with the
-/// navigation bar in the sidebar, the window has no toolbar: the page reaches the window's top
-/// edge with the sidebar shown, and is a card inset 8 pt with it hidden; with the sidebar's
-/// address bar hidden, the toolbar
-/// comes back and the page sits below it, never under it (a visible toolbar takes every click in
-/// its 52 pt). Checked here
+/// Where the page sits in the real browser window (#67), which these tests host in: the page is a
+/// card inset 8 pt from the window's edges and the sidebar, as in Arc, in every layout. With the
+/// navigation bar in the sidebar the window has no toolbar, so the card starts 8 pt below the
+/// window's top; with the sidebar's address bar hidden, the toolbar comes back and the page sits
+/// below it, never under it (a visible toolbar takes every click in its 52 pt). Checked here
 /// rather than in a UI test because the hosted runner's accessibility reports a web view's frame
 /// without following the layout.
 @MainActor
 @Suite(.serialized)
 struct PageLayerTests {
-    @Test func thePageReachesTheWindowsTopUnlessTheToolbarShows() async throws {
+    @Test func thePageIsACardInsetFromTheWindowUnlessTheToolbarShows() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
         let split = try #require(Self.splitController(in: window.contentView))
@@ -29,17 +28,23 @@ struct PageLayerTests {
         #expect(tabID != nil, "A tab opened")
         let top = window.frame.height
         // In window coordinates, which count up from the bottom: the page's top is its maxY.
-        try await Self.waitUntil("the page reaches the window's top") {
-            Self.pageFrame(in: window).map { abs($0.maxY - top) < 1 } ?? false
+        let width = window.contentView?.bounds.width ?? window.frame.width
+        let sidebarWidth = sidebar.viewController.view.frame.width
+        // A card 8 pt from the window's top, right, and bottom edges, and from the sidebar.
+        try await Self.waitUntil("the page is a card inset beside the sidebar") {
+            Self.pageFrame(in: window).map {
+                abs($0.maxY - (top - 8)) < 1 && abs($0.maxX - (width - 8)) < 1 && abs($0.minY - 8) < 1
+                    && abs($0.minX - (sidebarWidth + 8)) < 2
+            } ?? false
         }
 
         // Hidden, the sidebar floats in from the edge instead, and no toolbar comes back
         // (part 3 of #67).
         split.toggleSidebar(nil)
         try await Self.waitUntil("the sidebar collapses") { sidebar.isCollapsed }
-        // Hidden, the page is a card inset 8 pt from every edge of the window, on the Space's
-        // theme, whose margin moves the window.
-        try await Self.waitUntil("the page becomes a card inset from the window's edges") {
+        // Hidden, the card is inset 8 pt from every edge of the window, on the Space's theme,
+        // whose margin moves the window.
+        try await Self.waitUntil("the card is inset from the window's edges") {
             Self.pageFrame(in: window).map { abs($0.maxY - (top - 8)) < 1 && abs($0.minX - 8) < 1 && abs($0.minY - 8) < 1 } ?? false
         }
         split.toggleSidebar(nil)
@@ -51,14 +56,14 @@ struct PageLayerTests {
             Self.pageFrame(in: window).map { $0.maxY <= top - 40 } ?? false
         }
         model.setSidebarAddressBarShown(true)
-        try await Self.waitUntil("the page reaches the top again") {
-            Self.pageFrame(in: window).map { abs($0.maxY - top) < 1 } ?? false
+        try await Self.waitUntil("the card starts 8 pt below the top again") {
+            Self.pageFrame(in: window).map { abs($0.maxY - (top - 8)) < 1 } ?? false
         }
         if let tabID { await model.closeTab(tabID) }
     }
 
-    /// Above the page (#170), the page's control bar sits at the top of the page's area, in
-    /// place of the window toolbar, and the page starts right below it.
+    /// Above the page (#170), the page's control bar sits at the top of the card, in place of the
+    /// window toolbar, and the page starts right below it.
     @Test func thePageStartsBelowTheControlBarAboveThePage() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
@@ -72,21 +77,21 @@ struct PageLayerTests {
         #expect(tabID != nil, "A tab opened")
         let top = window.frame.height
         try await Self.waitUntil("the page sits below the control bar") {
-            Self.pageFrame(in: window).map { abs($0.maxY - (top - 52)) < 1 } ?? false
+            Self.pageFrame(in: window).map { abs($0.maxY - (top - 8 - 52)) < 1 } ?? false
         }
         // Below the control bar, not a toolbar: the window's title bar (where a toolbar would be,
         // with the window's own controls) is hidden.
         let titleBarControl = try #require(window.standardWindowButton(.closeButton))
         #expect(titleBarControl.isHiddenOrHasHiddenAncestor, "No toolbar above the page")
         settings.removeObject(forKey: NavigationBarPlacement.storageKey)
-        try await Self.waitUntil("the page reaches the top again in the sidebar layout") {
-            Self.pageFrame(in: window).map { abs($0.maxY - top) < 1 } ?? false
+        try await Self.waitUntil("the card starts 8 pt below the top again in the sidebar layout") {
+            Self.pageFrame(in: window).map { abs($0.maxY - (top - 8)) < 1 } ?? false
         }
         if let tabID { await model.closeTab(tabID) }
     }
 
-    /// Tabs at the top (#136): the tab bar (44 pt) and the control bar (52 pt) sit above the page,
-    /// in place of the window toolbar, and the page starts right below them.
+    /// Tabs at the top (#136): the tab bar (44 pt) sits on the theme above the card, the control
+    /// bar (52 pt) at the card's top, in place of the window toolbar, and the page right below.
     @Test func thePageStartsBelowTheTabBarAndControlBar() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
@@ -100,15 +105,47 @@ struct PageLayerTests {
         #expect(tabID != nil, "A tab opened")
         let top = window.frame.height
         try await Self.waitUntil("the page sits below the tab bar and control bar") {
-            Self.pageFrame(in: window).map { abs($0.maxY - (top - 44 - 52)) < 1 } ?? false
+            Self.pageFrame(in: window).map { abs($0.maxY - (top - 44 - 8 - 52)) < 1 } ?? false
         }
         let titleBarControl = try #require(window.standardWindowButton(.closeButton))
         #expect(titleBarControl.isHiddenOrHasHiddenAncestor, "No toolbar above the bars")
         settings.removeObject(forKey: TabsPlacement.storageKey)
-        try await Self.waitUntil("the page reaches the top again in the sidebar layout") {
-            Self.pageFrame(in: window).map { abs($0.maxY - top) < 1 } ?? false
+        try await Self.waitUntil("the card starts 8 pt below the top again in the sidebar layout") {
+            Self.pageFrame(in: window).map { abs($0.maxY - (top - 8)) < 1 } ?? false
         }
         if let tabID { await model.closeTab(tabID) }
+    }
+
+    /// The sidebar and the page card's margin are one flat surface: the split view's divider and
+    /// the shadow the sidebar casts are see-through, also after hiding and showing the sidebar,
+    /// which can make them anew. If a macOS release renames them this fails, so the line coming
+    /// back is noticed.
+    @Test func theSplitViewDrawsNoEdgeBetweenSidebarAndPage() async throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+
+        func edgeViews() -> [NSView] {
+            // AppKit's own views for the divider and the shadow (AxoUI's `SplitViewEdge`).
+            let names: Set<String> = ["NSSplitDividerView", "_NSSplitViewShadowView"]
+            return split.splitView.subviews.filter { names.contains(NSStringFromClass(type(of: $0))) }
+        }
+        try await Self.waitUntil("the divider and the sidebar's shadow are see-through") {
+            let views = edgeViews()
+            return !views.isEmpty && views.allSatisfy { $0.alphaValue == 0 }
+        }
+        #expect(edgeViews().count >= 2, "Both the divider and the shadow were found")
+
+        split.toggleSidebar(nil)
+        try await Self.waitUntil("the sidebar collapses") { sidebar.isCollapsed }
+        split.toggleSidebar(nil)
+        try await Self.waitUntil("the sidebar shows again") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the edge stays see-through after showing the sidebar again") {
+            let views = edgeViews()
+            return !views.isEmpty && views.allSatisfy { $0.alphaValue == 0 }
+        }
     }
 
     /// The sidebar's top row draws the window's own controls (its title bar is hidden); each is

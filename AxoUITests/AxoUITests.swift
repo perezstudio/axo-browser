@@ -1066,13 +1066,13 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(app.popovers.count, 1, "One summary")
         app.typeKey(.escape, modifierFlags: [])
 
-        // The control bar sits at the top of the page's area, not in a toolbar across the
+        // The control bar sits at the top of the page's card, not in a toolbar across the
         // window (#170); with the sidebar hidden it takes the window's controls and Show Sidebar.
         let window = app.windows.firstMatch
         let controlBar = app.descendants(matching: .any)["controlBar"]
         XCTAssertTrue(controlBar.exists)
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No toolbar across the window")
-        XCTAssertEqual(controlBar.frame.minY, window.frame.minY, accuracy: 1, "At the window's top edge")
+        XCTAssertEqual(controlBar.frame.minY, window.frame.minY + 8, accuracy: 1, "At the card's top, 8 pt below the window's")
         XCTAssertFalse(controlBar.buttons["showSidebarButton"].exists, "No Show Sidebar while it shows")
         app.buttons["hideSidebarButton"].click()
         XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
@@ -1287,8 +1287,8 @@ final class AxoUITests: XCTestCase {
 
     /// With the navigation bar in the sidebar, the sidebar's top row stands in for the window
     /// toolbar (#67): back, forward, reload, and Hide Sidebar sit beside the window's controls,
-    /// the window has no toolbar, and the page reaches the window's top edge, where clicks reach
-    /// it. With the sidebar hidden the page is a card on the Space's theme and the sidebar floats
+    /// the window has no toolbar, and the page is a card 8 pt below the window's top edge, where
+    /// clicks reach it. With the sidebar hidden the card fills the window and the sidebar floats
     /// in from the left edge; with the sidebar's address bar hidden, the toolbar comes back.
     @MainActor
     func testTheSidebarReplacesTheToolbar() throws {
@@ -1320,10 +1320,10 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         // The page's own web view (its container's identifier doesn't reach the accessibility tree).
         let page = window.webViews.firstMatch
-        XCTAssertEqual(page.frame.minY, window.frame.minY, accuracy: 1, "The page reaches the window's top edge")
-        XCTAssertEqual(link.frame.minY, window.frame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.minY, window.frame.minY + 8, accuracy: 1, "The card starts 8 pt below the window's top edge")
+        XCTAssertEqual(link.frame.minY, window.frame.minY + 8, accuracy: 1)
         let shot = XCTAttachment(screenshot: window.screenshot())
-        shot.name = "Sidebar top row, page to the top"
+        shot.name = "Sidebar top row, page card"
         shot.lifetime = .keepAlways
         add(shot)
         link.click()
@@ -1336,7 +1336,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(page.frame.minY, findField.frame.maxY - 1, "The page sits below the find bar")
         app.typeKey(.escape, modifierFlags: [])
 
-        // Hidden from the button, the sidebar leaves the page filling the window, with no
+        // Hidden from the button, the sidebar leaves the card filling the window, with no
         // toolbar (part 3 of #67; the page's place is checked in AxoTests' PageLayerTests, since
         // the hosted runner's accessibility doesn't follow a web view's frame).
         row.buttons["hideSidebarButton"].click()
@@ -2324,8 +2324,8 @@ final class AxoUITests: XCTestCase {
     /// Pages stay below the window toolbar whenever it shows (#167), through what a session
     /// does: hiding and showing the sidebar, a Space switch, the command bar, a new tab, and the
     /// navigation bar moving above the page and back. Frames come from the accessibility tree,
-    /// so this holds on the hosted Mac, where pages don't draw. Without a toolbar the page
-    /// reaches the window's top edge, as #67 intends.
+    /// so this holds on the hosted Mac, where pages don't draw. Without a toolbar the page card
+    /// starts 8 pt below the window's top edge.
     @MainActor
     func testPagesStayBelowTheToolbarThroughASession() throws {
         let app = launchApp()
@@ -2345,10 +2345,10 @@ final class AxoUITests: XCTestCase {
             if shows {
                 XCTAssertGreaterThanOrEqual(page.frame.minY, toolbar.frame.maxY - 1,
                                             "\(step): the page \(page.frame) starts below the toolbar \(toolbar.frame)")
-                XCTAssertLessThanOrEqual(page.frame.minY, toolbar.frame.maxY + 1,
-                                         "\(step): and right below it, with no gap: \(page.frame), \(toolbar.frame)")
+                XCTAssertLessThanOrEqual(page.frame.minY, toolbar.frame.maxY + 8 + 1,
+                                         "\(step): and right below it, past the card's margin: \(page.frame), \(toolbar.frame)")
             } else {
-                XCTAssertEqual(page.frame.minY, window.frame.minY, accuracy: 1, "\(step): the page reaches the window's top")
+                XCTAssertEqual(page.frame.minY, window.frame.minY + 8, accuracy: 1, "\(step): the card starts 8 pt below the window's top")
             }
         }
 

@@ -2,8 +2,8 @@ import SwiftUI
 
 // Mac only; iPhone and iPad have their own chrome.
 #if os(macOS)
-/// The sidebar while it's hidden (#67): in the sidebar layout the page fills the window with no
-/// toolbar or window controls (above the page, the control bar keeps them, #170), and the pointer reaching the window's left
+/// The sidebar while it's hidden (#67): in the sidebar layout the page card fills the window with
+/// no toolbar or window controls (above the page, the control bar keeps them, #170), and the pointer reaching the window's left
 /// edge floats the sidebar in over the page as the board's card: the Space's theme as tinted glass
 /// over the page (`FloatingThemeGlass`). Its top row has the
 /// window's controls and Keep Sidebar Shown; the pointer leaving it lets it go, unless one of
@@ -104,11 +104,11 @@ struct EdgeHoverDetector: NSViewRepresentable {
         override func mouseExited(with event: NSEvent) { onHover(false) }
     }
 }
-/// The page as a card on the Space's theme while the sidebar is hidden (#67): inset by
-/// ``inset`` with rounded corners and a soft shadow, as the board draws it. The margin around
-/// it is the window's to drag, and a double click there zooms it, as on a title bar, since
-/// nothing else on screen can move the window then. The card takes the page column's whole
-/// place again once the sidebar shows.
+/// The page as a card on the Space's theme, as in Arc: inset by ``inset`` from the window's
+/// edges and the sidebar, with rounded corners and a soft shadow, in every layout (the page
+/// filling the screen is the one exception). The margin around it is the window's to drag, and
+/// a double click there zooms it, as on a title bar. The page's control bar and translation bar
+/// are inside the card, at its top; with tabs at the top, the tab bar sits above it on the theme.
 ///
 /// It comes in two parts around the page column's `ignoresSafeArea` (the title bar's 52 pt
 /// area): ``PageCard`` (the card's shape and its top margin) goes before it, so the margin is
@@ -116,8 +116,6 @@ struct EdgeHoverDetector: NSViewRepresentable {
 /// behind) after it. Padding the column after it left the card under the title bar's area, and
 /// before it, 8 pt below that area.
 struct PageCard: ViewModifier {
-    let isCard: Bool
-
     /// The margin around the card.
     static let inset: CGFloat = 8
     /// The card's corners.
@@ -125,43 +123,51 @@ struct PageCard: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .clipShape(.rect(cornerRadius: isCard ? Self.cornerRadius : 0))
+            .clipShape(.rect(cornerRadius: Self.cornerRadius))
             .overlay {
-                if isCard {
-                    RoundedRectangle(cornerRadius: Self.cornerRadius)
-                        .strokeBorder(.black.opacity(0.2), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
+                RoundedRectangle(cornerRadius: Self.cornerRadius)
+                    .strokeBorder(.black.opacity(0.2), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .shadow(color: .black.opacity(isCard ? 0.25 : 0), radius: 10, y: 6)
-            .padding(.top, isCard ? Self.inset : 0)
+            // The shadow comes from a plain shape behind the page, never from the page itself,
+            // so resizing doesn't render the page's layers again to find their shadow.
+            .background {
+                RoundedRectangle(cornerRadius: Self.cornerRadius)
+                    .fill(.background)
+                    .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .padding(.top, Self.inset)
     }
 }
 
 /// The card's side and bottom margins and the Space's theme behind it, whose margin moves the
-/// window; see ``PageCard``.
+/// window; see ``PageCard``. Without a theme the margin is the system's sidebar material, as the
+/// sidebar beside it is.
 struct PageCardMargin: ViewModifier {
     let model: BrowserModel
-    let isCard: Bool
 
     func body(content: Content) -> some View {
         content
-            .padding([.leading, .trailing, .bottom], isCard ? PageCard.inset : 0)
+            .padding([.leading, .trailing, .bottom], PageCard.inset)
             .background {
-                if isCard {
-                    ZStack {
-                        Rectangle().fill(.background)
-                        Color.clear.modifier(SpaceThemeModifier(model: model))
-                        // The margin moves the window, and a double click zooms it.
-                        Color.clear
-                            .contentShape(.rect)
-                            .gesture(WindowDragGesture())
-                            .onTapGesture(count: 2) { NSApp.keyWindow?.performZoom(nil) }
-                            .allowsWindowActivationEvents(true)
-                    }
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
+                ZStack {
+                    // A theme draws its own material.
+                    if model.shownTheme == nil { ThemeMaterial(isDark: nil) }
+                    // The same layers the sidebar draws, over the full window height, so the
+                    // theme's gradient lines up across the two.
+                    Color.clear.modifier(SpaceThemeModifier(model: model))
+                    // The margin moves the window, and a double click zooms it.
+                    Color.clear
+                        .contentShape(.rect)
+                        .gesture(WindowDragGesture())
+                        .onTapGesture(count: 2) { NSApp.keyWindow?.performZoom(nil) }
+                        .allowsWindowActivationEvents(true)
                 }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
             }
     }
 }
