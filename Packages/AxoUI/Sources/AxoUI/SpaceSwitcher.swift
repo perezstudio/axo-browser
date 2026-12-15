@@ -228,11 +228,12 @@ private struct SpaceDot: View {
 
     private var dotSize: CGFloat { isDropTarget ? 14 : isSelected ? 8 : 6 }
 
-    /// The Space's color when it has one (faded when it isn't the current Space), otherwise
-    /// the primary color.
+    /// The Space's color when it has one, at full strength for every Space, since fading it
+    /// would undo the 3:1 its color is mixed to reach (the current Space's dot is larger
+    /// instead); otherwise the primary color.
     private var fill: AnyShapeStyle {
         if let color {
-            return AnyShapeStyle(isSelected ? color : color.opacity(0.5))
+            return AnyShapeStyle(color)
         }
         return isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
     }

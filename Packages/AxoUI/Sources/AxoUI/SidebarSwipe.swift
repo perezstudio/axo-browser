@@ -231,8 +231,10 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             var lock = SwipeAxisLock()
             _ = lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
             pending = (lock, SpaceSwipe(index: index, count: model.spaces.count), view.bounds.width, fingerDelta(event))
-            return SwipeAxisLock.holdsWhileUndecided(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
-                ? nil : event
+            // The gesture's first event always reaches the list, which needs it to start
+            // scrolling (its bounce and momentum follow from it); only later sideways movement
+            // waits for the decision.
+            return event
         }
 
         /// How far the fingers moved the content, positive to the right, whichever way the

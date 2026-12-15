@@ -9,9 +9,9 @@ import Foundation
 /// (or, where a backdrop is too pale for white to show, black) at the opacity that reaches it.
 ///
 /// The step is worked out for the backdrop, not chosen by eye:
-/// - It's at most ``largestStep``, and small enough that ``referenceDepth`` levels stay below the
-///   lightest backdrop that keeps the sidebar's text readable (4.5:1, or 7:1 with Increase
-///   Contrast) and below white.
+/// - It's at most ``largestStep``, and small enough that ``referenceDepth`` levels keep the
+///   sidebar's text readable (4.5:1, or 7:1 with Increase Contrast) on every patch of the theme,
+///   and stay below white.
 /// - Where that leaves less than ``smallestStep`` going lighter (a pale theme), the levels go
 ///   darker instead, as far as the text allows.
 /// - A theme's colors vary across the sidebar, so each level's opacity is worked out on the patch
@@ -70,10 +70,14 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
         let lightest = backdrops.max { RGB($0).lightness < RGB($1).lightness }!
         let darkest = backdrops.min { RGB($0).lightness < RGB($1).lightness }!
 
-        // How far the levels may go each way: short of white, and only while the text stays
-        // readable on the patch where it reads worst that way.
-        let roomUp = Self.room(from: RGB(lightest), toward: .white, text: text, minimumContrast: minimumContrast)
-        let roomDown = Self.room(from: RGB(darkest), toward: .black, text: text, minimumContrast: minimumContrast)
+        // How far the levels may go each way, measured where they show least: short of white,
+        // and only as far as the same fill keeps the text readable on every patch (which patch
+        // reads worst isn't the lightest one by OKLab: a saturated blue is light there but dark
+        // in luminance, which contrast goes by).
+        let roomUp = Self.room(on: RGB(lightest), across: backdrops.map(RGB.init), toward: .white,
+                               text: text, minimumContrast: minimumContrast)
+        let roomDown = Self.room(on: RGB(darkest), across: backdrops.map(RGB.init), toward: .black,
+                                 text: text, minimumContrast: minimumContrast)
         let upStep = min(Self.largestStep, roomUp / Self.referenceDepth)
         let downStep = min(Self.largestDarkeningStep, roomDown / Self.referenceDepth)
         if upStep >= Self.smallestStep || upStep >= downStep {
@@ -144,9 +148,16 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
         RGB(color).lightness
     }
 
-    /// How far, in lightness, `backdrop` can go toward `cover` with `text` still readable on it
-    /// and short of white.
-    static func room(from backdrop: RGB, toward cover: RGB, text: RGB, minimumContrast: Double) -> Double {
+    /// How far, in lightness on `backdrop`, a fill of `cover` can go while the same fill keeps
+    /// `text` readable on every one of `patches` (and short of white on each).
+    static func room(on backdrop: RGB, across patches: [RGB], toward cover: RGB, text: RGB, minimumContrast: Double) -> Double {
+        let opacity = patches.map { largestOpacity(on: $0, toward: cover, text: text, minimumContrast: minimumContrast) }.min() ?? 0
+        return abs(backdrop.mixed(with: cover, amount: opacity).lightness - backdrop.lightness)
+    }
+
+    /// The most `cover` can be laid over `backdrop` with `text` still readable on it and short of
+    /// white; none if the text isn't readable there to begin with.
+    static func largestOpacity(on backdrop: RGB, toward cover: RGB, text: RGB, minimumContrast: Double) -> Double {
         guard backdrop.contrast(with: text) >= minimumContrast else { return 0 }
         // Contrast only falls one way, toward the text's own lightness: find the last opacity
         // that keeps it.
@@ -160,7 +171,7 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
                 high = middle
             }
         }
-        return abs(backdrop.mixed(with: cover, amount: low).lightness - backdrop.lightness)
+        return low
     }
 
     /// A color in unrounded sRGB, since ``ThemeColor`` keeps 8 bits a channel, too coarse for

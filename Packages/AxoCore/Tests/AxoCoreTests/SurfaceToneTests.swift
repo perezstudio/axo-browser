@@ -13,10 +13,15 @@ struct SurfaceToneTests {
                           isDark ? SpaceTheme.darkText : SpaceTheme.lightText, false))
         }
         let palettes = [["#f2d7c9"], ["#2a6f97"], ["#c0392b", "#f1c40f"], ["#fdfbf7"], ["#101418"],
-                        ["#a8e6cf", "#dcedc1", "#ffd3b6"], ["#6c5ce7", "#00cec9"]]
+                        ["#a8e6cf", "#dcedc1", "#ffd3b6"], ["#6c5ce7", "#00cec9"],
+                        // A saturated blue is light in OKLab but dark in luminance, so the patch
+                        // the text reads worst on isn't the lightest one.
+                        ["#3012f7", "#7a693d"], ["#1d3cf2", "#1aa39a"],
+                        // Found by fuzzing: text on one patch fell to about 3.8:1 in dark mode.
+                        ["#72841c", "#d70aed"]]
         for hexes in palettes {
             for mode in [SpaceTheme.Mode.light, .dark] {
-                for transparency in [0.0, 1.0] {
+                for transparency in [0.0, 0.4, 1.0] {
                     for increaseContrast in [false, true] {
                         let resolved = SpaceTheme(colors: hexes.map { ThemeColor(hex: $0)! }, mode: mode,
                                                   transparency: transparency)
@@ -56,11 +61,17 @@ struct SurfaceToneTests {
         }
     }
 
+    /// On every patch of the theme, not only the one the step was sized on: the same fill shows
+    /// differently on each.
     @Test func theSidebarsTextStaysReadableOnEveryLevel() {
         for (name, tone, text, increaseContrast) in Self.tones {
+            let cover: SurfaceTone.RGB = tone.direction == .lighter ? .white : .black
             for level in Self.levels {
-                let contrast = tone.contrast(of: text, at: level)
-                #expect(contrast >= (increaseContrast ? 7 : 4.5) - 0.05, "\(name), level \(level): \(contrast)")
+                for patch in tone.backdrops {
+                    let fill = SurfaceTone.RGB(patch).mixed(with: cover, amount: tone.opacity(at: level))
+                    let contrast = fill.contrast(with: SurfaceTone.RGB(text))
+                    #expect(contrast >= (increaseContrast ? 7 : 4.5) - 0.05, "\(name), level \(level), \(patch): \(contrast)")
+                }
             }
         }
     }

@@ -135,7 +135,8 @@ nonisolated struct SwipeAxisLock {
     private(set) var x: CGFloat = 0
     private(set) var y: CGFloat = 0
 
-    /// Whether an event of a gesture not yet decided is held back from the sidebar's list: one
+    /// Whether an event of a gesture not yet decided (never its first, `.began` one, which the
+    /// list needs to start scrolling) is held back from the sidebar's list: one
     /// that moves more sideways than up or down, which would otherwise scroll the list a little
     /// as a swipe between Spaces starts. Up-and-down movement reaches the list at once, so
     /// scrolling never waits.

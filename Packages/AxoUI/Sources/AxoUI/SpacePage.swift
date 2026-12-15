@@ -87,16 +87,22 @@ struct SpacePage: View {
         .accessibilityLabel("Sidebar")
         // Favorites sit above the pinned tabs, each Space's page showing all of its profile's.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Group {
-                if isShown {
-                    FavoritesGrid(model: model)
-                } else if let preview {
-                    PreviewFavoritesGrid(model: model, preview: preview)
+            // Measured through a stack that's always there: with no favorites the grid draws
+            // nothing, and a measurement on it alone would keep the last grid's bottom, hiding the
+            // top rows under a grid that's gone.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 0)
+                Group {
+                    if isShown {
+                        FavoritesGrid(model: model)
+                    } else if let preview {
+                        PreviewFavoritesGrid(model: model, preview: preview)
+                    }
                 }
+                .padding(.horizontal, 10)
+                // Arc's room between the favorites and the Space's name.
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 10)
-            // Arc's room between the favorites and the Space's name.
-            .padding(.bottom, 10)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { favoritesBottom = $0 }
             .offset(x: favorites.offset)
             .opacity(favorites.isHidden ? 0 : 1)
