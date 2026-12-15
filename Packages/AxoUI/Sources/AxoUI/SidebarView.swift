@@ -26,6 +26,9 @@ struct SidebarView: View {
 
     var body: some View {
         spacePages
+        // The Space's list runs under the footer's inset, to the sidebar's bottom (its own
+        // room at the end keeps the last rows clear of the footer, ``SpacePage``).
+        .ignoresSafeArea(.container, edges: .bottom)
         .modifier(BrowserSheets(model: model, isShowingArchive: $isShowingArchive))
         // Two-finger swipes over the favorites and tabs move between Spaces (not over the
         // address bar, which stays put).
@@ -47,8 +50,10 @@ struct SidebarView: View {
         }
         .onChange(of: model.spaces.map(\.id)) { followShownSpace(animated: false) }
         // The footer floats over the Space's list, which scrolls under it and fades out
-        // there (``SpacePage``), as Arc's does; the list leaves room for it at its end.
-        .overlay(alignment: .bottom) {
+        // there (``SpacePage``), as Arc's does; the list leaves room for it at its end. An
+        // inset the pages ignore rather than an overlay: SwiftUI gave the overlay's layer an
+        // accessibility element with no role, which the accessibility audit fails.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             SpaceSwitcher(model: model)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
