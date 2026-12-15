@@ -153,39 +153,6 @@ struct FavoritesDragSessionTests {
 /// The grid's AppKit drop target, given a stand-in for AppKit's drag.
 @MainActor
 struct FavoritesDropViewTests {
-    /// A drag over the grid: where it is, what it carries, and what the grid does to its image.
-    private final class FakeDrag: NSObject, NSDraggingInfo {
-        let draggingPasteboard = NSPasteboard.withUniqueName()
-        var draggingLocation = NSPoint.zero
-        var animatesToDestination = false
-        let item = NSDraggingItem(pasteboardWriter: "drag" as NSString)
-        var draggingDestinationWindow: NSWindow?
-        let draggingSourceOperationMask: NSDragOperation = .every
-        var draggedImageLocation = NSPoint.zero
-        let draggedImage: NSImage? = nil
-        let draggingSource: Any? = nil
-        let draggingSequenceNumber = 1
-        var draggingFormation = NSDraggingFormation.default
-        var numberOfValidItemsForDrop = 1
-        let springLoadingHighlight = NSSpringLoadingHighlight.none
-
-        @MainActor static func carrying(_ text: String) -> FakeDrag {
-            let drag = FakeDrag()
-            drag.draggingPasteboard.clearContents()
-            drag.draggingPasteboard.setString(text, forType: .string)
-            return drag
-        }
-
-        func slideDraggedImage(to screenPoint: NSPoint) {}
-        func resetSpringLoading() {}
-        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
-                                    searchOptions: [NSPasteboard.ReadingOptionKey: Any],
-                                    using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
-            var stop = ObjCBool(false)
-            block(item, 0, &stop)
-        }
-    }
-
     @Test func aRowTurnsIntoATileAndLandsInTheGap() async throws {
         let store = try TabStore.makeInMemory()
         let model = BrowserModel(store: store, pool: WebViewPool(makeDataStore: { _ in .nonPersistent() }))
