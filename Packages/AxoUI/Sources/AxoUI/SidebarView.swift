@@ -68,7 +68,7 @@ struct SidebarView: View {
                 // the Spaces' pages slide beneath it.
                 if navigationBarPlacement == .sidebar, showsAddressBar {
                     SidebarAddressBar(model: model)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, SidebarFill.rowInset)
                 }
             }
             // Arc's room between the address bar and the favorites.
@@ -220,8 +220,8 @@ struct SidebarSections: View {
 
 /// The Space's name, between the favorites and its pinned tabs, styled like a tab row: its icon
 /// and name at a tab's size and height, with the rows' hover fill (#171). Under the pointer, as in
-/// Arc, a chevron takes the icon's place, pointing down while the pinned tabs show and right while
-/// they're hidden, and a ••• button at the end opens the Space's menu. A click on the row hides or
+/// Arc, a caret takes the icon's place (``SpaceNameIcon``), pointing down while the pinned tabs show
+/// and turning right as a click hides them, and a ••• button at the end opens the Space's menu. A click on the row hides or
 /// shows the pinned tabs. It's a heading for VoiceOver, with the same as actions, and its context
 /// menu offers the Space's actions, as its dot's does. It isn't selectable.
 struct SpaceNameRow: View {
@@ -234,7 +234,11 @@ struct SpaceNameRow: View {
     let isCollapsed: Bool
     /// Whether the Space has pinned tabs to hide.
     let hasPinned: Bool
-    @State private var isHovering = false
+    @State private var isOverContent = false
+    /// The content starts partway through the icon, so the pointer over the icon's start, where
+    /// the caret shows, is over the background alone.
+    @State private var isOverBackground = false
+    @State private var caret = SpaceCaret()
     #if os(macOS)
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     #endif
@@ -252,11 +256,20 @@ struct SpaceNameRow: View {
         #endif
     }
 
+    /// What a click on the name does: hides or shows the pinned tabs, if there are any.
+    private func toggle() {
+        if hasPinned {
+            model.togglePinnedCollapsed(space.id)
+        } else {
+            caret.toggleWhileEmpty()
+        }
+    }
+
     var body: some View {
+        let isHovering = isOverContent || isOverBackground
         // The ••• stays while the editor hangs from it.
         let showsControls = isHovering || isEditingTheme
-        // With nothing pinned there's nothing to hide, so no chevron, click, or action.
-        let showsChevron = isHovering && hasPinned
+        let isClosed = caret.isClosed(hasPinned: hasPinned, isCollapsed: isCollapsed)
         HStack(spacing: 4) {
             Label {
                 // The name is the row's element for VoiceOver and UI tests: a heading, as text.
@@ -275,21 +288,12 @@ struct SpaceNameRow: View {
                         }
                     }
             } icon: {
-                ZStack {
-                    Image(axoSymbol: space.icon ?? "square.stack")
-                        .opacity(showsChevron ? 0 : 1)
-                    Image(axoSymbol: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                        .opacity(showsChevron ? 1 : 0)
-                }
-                .accessibilityHidden(true)
+                SpaceNameIcon(symbol: space.icon ?? "square.stack", showsCaret: isHovering, isClosed: isClosed)
             }
             .labelStyle(SidebarRowLabelStyle())
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .onTapGesture { if hasPinned { model.togglePinnedCollapsed(space.id) } }
+            .onTapGesture { toggle() }
 
             // Always there, faded out until hovered: taking it away while its menu is open could
             // close the menu. VoiceOver users have the same items in the row's context menu.
@@ -299,6 +303,8 @@ struct SpaceNameRow: View {
                 Image(axoSymbol: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    // The dots, not the button around them, line up with the titles' end.
+                    .offset(x: SidebarCaret.optionsOffset)
                     .frame(width: 24, height: 24)
                     .contentShape(.rect)
             }
@@ -316,11 +322,51 @@ struct SpaceNameRow: View {
         .fontWeight(.medium)
         .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
         .contentShape(.rect)
-        .onHover { isHovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: isCollapsed)
-        .sidebarRowBackground(isSelected: false, isHovering: showsControls,
-                              onTap: { if hasPinned { model.togglePinnedCollapsed(space.id) } })
+        .onHover { isOverContent = $0 }
+        .onChange(of: hasPinned) { caret.pinnedCameOrWent() }
+        .sidebarRowBackground(isSelected: false, isHovering: showsControls, onTap: toggle,
+                              onHover: { isOverBackground = $0 })
         .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName) }
+    }
+}
+
+/// Which way the caret of a Space's name points. With tabs pinned it says whether they're hidden;
+/// with none there's nothing to hide, and a click only turns it, as every click on the name does,
+/// until a tab is pinned or the last one goes.
+nonisolated struct SpaceCaret: Equatable {
+    private var isClosedWhileEmpty = false
+
+    func isClosed(hasPinned: Bool, isCollapsed: Bool) -> Bool {
+        hasPinned ? isCollapsed : isClosedWhileEmpty
+    }
+
+    mutating func toggleWhileEmpty() { isClosedWhileEmpty.toggle() }
+
+    /// The Space got its first pinned tab or lost its last: the caret starts again, open.
+    mutating func pinnedCameOrWent() { isClosedWhileEmpty = false }
+}
+
+/// The icon of a Space's name: the Space's own, or, under the pointer, a caret that points down
+/// while its pinned tabs show and turns to point right as they hide, as in Arc.
+struct SpaceNameIcon: View {
+    let symbol: String
+    let showsCaret: Bool
+    let isClosed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Image(axoSymbol: symbol)
+                .opacity(showsCaret ? 0 : 1)
+            Image(axoSymbol: "chevron.down")
+                .font(.system(size: 13, weight: .semibold))
+                .rotationEffect(.degrees(isClosed ? -90 : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isClosed)
+                .opacity(showsCaret ? 1 : 0)
+        }
+        // No wider than the icons' column, so the name never moves.
+        .frame(width: SidebarRowLabelStyle.iconWidth, height: SidebarRowLabelStyle.iconWidth)
+        .accessibilityHidden(true)
     }
 }
 
@@ -359,7 +405,9 @@ struct SidebarGroupDivider: View {
         Rectangle()
             .fill(.primary.opacity(0.12))
             .frame(height: 1)
-            .padding(.horizontal, 4)
+            // From the icons' start to the titles' end.
+            .padding(.leading, SidebarRowLabelStyle.leadingPadding)
+            .padding(.trailing, SidebarRowLabelStyle.trailingPadding)
             .frame(height: Self.height)
             .accessibilityHidden(true)
     }
