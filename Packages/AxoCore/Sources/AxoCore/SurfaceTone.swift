@@ -50,8 +50,8 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     /// button (a half) on a button (one) on a selected row (one).
     public static let referenceDepth = 2.5
     /// The exponent of the levels' curve: below 1, early levels change the lightness more than
-    /// even steps would (half a level goes about 38% of the way to `referenceDepth`, not 20%).
-    public static let curve = 0.6
+    /// even steps would (half a level goes about 48% of the way to `referenceDepth`, not 20%).
+    public static let curve = 0.45
     /// The lightest a level goes, short of white.
     static let whitestLightness = 0.995
 
