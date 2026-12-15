@@ -147,4 +147,35 @@ struct SpaceMarkerTests {
         #expect(marker != pink && marker != .black)
         #expect(marker.red > marker.blue, "Still reads as its hue")
     }
+
+    @Test func aBrightIconShowsOnItsOwnThemeInEitherMode() {
+        for hex in ["#2a6f97", "#f2d7c9", "#c0392b", "#a8e6cf", "#3b2a5c", "#f5d547", "#808080"] {
+            for mode in [SpaceTheme.Mode.light, .dark] {
+                let color = ThemeColor(hex: hex)!
+                let theme = SpaceTheme(colors: [color], mode: mode).resolved(systemIsDark: false)
+                let backdrops = SurfaceTone(theme: theme, systemIsDark: false).backdrops
+                let icon = color.brightIcon(on: backdrops, isDark: mode == .dark)
+                for backdrop in backdrops {
+                    // Rounding to 8 bits can take a hair off.
+                    #expect(icon.contrast(with: backdrop) >= 2.95, "\(hex) on its own \(mode) theme")
+                }
+            }
+        }
+    }
+
+    @Test func aBrightIconIsBrighterAndKeepsItsHue() {
+        let navy = ThemeColor(hex: "#1f3a5f")!
+        let dark = SurfaceTone(theme: nil, systemIsDark: true).backdrops
+        let icon = navy.brightIcon(on: dark, isDark: true)
+        #expect(icon.luminance > navy.luminance * 3)
+        #expect(abs(icon.hsb.hue - navy.hsb.hue) < 0.03)
+    }
+
+    @Test func aGraysBrightIconStaysGray() {
+        let gray = ThemeColor(hex: "#777777")!
+        for isDark in [true, false] {
+            let icon = gray.brightIcon(on: SurfaceTone(theme: nil, systemIsDark: isDark).backdrops, isDark: isDark)
+            #expect(icon.hsb.saturation < 0.02)
+        }
+    }
 }

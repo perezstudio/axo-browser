@@ -48,6 +48,7 @@ struct SpacePage: View {
                 SidebarSections(model: model, data: data)
             }
         }
+        .modifier(SidebarIconColor(model: model, space: space))
         // Scrolls, and bounces, only when its rows don't fit.
         .scrollBounceBehavior(.basedOnSize)
         // Rows go under the favorites and the floating footer, fading out at both (Arc's

@@ -672,7 +672,6 @@ struct FolderRowLabel: View {
             Text(folder.name)
         } icon: {
             Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
-                .foregroundStyle(.secondary)
         }
             .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)

@@ -113,12 +113,13 @@ struct SidebarRowLabelStyle: LabelStyle {
     static let iconWidth: CGFloat = 16
     static let spacing: CGFloat = 9
 
+    @Environment(\.sidebarIconColor) private var iconColor
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: Self.spacing) {
-            // The accent color, as the system's sidebar icons have; an icon with its own style
-            // keeps it.
+            // The Space's color, brightened; an icon with its own style keeps it.
             configuration.icon
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(iconColor ?? .accentColor)
                 .frame(minWidth: Self.iconWidth)
             configuration.title
         }
@@ -131,6 +132,46 @@ extension EnvironmentValues {
     @Entry var surfaceTone: SurfaceTone?
     /// The level of the surface a view stands on: 0 on the sidebar, a row's level inside it.
     @Entry var surfaceLevel: Double = 0
+    /// The color of the rows' icons: a bright version of their Space's (``SidebarIconColor``),
+    /// or nil for the accent color, for a Space without a color.
+    @Entry var sidebarIconColor: Color?
+}
+
+/// Colors a Space's rows' icons with a bright version of the Space's color, adjusted to show on
+/// the sidebar (AxoCore's ``ThemeColor/brightIcon(on:isDark:minimumContrast:)``).
+struct SidebarIconColor: ViewModifier {
+    let model: BrowserModel
+    let space: Space
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.self) private var environment
+
+    func body(content: Content) -> some View {
+        content.environment(\.sidebarIconColor, color)
+    }
+
+    private var color: Color? {
+        guard let base = model.sidebarColor(of: space, in: environment) else { return nil }
+        let isDark = colorScheme == .dark
+        let backdrops = (tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)).backdrops
+        return Color(themeColor: base.brightIcon(on: backdrops, isDark: isDark))
+    }
+}
+
+extension BrowserModel {
+    /// The theme whose first color a Space goes by in the sidebar: the editor's draft while it's
+    /// being edited, so what's drawn with it changes as the person edits.
+    func sidebarTheme(of space: Space) -> SpaceTheme? {
+        space.id == self.space?.id ? shownTheme : space.theme
+    }
+
+    /// The color a Space goes by in the sidebar: its theme's first (``sidebarTheme(of:)``), or
+    /// its palette color, if it has either.
+    func sidebarColor(of space: Space, in environment: EnvironmentValues) -> ThemeColor? {
+        if let first = sidebarTheme(of: space)?.colors.first { return first }
+        guard let resolved = space.spaceColor?.color.resolve(in: environment) else { return nil }
+        return ThemeColor(red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue))
+    }
 }
 
 /// A surface's fill: `shape` in white (or black, on a backdrop too pale for white) at the opacity

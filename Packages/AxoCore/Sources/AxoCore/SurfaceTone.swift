@@ -248,4 +248,25 @@ extension ThemeColor {
         }
         return best.color.themeColor
     }
+
+    /// A bright version of this color for icons on `backdrops`: its hue at full brightness and
+    /// vivid (a gray stays gray), then lighter on a dark sidebar or deeper on a light one, only
+    /// as far as it takes to show against every backdrop (at least `minimumContrast`, as
+    /// ``marker(on:minimumContrast:)``, which it falls back to where that way doesn't get there).
+    public func brightIcon(on backdrops: [ThemeColor], isDark: Bool, minimumContrast: Double = 3) -> ThemeColor {
+        let parts = hsb
+        // Below this a color reads as gray, and its hue is noise.
+        let isGray = parts.saturation < 0.08
+        let saturation = isGray ? parts.saturation : max(parts.saturation, Self.vividSaturation)
+        let bright = SurfaceTone.RGB(ThemeColor(hue: parts.hue, saturation: saturation, brightness: 1))
+        let grounds = backdrops.map(SurfaceTone.RGB.init)
+        for step in 0...40 {
+            let candidate = bright.mixed(with: isDark ? .white : .black, amount: Double(step) / 40)
+            if grounds.allSatisfy({ candidate.contrast(with: $0) >= minimumContrast }) { return candidate.themeColor }
+        }
+        return bright.themeColor.marker(on: backdrops, minimumContrast: minimumContrast)
+    }
+
+    /// The least saturation ``brightIcon(on:isDark:minimumContrast:)`` gives a color with a hue.
+    static let vividSaturation = 0.65
 }

@@ -136,8 +136,7 @@ private struct SpaceDots: View {
     /// it (``ThemeColor/marker(on:minimumContrast:)``), so a theme's dot still shows on its own
     /// theme; a Space without a theme keeps its palette color, if any.
     private func dotColor(for space: Space) -> Color? {
-        let theme = space.id == model.space?.id ? model.shownTheme : space.theme
-        guard let first = theme?.colors.first else { return space.spaceColor?.color }
+        guard let first = model.sidebarTheme(of: space)?.colors.first else { return space.spaceColor?.color }
         let backdrops = (tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)).backdrops
         return Color(themeColor: first.marker(on: backdrops))
     }
