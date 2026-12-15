@@ -8,12 +8,13 @@
 import AppKit
 import XCTest
 
-/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: this far past the end of the
-/// row's title, inside the row's fill (which runs to near the sidebar's far edge) and clear of
-/// the title's glyphs. The fill's leading edge is inset twice, by the list and by the row
-/// (`SidebarFill.rowInset`), so a point measured from the sidebar's edge missed it.
+/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: points this far in from the
+/// sidebar's trailing edge, on the row's empty right side, inside its fill (inset by the list and
+/// by the row, `SidebarFill.rowInset`) and clear of the short title. Not measured from the title's
+/// text, whose element stretches across the row, nor from the leading edge, which the insets
+/// put the fill past.
 enum SidebarHighlightProbe {
-    static let pastTitle: CGFloat = 12
+    static let fromTrailingEdge: [CGFloat] = [22, 30, 38]
 }
 
 final class AxoUITests: XCTestCase {
@@ -761,14 +762,21 @@ final class AxoUITests: XCTestCase {
         let window = app.windows.firstMatch
         app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
 
-        // Just inside the highlight's leading edge, before the row's icon.
+        // The row's empty right side, a few points across, averaged.
         func shade(of title: String) -> Double {
             let row = sidebar.staticTexts[title].frame
-            let point = CGPoint(x: row.maxX - window.frame.minX + SidebarHighlightProbe.pastTitle,
-                                y: row.midY - window.frame.minY)
-            let color = AxoUITests.color(at: point, in: window)
-            return (color.red + color.green + color.blue) / 3
+            let shades = SidebarHighlightProbe.fromTrailingEdge.map { inset in
+                let point = CGPoint(x: sidebar.frame.maxX - inset - window.frame.minX, y: row.midY - window.frame.minY)
+                let color = AxoUITests.color(at: point, in: window)
+                return (color.red + color.green + color.blue) / 3
+            }
+            return shades.reduce(0, +) / Double(shades.count)
         }
+        // Kept whether or not the checks pass, to show where the fill is.
+        let first = XCTAttachment(screenshot: window.screenshot())
+        first.name = "Second selected"
+        first.lifetime = .keepAlways
+        add(first)
         let deadline = Date().addingTimeInterval(5)
         while abs(shade(of: "Second") - shade(of: "First")) < 0.03, Date() < deadline { usleep(200_000) }
         XCTAssertGreaterThan(abs(shade(of: "Second") - shade(of: "First")), 0.03, "The selected row, Second, is highlighted")
