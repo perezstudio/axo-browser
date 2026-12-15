@@ -12,6 +12,12 @@ public struct BrowserWindow: View {
     /// Whether the tab bar is hidden, with tabs at the top (#136): the page is a card, and the bar
     /// floats in from the window's top edge.
     @State private var isTabBarHidden = false
+    /// The window's area, for the theme's background to line up across the sidebar and the
+    /// page card's margin (``ThemeCanvas``).
+    @State private var themeCanvas = ThemeCanvas()
+    /// The sidebar's pages of Spaces, shared by the docked and floating sidebars, which the
+    /// theme's backgrounds follow as they move (``SpaceThemeBlend``).
+    @State private var sidebarSwipe = SidebarSwipeState()
     /// Whether the hidden tab bar floats over the page.
     @State private var isTabBarFloating = false
     /// Whether the pointer is over the floating tab bar.
@@ -106,6 +112,16 @@ public struct BrowserWindow: View {
 
     public var body: some View {
         ZStack {
+            // The window's area in window coordinates, which the theme's backgrounds line up with.
+            Color.clear
+                .ignoresSafeArea()
+                // From the window's top-left corner: the root stops below the hidden title bar.
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGRect(x: 0, y: 0, width: frame.maxX, height: frame.maxY)
+                } action: { themeCanvas.frame = $0 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // Puts the window in full screen while a page fills it.
             PageFullscreenWindow(isFullscreen: model.fullscreenTabID != nil) { model.exitPageFullscreen() }
                 .frame(width: 0, height: 0)
@@ -165,6 +181,9 @@ public struct BrowserWindow: View {
         )) {
             SpaceThemeEditor(model: model)
         }
+        .environment(\.themeCanvas, themeCanvas)
+        .environment(\.sidebarSwipe, sidebarSwipe)
+        .modifier(SpacePagesFollower(model: model, pages: sidebarSwipe))
         .modifier(HandoffActivity(model: model))
         .pagePrompts(model: model)
         .task { await model.start() }
@@ -673,6 +692,27 @@ private struct UnthemedSidebarMaterial: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+}
+#endif
+
+#if os(macOS)
+/// Keeps the sidebar's pages of Spaces on the shown Space's. The theme follows the pages
+/// (``SpaceThemeBlend``), so they follow even with no sidebar on screen (tabs at the top); the
+/// sidebar does the same, and the second call does nothing.
+private struct SpacePagesFollower: ViewModifier {
+    let model: BrowserModel
+    let pages: SidebarSwipeState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.space?.id, initial: true) {
+                pages.follow(shown: model.space?.id, in: model.spaces, animated: !reduceMotion)
+            }
+            .onChange(of: model.spaces.map(\.id)) {
+                pages.follow(shown: model.space?.id, in: model.spaces, animated: false)
+            }
     }
 }
 #endif

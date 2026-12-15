@@ -23,16 +23,11 @@ struct SpaceThemeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.sidebarSwipe) private var swipe
 
     func body(content: Content) -> some View {
-        let theme = model.shownTheme
-        // The Space shown, so switching Spaces cross-fades the background while editing a theme
-        // changes it at once.
-        let spaceID = model.space?.id
-        let resolved = theme?.resolved(systemIsDark: colorScheme == .dark, reduceTransparency: reduceTransparency,
-                                       increaseContrast: contrast == .increased, isActive: appearsActive)
+        let resolved = shownTheme
         content
             .environment(\.colorScheme, resolved.map { $0.isDark ? .dark : .light } ?? colorScheme)
             // For windows that open from the sidebar (the theme editor's popover), which follow
@@ -44,25 +39,75 @@ struct SpaceThemeModifier: ViewModifier {
                         EmptyView()
                     } else if isFloating {
                         FloatingThemeGlass(theme: resolved, reduceTransparency: reduceTransparency)
-                            .id(spaceID)
-                            .transition(.opacity)
                     } else if let resolved {
-                        SpaceThemeBackground(theme: resolved)
-                            // One view per Space, so a change of Space cross-fades from the old
-                            // look to the new one, while editing changes it in place.
-                            .id(spaceID)
-                            .transition(.opacity)
+                        WindowAlignedThemeBackground(theme: resolved)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: spaceID)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
     }
+
+    /// The theme to draw. At rest, the theme of the Space the sidebar's pages rest on (the
+    /// editor's draft for the shown Space). While the pages move, between that Space's theme and
+    /// the next one's, as far as they've moved (``SpaceThemeBlend``,
+    /// ``ResolvedSpaceTheme/blended(from:to:progress:systemIsDark:)``): a swipe's colors follow
+    /// the fingers and its landing. A switch from the dots or the menus sets the new page at
+    /// once, so it doesn't blend: the mesh's colors animate there with the pages' spring (SwiftUI
+    /// mixing them as it animates), while the light or dark appearance changes at its start.
+    private var shownTheme: ResolvedSpaceTheme? {
+        let spaces = model.spaces
+        func theme(at index: Int) -> SpaceTheme? {
+            guard spaces.indices.contains(index), spaces[index].id != model.space?.id else { return model.shownTheme }
+            return spaces[index].theme
+        }
+        func resolve(_ theme: SpaceTheme?) -> ResolvedSpaceTheme? {
+            theme?.resolved(systemIsDark: colorScheme == .dark, reduceTransparency: reduceTransparency,
+                            increaseContrast: contrast == .increased, isActive: appearsActive)
+        }
+        guard let swipe else { return resolve(model.shownTheme) }
+        if let blend = SpaceThemeBlend.of(resting: swipe.pageIndex, offset: swipe.offset, width: swipe.width, count: spaces.count) {
+            return ResolvedSpaceTheme.blended(from: resolve(theme(at: blend.from)), to: resolve(theme(at: blend.to)),
+                                              progress: blend.progress, systemIsDark: colorScheme == .dark)
+        }
+        return resolve(theme(at: swipe.pageIndex))
+    }
+}
+
+/// The window's area, in window coordinates, kept by the browser window. Each place that draws
+/// the theme (the sidebar, the page card's margin) draws it the window's size and shows its own
+/// part, so the mesh and the grain run on across them as one surface. A class, so a resize
+/// redraws only the backgrounds that read it.
+@Observable
+final class ThemeCanvas {
+    var frame: CGRect = .zero
+}
+
+/// A theme's background drawn the size of the window (``ThemeCanvas``) and placed so this view
+/// shows its own part of it; without a window's area yet, the view's own size.
+struct WindowAlignedThemeBackground: View {
+    let theme: ResolvedSpaceTheme
+    @Environment(\.themeCanvas) private var canvas
+
+    var body: some View {
+        if let canvas, !canvas.frame.isEmpty {
+            GeometryReader { proxy in
+                let own = proxy.frame(in: .global)
+                SpaceThemeBackground(theme: theme)
+                    .frame(width: canvas.frame.width, height: canvas.frame.height)
+                    .offset(x: canvas.frame.minX - own.minX, y: canvas.frame.minY - own.minY)
+            }
+            .clipped()
+        } else {
+            SpaceThemeBackground(theme: theme)
+        }
+    }
 }
 
 extension EnvironmentValues {
+    /// The browser window's area, for backgrounds that line up across it.
+    @Entry var themeCanvas: ThemeCanvas?
     /// The window's own color scheme, which the sidebar's themed content keeps for popovers and
     /// other windows it opens.
     @Entry var windowColorScheme: ColorScheme?
@@ -90,15 +135,29 @@ extension View {
 }
 
 /// A resolved theme's layers: the system's behind-window material in the theme's appearance,
-/// the color (or gradient) over it as solid as the transparency allows, and a tiled grain
-/// texture, pre-rendered once, so it costs nothing while scrolling or resizing.
+/// the colors over it as soft patches (``ThemeMesh``) as solid as the transparency allows, and a
+/// tiled grain texture, pre-rendered once, so it costs nothing while scrolling or resizing.
 struct SpaceThemeBackground: View {
     let theme: ResolvedSpaceTheme
 
     var body: some View {
+        ThemeLayers(theme: theme) { ThemeMesh(theme: theme) }
+    }
+}
+
+/// A theme's material, a color layer as solid as its transparency allows, and its grain, with any
+/// colors: the theme's mesh in the background, the color wheel in the editor's pad, so the pad
+/// shows its colors as the window will.
+struct ThemeLayers<Colors: View>: View {
+    let theme: ResolvedSpaceTheme
+    @ViewBuilder let colors: Colors
+
+    var body: some View {
         ZStack {
-            ThemeMaterial(isDark: theme.isDark)
-            fill.opacity(theme.colorOpacity)
+            // The clearer under-window material, so turning transparency up shows the desktop
+            // through a light blur, as Arc does; the sidebar material is frosted nearly gray.
+            ThemeMaterial(isDark: theme.isDark, material: .underWindowBackground)
+            colors.opacity(theme.colorOpacity)
             if theme.grainOpacity > 0 {
                 Image(decorative: ThemeGrain.image, scale: 2)
                     .resizable(resizingMode: .tile)
@@ -108,14 +167,27 @@ struct SpaceThemeBackground: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var fill: some View {
-        let colors = theme.colors.map(Color.init(themeColor:))
-        if colors.count == 1 {
-            colors[0]
+/// A theme's colors blended as soft patches, as Arc's backgrounds are: a 3 × 3 mesh gradient of
+/// ``ResolvedSpaceTheme/mesh``, its inner points a little off the grid so the patches don't line
+/// up. A mesh is drawn once and scaled, like any gradient, so it costs nothing per frame.
+struct ThemeMesh: View {
+    let theme: ResolvedSpaceTheme
+
+    /// Where the mesh's points sit, row by row from the top left.
+    static let points: [SIMD2<Float>] = [
+        [0, 0], [0.55, 0], [1, 0],
+        [0, 0.42], [0.58, 0.46], [1, 0.55],
+        [0, 1], [0.45, 1], [1, 1],
+    ]
+
+    var body: some View {
+        let colors = theme.mesh.map(Color.init(themeColor:))
+        if colors.count == Self.points.count {
+            MeshGradient(width: 3, height: 3, points: Self.points, colors: colors, smoothsColors: true)
         } else {
-            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+            (colors.first ?? .clear)
         }
     }
 }
@@ -134,15 +206,8 @@ struct FloatingThemeGlass: View {
         ZStack {
             WithinWindowMaterial(isDark: theme?.isDark)
             if let theme {
-                let colors = theme.colors.map(Color.init(themeColor:))
-                Group {
-                    if colors.count == 1 {
-                        colors[0]
-                    } else {
-                        LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-                    }
-                }
-                .opacity(reduceTransparency ? 1 : Self.tintOpacity)
+                ThemeMesh(theme: theme)
+                    .opacity(reduceTransparency ? 1 : Self.tintOpacity)
             }
         }
     }
@@ -170,16 +235,20 @@ private struct WithinWindowMaterial: NSViewRepresentable {
 /// other Mac windows' sidebars do.
 struct ThemeMaterial: NSViewRepresentable {
     let isDark: Bool?
+    /// The material: the sidebar's without a theme, to match the split view's; a theme's own is
+    /// clearer (``SpaceThemeBackground``).
+    var material: NSVisualEffectView.Material = .sidebar
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .sidebar
+        view.material = material
         view.blendingMode = .behindWindow
         view.state = .followsWindowActiveState
         return view
     }
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
         view.appearance = isDark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
     }
 }

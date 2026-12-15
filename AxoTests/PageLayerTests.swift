@@ -1,4 +1,5 @@
 import AppKit
+import AxoCore
 import AxoUI
 import Testing
 import WebKit
@@ -145,6 +146,37 @@ struct PageLayerTests {
         try await Self.waitUntil("the edge stays see-through after showing the sidebar again") {
             let views = edgeViews()
             return !views.isEmpty && views.allSatisfy { $0.alphaValue == 0 }
+        }
+    }
+
+    /// A theme's background is one surface: the sidebar and the page card's margin each draw it
+    /// the window's size, placed where the window is, so its patches and grain run on across the
+    /// sidebar's edge rather than starting again there.
+    @Test func theThemeIsOneSurfaceAcrossTheSidebarAndTheMargin() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        let space = try #require(model.space)
+        let original = space.theme
+        await model.setSpaceTheme(space.id, theme: SpaceTheme(colors: [ThemeColor(hex: "#a8432f")!, ThemeColor(hex: "#2a6f97")!], grain: 0.6))
+
+        func materials(in view: NSView) -> [NSVisualEffectView] {
+            ((view as? NSVisualEffectView).map { $0.material == .underWindowBackground ? [$0] : [] } ?? [])
+                + view.subviews.flatMap(materials(in:))
+        }
+        let content = try #require(window.contentView)
+        // Put the theme back even if the check fails: later tests share this Space.
+        defer { Task { await model.setSpaceTheme(space.id, theme: original) } }
+        try await Self.waitUntil("the sidebar's and the margin's backgrounds each cover the whole window") {
+            let found = materials(in: content.superview ?? content).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+            guard found.count >= 2 else { return false }
+            return found.allSatisfy { view in
+                let frame = view.convert(view.bounds, to: nil)
+                return abs(frame.minX) < 1 && abs(frame.minY) < 1 && abs(frame.width - content.bounds.width) < 1
+                    && abs(frame.height - content.bounds.height) < 1
+            }
         }
     }
 

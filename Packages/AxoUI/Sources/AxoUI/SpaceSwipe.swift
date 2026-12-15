@@ -3,6 +3,28 @@ import CoreFoundation
 import CoreGraphics
 import Foundation
 
+/// Which two Spaces' themes the window blends while the sidebar's pages move (#137), and how far:
+/// from the page they rest on toward the neighbor they're moving to, as far as the pages have
+/// moved, so the color follows the fingers point for point and lands with the pages' spring.
+nonisolated struct SpaceThemeBlend: Equatable {
+    /// The page the pages rest on.
+    var from: Int
+    /// The page they're moving toward.
+    var to: Int
+    /// How far they've moved, from 0 (resting) to 1 (there).
+    var progress: Double
+
+    /// The blend for pages resting on `resting`, moved `offset` points (negative toward the next
+    /// page) in a sidebar `width` wide, of `count` pages; `nil` at rest or past the first or last
+    /// page, where the pages only rubber-band.
+    static func of(resting: Int, offset: CGFloat, width: CGFloat, count: Int) -> SpaceThemeBlend? {
+        guard width > 0, offset != 0 else { return nil }
+        let to = offset < 0 ? resting + 1 : resting - 1
+        guard (0..<count).contains(resting), (0..<count).contains(to) else { return nil }
+        return SpaceThemeBlend(from: resting, to: to, progress: min(1, abs(offset) / width))
+    }
+}
+
 /// The decisions behind swiping between Spaces on the sidebar (#84), with no AppKit, so they're
 /// testable and reusable on iPad: how far the sidebar follows the fingers (rubber-banding at the
 /// first and last Space) and where a finished swipe goes.

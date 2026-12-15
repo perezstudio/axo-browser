@@ -12,6 +12,32 @@ final class SidebarSwipeState {
     var pageIndex = 0
     /// How far the pages are moved from their resting page, following the fingers.
     var offset: CGFloat = 0
+    /// The width of the sidebar the pages move in, for how far along a swipe is
+    /// (``SpaceThemeBlend``).
+    var width: CGFloat = 0
+
+    /// Rests the pages on the shown Space's, sliding there with a spring unless `animated` is off
+    /// (Reduce Motion, or the Spaces changed). Does nothing when they're already there, as after
+    /// a swipe. The theme's backgrounds follow the slide (``SpaceThemeBlend``).
+    func follow(shown: Space.ID?, in spaces: [Space], animated: Bool) {
+        guard let index = SpaceSwipe.restingPage(shown: shown, in: spaces),
+              index != pageIndex || offset != 0 else { return }
+        if animated {
+            withAnimation(.spring(duration: 0.3, bounce: 0)) {
+                pageIndex = index
+                offset = 0
+            }
+        } else {
+            pageIndex = index
+            offset = 0
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The browser window's pages of Spaces, shared by its sidebars (docked and floating) and
+    /// read by the theme's backgrounds, which fade between Spaces as the pages move.
+    @Entry var sidebarSwipe: SidebarSwipeState?
 }
 
 /// Watches two-finger horizontal swipes on the trackpad over its area of the sidebar and moves
@@ -113,6 +139,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
                         var started = SpaceSwipeDrag(undecided.swipe, width: undecided.width)
                         let offset = started.move(by: undecided.distance)
                         drag = started
+                        state.width = undecided.width
                         if !reduceMotion { state.offset = offset }
                         finishIfIdle()
                         // The neighbors' rows are kept loaded; read them again in case something
