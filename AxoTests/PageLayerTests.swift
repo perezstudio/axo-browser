@@ -240,6 +240,41 @@ struct PageLayerTests {
         #expect(start() == 25)
     }
 
+    /// The list's empty last row (the room under the footer) has nothing for VoiceOver: SwiftUI gave
+    /// it an element with no description, hidden or not, which every accessibility audit failed.
+    @Test func theRoomUnderTheFooterHasNothingToRead() async throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outline(in view: NSView) -> NSOutlineView? {
+            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
+        }
+        let list = try #require(outline(in: sidebar.viewController.view))
+
+        // SwiftUI makes its elements only once an assistive app asks, which this stands in for.
+        func setAssisted(_ on: Bool) {
+            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                              with: NSNumber(value: on), with: "AXEnhancedUserInterface")
+        }
+        setAssisted(true)
+        defer { setAssisted(false) }
+
+        func children(of element: NSObject) -> [NSObject] {
+            let selector = NSSelectorFromString("accessibilityAttributeValue:")
+            guard element.responds(to: selector) else { return [] }
+            return element.perform(selector, with: "AXChildren")?.takeUnretainedValue() as? [NSObject] ?? []
+        }
+        /// SwiftUI's elements in each row, top to bottom.
+        func elements() -> [[NSObject]] {
+            func all(_ element: NSObject) -> [NSObject] { [element] + children(of: element).flatMap(all) }
+            return children(of: list).filter { String(describing: type(of: $0)) == "NSOutlineRow" }
+                .map { all($0).filter { String(describing: type(of: $0)) == "AccessibilityNode" } }
+        }
+        try await Self.waitUntil("the other rows have theirs") { elements().dropLast().contains { !$0.isEmpty } }
+        try await Self.waitUntil("the last row has none") { elements().last?.isEmpty == true }
+    }
+
     /// Hiding a Space's pinned tabs keeps a loaded tab from inside a folder in sight as one row: the
     /// list left its old row behind, highlighted and over New Tab, when the row moved out of its
     /// folder as the folder went.

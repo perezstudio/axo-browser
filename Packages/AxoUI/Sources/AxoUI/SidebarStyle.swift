@@ -240,8 +240,9 @@ enum SidebarCaret {
 #if os(macOS)
 /// Hides the caret of the folder row it's in: the disclosure button the list's `NSOutlineView`
 /// adds to the row, found by AppKit's public identifier. See-through rather than hidden, so a
-/// click there still opens and closes the folder; `isGone` takes it away altogether, for the
-/// list's empty last row, which nobody should click or hear about.
+/// click there still opens and closes the folder; `isGone` takes it away altogether, with
+/// the row's accessibility elements, for the list's empty last row, which nobody should click or
+/// hear about.
 struct SidebarCaretHider: NSViewRepresentable {
     var isGone = false
 
@@ -277,7 +278,15 @@ struct SidebarCaretHider: NSViewRepresentable {
         @discardableResult
         func hideCaret() -> Bool {
             var next = superview
-            while let view = next, !(view is NSTableRowView) { next = view.superview }
+            while let view = next, !(view is NSTableRowView) {
+                if isGone {
+                    // SwiftUI gives an empty row an element with no description, hidden or not.
+                    view.setAccessibilityHidden(true)
+                    view.setAccessibilityElement(false)
+                    view.setAccessibilityChildren([])
+                }
+                next = view.superview
+            }
             guard let caret = next?.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }) else { return false }
             caret.alphaValue = 0
             if isGone { caret.isHidden = true }
