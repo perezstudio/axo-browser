@@ -64,8 +64,7 @@ struct PageLayerTests {
     }
 
     /// The command bar (#87) is a panel over the middle of the window, sidebar included.
-    /// (Typing in it, and the menus working meanwhile, are for the UI tests: the app isn't the
-    /// active one here, so none of its windows has the keyboard.)
+    /// (The menus working meanwhile is for the UI tests: the app isn't the active one here.)
     @Test func theCommandBarIsAPanelOverTheWindow() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
@@ -75,6 +74,9 @@ struct PageLayerTests {
         #expect(panel.canBecomeKey && !panel.canBecomeMain)
         #expect(abs(panel.frame.midX - window.frame.midX) <= 1)
         #expect(window.frame.contains(panel.frame))
+        try await Self.waitUntil("the field takes typing, with no click") {
+            (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
         let top = panel.frame.maxY
 
         // More rows make it taller, never moving the field.

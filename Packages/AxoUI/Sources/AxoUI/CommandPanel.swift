@@ -144,10 +144,32 @@ struct CommandPanelPresenter: NSViewRepresentable {
             model.closeCommandPanel = { [weak self] in self?.close() }
             window.addChildWindow(panel, ordered: .above)
             panel.makeKeyAndOrderFront(nil)
+            focusField(of: panel)
             CommandPanelFocus.shared.model = model
             resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.place() }
             }
+        }
+
+        /// Gives the field the keyboard, so typing works at once. SwiftUI's own focus request,
+        /// made as the view appears, doesn't take in a panel that's only now becoming key.
+        private func focusField(of panel: CommandPanel, attempts: Int = 50) {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            if let field = panel.contentView.flatMap(Self.field(in:)) {
+                panel.makeFirstResponder(field)
+                return
+            }
+            // SwiftUI hasn't made it yet: on its next update.
+            guard attempts > 0 else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel === panel else { return }
+                self.focusField(of: panel, attempts: attempts - 1)
+            }
+        }
+
+        private static func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(field(in:)).first
         }
 
         private func place() {
