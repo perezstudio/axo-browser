@@ -144,13 +144,14 @@ The full plan, architecture, and reasoning behind every decision are in `docs/PL
 
 ## Dependencies
 
-Approved third-party dependencies (all MIT-licensed). Ask before adding anything else.
+Approved third-party dependencies (MIT-licensed, except Opal Icons, which is the owner's own). Ask before adding anything else.
 
 | Package | Version | Used by |
 | --- | --- | --- |
 | [GRDB.swift](https://github.com/groue/GRDB.swift) | 7.11.1+ | AxoPersistence (database, migrations), AxoCore (record types), AxoImport (reading Chromium history) |
 | [GRDBQuery](https://github.com/groue/GRDBQuery) | 0.11.0+ | AxoUI |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) | 2.10.1+ (approved November 2026) | The Mac app target only (`SoftwareUpdates.swift`), for updates; packages and the iOS app never link it |
+| [Opal Icons](https://github.com/Perez-Studio/opal-icons) | exactly 0.0.1 (approved December 2026; the repo owner's own icons, so Axo needs no license to use them) | AxoUI (`AxoSymbols.swift`), Axo's icons, as custom SF Symbols |
 
 The lockfile is `Axo.xcworkspace/xcshareddata/swiftpm/Package.resolved`. Per-package `Package.resolved` files are gitignored.
 
@@ -191,7 +192,7 @@ These come from deliberate decisions in `docs/PLAN.md`. Do not change them witho
 - Database writes happen off the main actor through `DatabasePool`; reads in views use `ValueObservation` or GRDBQuery.
 - When a model both writes and observes, treat each `ValueObservation` value as a change signal and re-read current state. A value observed before the model's own write can arrive after it and briefly undo it (this made a folder test flaky).
 - Every package has a test target. See "Testing, docs, and verification" below.
-- Use SF Symbols, standard AppKit and SwiftUI controls, and system conventions. Axo should feel like Apple could have shipped it.
+- Icons are Opal Icons (Perez Studio's set, as custom SF Symbols), drawn through AxoUI's `AxoSymbols`: code names an icon by its SF Symbols name and draws it with `Image(axoSymbol:)`, `Label(_:axoSymbol:)`, or `Button(_:axoSymbol:action:)`, never `systemName:` or `systemImage:`; the table turns the name into its Opal icon, or draws the SF Symbol where Opal has none (the secure lock, a game controller, the iPhone's bar positions), for Apple's own (iCloud, Safari), and where Opal's match would lose the meaning (a struck-through lock is "Not Secure"; Unpin; folder badges). The states one control switches between stay in one set (iCloud's status is all Apple's, Paused included), and since Opal draws only outlines, a state once shown by a filled icon is shown another way (an open folder, `Image(opal: .openFolder)`; a tinted pin or Downloads button); filled names (`folder.fill`, `pin.fill`) stay out of the table. Most of Opal's icons are drafts, which Opal ships as they are; Axo uses no mockups. An Opal icon's VoiceOver label is its asset name, so icon-only controls set `accessibilityLabel` (they all do). Saved names (a Space's icon) stay SF Symbols names, which other devices and older versions read. New icons get an entry once Opal has one; `AxoSymbolsTests` checks each entry is an Opal icon that loads (Mac and iOS), isn't a mockup, and is a real SF Symbol, and that each control's states share one set. App Shortcuts (`AxoApp.swift`) keep system symbols, which Siri and Spotlight draw. Otherwise use standard AppKit and SwiftUI controls and system conventions. Axo should feel like Apple could have shipped it.
 - Accessibility is not optional: every control needs a label, and every feature must work with the keyboard and VoiceOver.
 
 ## Testing, docs, and verification

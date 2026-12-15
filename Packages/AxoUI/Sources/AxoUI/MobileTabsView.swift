@@ -51,7 +51,7 @@ struct MobileTabsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { MobileSpacesMenu(model: model, selectsTab: false) }
             ToolbarItem(placement: .primaryAction) {
-                Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                     .accessibilityIdentifier("newTabButton")
             }
         }
@@ -119,7 +119,7 @@ struct MobileTabsView: View {
     private var newTabCard: some View {
         Button { model.beginNewTab() } label: {
             VStack(spacing: 8) {
-                Image(systemName: "plus").font(.system(size: 26, weight: .medium))
+                Image(axoSymbol: "plus").font(.system(size: 26, weight: .medium))
                 Text("New Tab").font(.subheadline)
             }
             .foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct MobileTabCard: View {
                 Button {
                     Task { await model.closeTab(tab.id, byPerson: true) }
                 } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    Image(axoSymbol: "xmark").font(.system(size: 11, weight: .bold))
                         .frame(width: 26, height: 26)
                         .background(.ultraThinMaterial, in: .circle)
                         // A 44-point target around the drawn circle.
@@ -226,14 +226,14 @@ struct MobileSpacesMenu: View {
                     Task { await model.selectSpace(space.id, selectingTab: selectsTab) }
                 } label: {
                     if space.id == model.space?.id {
-                        Label(space.name, systemImage: "checkmark")
+                        Label(space.name, axoSymbol: "checkmark")
                     } else {
                         Text(space.name)
                     }
                 }
             }
         } label: {
-            Label("Spaces", systemImage: "square.stack")
+            Label("Spaces", axoSymbol: "square.stack")
         }
         .accessibilityIdentifier("spacesMenu")
     }
@@ -247,7 +247,7 @@ struct FaviconImage: View {
         if let image {
             Image(platformImage: image).resizable().scaledToFit()
         } else {
-            Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(.secondary)
+            Image(axoSymbol: "globe").resizable().scaledToFit().foregroundStyle(.secondary)
         }
     }
 }

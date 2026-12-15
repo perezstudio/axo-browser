@@ -28,10 +28,10 @@ struct FindBar: View {
             }
 
             ControlGroup {
-                Button("Previous Match", systemImage: "chevron.up") { Task { await model.findPrevious() } }
+                Button("Previous Match", axoSymbol: "chevron.up") { Task { await model.findPrevious() } }
                     .help("Previous match")
                     .accessibilityIdentifier("findPreviousButton")
-                Button("Next Match", systemImage: "chevron.down") { Task { await model.findNext() } }
+                Button("Next Match", axoSymbol: "chevron.down") { Task { await model.findNext() } }
                     .help("Next match")
                     .accessibilityIdentifier("findNextButton")
             }

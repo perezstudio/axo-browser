@@ -15,7 +15,9 @@ struct DownloadsButton: View {
         Button {
             model.isShowingDownloads.toggle()
         } label: {
-            Label("Downloads", systemImage: downloads.activeCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
+            // Opal's download icon has no filled form, so downloads in progress tint it.
+            Label("Downloads", axoSymbol: "arrow.down.circle")
+                .foregroundStyle(downloads.activeCount > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         }
         .help(downloads.activeCount > 0 ? "Downloads (\(downloads.activeCount) in progress)" : "Downloads")
         .accessibilityValue(downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : "")
@@ -39,7 +41,7 @@ struct FooterDownloadsButton: View {
         Button {
             model.isShowingDownloads.toggle()
         } label: {
-            Label("Downloads", systemImage: symbol)
+            Label("Downloads", axoSymbol: symbol)
         }
         .modifier(SidebarGlassButtonStyle())
         .help(downloads.activeCount > 0 ? "Downloads (\(downloads.activeCount) in progress)" : "Downloads")
@@ -146,12 +148,12 @@ struct DownloadRow: View {
     @ViewBuilder
     private var actions: some View {
         if item.isActive {
-            Button("Cancel", systemImage: "xmark.circle.fill") { downloads.cancel(item) }
+            Button("Cancel", axoSymbol: "xmark.circle.fill") { downloads.cancel(item) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Cancel download")
         } else if item.state == .finished, let destination = item.destination {
-            Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
+            Button("Show in Finder", axoSymbol: "magnifyingglass.circle.fill") {
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
             }
             .labelStyle(.iconOnly)

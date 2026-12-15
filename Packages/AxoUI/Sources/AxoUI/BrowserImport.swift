@@ -219,7 +219,7 @@ struct ImportSheet: View {
             Label {
                 Text("Import from Another Browser").font(.headline)
             } icon: {
-                Image(systemName: "square.and.arrow.down.on.square").font(.title)
+                Image(axoSymbol: "square.and.arrow.down.on.square").font(.title)
             }
             .accessibilityAddTraits(.isHeader)
 
@@ -293,7 +293,7 @@ struct ImportSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .unreadable(let message), .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle")
+            Label(message, axoSymbol: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("importError")
         case .importing:

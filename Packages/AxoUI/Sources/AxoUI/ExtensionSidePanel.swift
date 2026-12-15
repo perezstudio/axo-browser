@@ -75,7 +75,7 @@ struct ExtensionSidePanelView: View {
                 Button {
                     model.closeExtensionSidePanel()
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(axoSymbol: "xmark")
                 }
                 .buttonStyle(.borderless)
                 .help("Close Side Panel")

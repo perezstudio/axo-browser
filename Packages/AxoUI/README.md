@@ -4,7 +4,7 @@ SwiftUI browser chrome: windows, sidebar, command bar, settings, and the mascot.
 
 Part of [Axo](../../CLAUDE.md), a native WebKit browser for macOS. See `docs/PLAN.md` for the architecture.
 
-**Depends on:** AxoCore, AxoWeb, GRDBQuery
+**Depends on:** AxoCore, AxoWeb, GRDBQuery, OpalIcons (Axo's icons, through `AxoSymbols`)
 
 **Platforms:** macOS 27 and iOS 27. `BrowserModel` and its logic (tabs, Spaces, folders, splits, the command bar, translation, and so on) are shared. The Mac chrome (`BrowserWindow`, the sidebar, toolbar, commands, Settings, Downloads, the Extensions window, and mini windows) is inside `#if os(macOS)`; iPhone and iPad get their own chrome. Printing and the file chooser are Mac only, and Print Page isn't offered on iOS. The model tests run on both platforms (the Downloads row tests are Mac only).
 

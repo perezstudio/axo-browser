@@ -174,7 +174,7 @@ struct TranslationBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "translate")
+            Image(axoSymbol: "translate")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(message)

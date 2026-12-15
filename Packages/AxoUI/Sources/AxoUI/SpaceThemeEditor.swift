@@ -90,7 +90,7 @@ struct SpaceThemeEditor: View {
                 selectedColor = min(selectedColor, colors.count - 1)
                 update { $0.setColors(colors) }
             } label: {
-                Image(systemName: "minus").frame(width: 24, height: 24).contentShape(.rect)
+                Image(axoSymbol: "minus").frame(width: 24, height: 24).contentShape(.rect)
             }
             .disabled((draft?.colors.count ?? 0) <= 1)
             .help("Remove Color")
@@ -101,7 +101,7 @@ struct SpaceThemeEditor: View {
                 selectedColor = colors.count - 1
                 if draft == nil { model.previewTheme(SpaceTheme(colors: colors)) } else { update { $0.setColors(colors) } }
             } label: {
-                Image(systemName: "plus").frame(width: 24, height: 24).contentShape(.rect)
+                Image(axoSymbol: "plus").frame(width: 24, height: 24).contentShape(.rect)
             }
             .disabled((draft?.colors.count ?? 0) >= SpaceTheme.maxColors)
             .help("Add Color")
@@ -193,7 +193,7 @@ struct ThemeModeButtons: View {
         let isSelected = mode == value
         return Button { choose(value) } label: {
             // A labeled icon, with the circle behind the chosen one hidden from accessibility.
-            Label(title, systemImage: symbol)
+            Label(title, axoSymbol: symbol)
                 .labelStyle(.iconOnly)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 28, height: 28)

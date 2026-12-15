@@ -210,7 +210,7 @@ struct PageWarningView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: warning.kind == .certificate ? "lock.trianglebadge.exclamationmark" : "exclamationmark.shield")
+            Image(axoSymbol: warning.kind == .certificate ? "lock.trianglebadge.exclamationmark" : "exclamationmark.shield")
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 44))
                 .foregroundStyle(.red)
@@ -286,7 +286,7 @@ private struct DetailsToggle: View {
             withAnimation(.snappy) { showsDetails.toggle() }
         } label: {
             Label(showsDetails ? "Hide Details" : "Show Details",
-                  systemImage: showsDetails ? "chevron.up" : "chevron.down")
+                  axoSymbol: showsDetails ? "chevron.up" : "chevron.down")
                 .labelStyle(.titleAndIcon)
         }
         .buttonStyle(.glass)

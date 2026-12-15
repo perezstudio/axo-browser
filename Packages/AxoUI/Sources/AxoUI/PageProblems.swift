@@ -133,7 +133,7 @@ struct TabProblemButton: View {
 
     var body: some View {
         Button(action: reload) {
-            Image(systemName: "exclamationmark.triangle")
+            Image(axoSymbol: "exclamationmark.triangle")
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct PageProblemView: View {
                         withAnimation(.snappy) { showsDetails.toggle() }
                     } label: {
                         Label(showsDetails ? "Hide Details" : "Show Details",
-                              systemImage: showsDetails ? "chevron.up" : "chevron.down")
+                              axoSymbol: showsDetails ? "chevron.up" : "chevron.down")
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.glass)

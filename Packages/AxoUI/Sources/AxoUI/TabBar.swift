@@ -184,7 +184,7 @@ private struct PinnedGroup: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Label("Pinned", systemImage: "pin")
+            Label("Pinned", axoSymbol: "pin")
                 .font(.system(size: 12.5, weight: .bold))
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 6)
@@ -216,7 +216,7 @@ private struct FolderChip: View {
         Menu {
             FolderMenuItems(model: model, children: children)
         } label: {
-            Label(folder.name, systemImage: "folder")
+            Label(folder.name, axoSymbol: "folder")
                 .font(.system(size: 12.5, weight: .bold))
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
@@ -259,7 +259,7 @@ private struct FolderMenuItems: View {
                     Label {
                         Text(TabRow.displayTitle(for: tab))
                     } icon: {
-                        if let favicon = model.favicon(for: tab) { Image(platformImage: favicon) } else { Image(systemName: "globe") }
+                        if let favicon = model.favicon(for: tab) { Image(platformImage: favicon) } else { Image(axoSymbol: "globe") }
                     }
                 }
             case .folder(let folder, let grandchildren):
@@ -312,7 +312,7 @@ private struct ScrollingTabs: View {
                         // focus back from the command bar's field, which then took no typing.
                         Task { @MainActor in model.beginNewTab() }
                     } label: {
-                        Image(systemName: "plus")
+                        Image(axoSymbol: "plus")
                             .frame(width: 30, height: 30)
                             .contentShape(.rect)
                     }
@@ -570,7 +570,7 @@ private struct TabIcon: View {
                     .frame(width: 15, height: 15)
                     .clipShape(.rect(cornerRadius: 4))
             } else {
-                Image(systemName: "globe")
+                Image(axoSymbol: "globe")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }

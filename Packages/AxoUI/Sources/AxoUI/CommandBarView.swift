@@ -24,7 +24,7 @@ struct CommandBarView: View {
             VStack(spacing: 0) {
                 if risesFromBottom { results(reversed: true); if !model.commandResults.isEmpty { Divider() } }
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
+                    Image(axoSymbol: "magnifyingglass")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     TextField(model.pendingSplitAnchor == nil ? "Search, enter an address, or run a command" : "Choose a tab or enter an address to show in split view", text: Binding(
@@ -44,7 +44,7 @@ struct CommandBarView: View {
                     .onKeyPress(.upArrow) { model.moveCommandSelection(by: -1); return .handled }
                     #if os(iOS)
                     // iOS has no Esc: × closes it.
-                    Button("Cancel", systemImage: "xmark.circle.fill") { model.hideCommandBar() }
+                    Button("Cancel", axoSymbol: "xmark.circle.fill") { model.hideCommandBar() }
                         .labelStyle(.iconOnly)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("commandCancelButton")
@@ -162,21 +162,21 @@ struct CommandRow: View {
     private var icon: some View {
         switch result {
         case .open(_, let isSearch, _):
-            Image(systemName: isSearch ? "magnifyingglass" : "globe")
+            Image(axoSymbol: isSearch ? "magnifyingglass" : "globe")
         case .tab(let tab):
             if let favicon = model.favicon(for: tab) {
                 Image(platformImage: favicon).resizable()
             } else {
-                Image(systemName: tab.isPinned ? "pin" : "macwindow")
+                Image(axoSymbol: tab.isPinned ? "pin" : "macwindow")
             }
         case .action(let action):
-            Image(systemName: action.systemImage)
+            Image(axoSymbol: action.systemImage)
         case .history:
-            Image(systemName: "clock")
+            Image(axoSymbol: "clock")
         case .menuCommand:
-            Image(systemName: "filemenu.and.selection")
+            Image(axoSymbol: "filemenu.and.selection")
         case .suggestion:
-            Image(systemName: "magnifyingglass")
+            Image(axoSymbol: "magnifyingglass")
         }
     }
 

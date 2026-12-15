@@ -31,9 +31,9 @@ struct SpaceSettings: View {
                 .accessibilityIdentifier("spaceList")
                 Divider()
                 HStack(spacing: 0) {
-                    Button("Add Space", systemImage: "plus") { isAdding = true }
+                    Button("Add Space", axoSymbol: "plus") { isAdding = true }
                         .accessibilityIdentifier("addSpaceButton")
-                    Button("Delete Space", systemImage: "minus") { spaceToDelete = selected }
+                    Button("Delete Space", axoSymbol: "minus") { spaceToDelete = selected }
                         .disabled(selected == nil || model.spaces.count < 2)
                         .accessibilityIdentifier("deleteSpaceButton")
                     Spacer()
@@ -48,7 +48,11 @@ struct SpaceSettings: View {
                 SpaceDetail(model: model, space: space)
                     .id(space.id)
             } else {
-                ContentUnavailableView("No Space Selected", systemImage: "square.stack", description: Text("Choose a Space to see its settings."))
+                ContentUnavailableView {
+                    Label("No Space Selected", axoSymbol: "square.stack")
+                } description: {
+                    Text("Choose a Space to see its settings.")
+                }
             }
         }
         .onAppear { if selection == nil { selection = model.space?.id } }
@@ -91,7 +95,7 @@ private struct SpaceLabel: View {
             Text(space.name)
         } icon: {
             if let icon = space.icon {
-                Image(systemName: icon)
+                Image(axoSymbol: icon)
                     .foregroundStyle(space.markerColor ?? .accentColor)
             } else {
                 Circle()
@@ -229,9 +233,9 @@ private struct IconGrid: View {
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 6), count: 9), alignment: .leading, spacing: 6) {
-            cell(nil, title: "None") { Image(systemName: "nosign") }
+            cell(nil, title: "None") { Image(axoSymbol: "nosign") }
             ForEach(SpaceIcon.all, id: \.symbol) { icon in
-                cell(icon.symbol, title: icon.title) { Image(systemName: icon.symbol) }
+                cell(icon.symbol, title: icon.title) { Image(axoSymbol: icon.symbol) }
             }
         }
         .accessibilityElement(children: .contain)
