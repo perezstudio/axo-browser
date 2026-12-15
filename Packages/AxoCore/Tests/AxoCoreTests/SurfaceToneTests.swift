@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import AxoCore
+
+/// The sidebar's stacked surfaces (#137): rows, buttons on rows, tiles, each a level above what
+/// it sits on.
+struct SurfaceToneTests {
+    /// Every look the sidebar has: the system's, light and dark, and every preset in each mode.
+    static let tones: [(String, SurfaceTone, ThemeColor, Bool)] = {
+        var tones: [(String, SurfaceTone, ThemeColor, Bool)] = []
+        for isDark in [false, true] {
+            tones.append(("System \(isDark ? "dark" : "light")", SurfaceTone(theme: nil, systemIsDark: isDark),
+                          isDark ? SpaceTheme.darkText : SpaceTheme.lightText, false))
+        }
+        let palettes = [["#f2d7c9"], ["#2a6f97"], ["#c0392b", "#f1c40f"], ["#fdfbf7"], ["#101418"],
+                        ["#a8e6cf", "#dcedc1", "#ffd3b6"], ["#6c5ce7", "#00cec9"]]
+        for hexes in palettes {
+            for mode in [SpaceTheme.Mode.light, .dark] {
+                for transparency in [0.0, 1.0] {
+                    for increaseContrast in [false, true] {
+                        let resolved = SpaceTheme(colors: hexes.map { ThemeColor(hex: $0)! }, mode: mode,
+                                                  transparency: transparency)
+                            .resolved(systemIsDark: false, increaseContrast: increaseContrast)
+                        tones.append(("\(hexes) \(mode) \(transparency) \(increaseContrast)",
+                                      SurfaceTone(theme: resolved, systemIsDark: false, increaseContrast: increaseContrast),
+                                      resolved.isDark ? SpaceTheme.darkText : SpaceTheme.lightText, increaseContrast))
+                    }
+                }
+            }
+        }
+        return tones
+    }()
+
+    static let levels = stride(from: 0.0, through: SurfaceTone.referenceDepth, by: 0.5).map { $0 }
+
+    @Test func everyLevelIsAnEvenStepFromTheOneBelow() {
+        for (name, tone, _, _) in Self.tones {
+            #expect(tone.step >= 0.01, "\(name): step \(tone.step), too small to see")
+            for (below, level) in zip(Self.levels, Self.levels.dropFirst()) {
+                let change = abs(tone.lightness(at: level) - tone.lightness(at: below))
+                #expect(abs(change - tone.step * 0.5) < 0.001, "\(name): \(below) to \(level) changed \(change)")
+                let shown = abs(tone.shownLightness(at: level) - tone.shownLightness(at: below))
+                #expect(abs(shown - tone.step * 0.5) < 0.001, "\(name): the fill reaches each level (\(shown))")
+            }
+        }
+    }
+
+    @Test func theSidebarsTextStaysReadableOnEveryLevel() {
+        for (name, tone, text, increaseContrast) in Self.tones {
+            for level in Self.levels {
+                let contrast = tone.contrast(of: text, at: level)
+                #expect(contrast >= (increaseContrast ? 7 : 4.5) - 0.05, "\(name), level \(level): \(contrast)")
+            }
+        }
+    }
+
+    @Test func darkSidebarsGoLighterAndPaleOnesDarker() {
+        #expect(SurfaceTone(theme: nil, systemIsDark: true).direction == .lighter)
+        #expect(SurfaceTone(theme: nil, systemIsDark: false).direction == .lighter, "The system's light gray still takes white")
+        let paper = SpaceTheme(colors: [ThemeColor(hex: "#ffffff")!], mode: .light).resolved(systemIsDark: false)
+        #expect(SurfaceTone(theme: paper, systemIsDark: false).direction == .darker, "No room for white on white")
+    }
+
+    @Test func aStackedSurfaceComesToItsOwnLevel() {
+        for (name, tone, _, _) in Self.tones {
+            let cover: SurfaceTone.RGB = tone.direction == .lighter ? .white : .black
+            func shown(_ opacity: Double, over color: SurfaceTone.RGB) -> SurfaceTone.RGB { color.mixed(with: cover, amount: opacity) }
+            for (parent, level) in [(0.5, 1.0), (1, 2), (1, 2.5), (0, 1.75)] {
+                let backdrop = SurfaceTone.RGB(tone.backdrop)
+                let stacked = shown(tone.opacity(at: level, over: parent), over: shown(tone.opacity(at: parent), over: backdrop))
+                let direct = shown(tone.opacity(at: level), over: backdrop)
+                #expect(abs(stacked.lightness - direct.lightness) < 0.0005, "\(name): \(level) over \(parent)")
+            }
+            #expect(tone.opacity(at: 1, over: 1) == 0 && tone.opacity(at: 0) == 0)
+        }
+    }
+
+    @Test func theStepIsSizedWhereItShowsLeast() throws {
+        // Deep blue and pale yellow: a fill shows least on one of them, and the step is sized there.
+        let theme = SpaceTheme(colors: [ThemeColor(hex: "#1f3a5f")!, ThemeColor(hex: "#f7e9a0")!], mode: .dark)
+            .resolved(systemIsDark: true)
+        let tone = SurfaceTone(theme: theme, systemIsDark: true)
+        let patches = theme.mesh.map { SurfaceTone.RGB(SpaceTheme.darkMaterial.mixed(with: $0, amount: theme.colorOpacity)) }
+        let opacity = tone.opacity(at: 1)
+        let cover: SurfaceTone.RGB = tone.direction == .lighter ? .white : .black
+        #expect(tone.step > 0)
+        for patch in patches {
+            let change = abs(patch.mixed(with: cover, amount: opacity).lightness - patch.lightness)
+            #expect(change >= tone.step - 0.0005, "Every patch moves at least a step")
+        }
+    }
+
+    @Test func lightnessIsOKLabs() {
+        #expect(abs(SurfaceTone.lightness(of: .white) - 1) < 0.001)
+        #expect(abs(SurfaceTone.lightness(of: .black)) < 0.001)
+        #expect(abs(SurfaceTone.lightness(of: ThemeColor(red: 0.5, green: 0.5, blue: 0.5)) - 0.5987) < 0.002)
+    }
+}

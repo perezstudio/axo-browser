@@ -1,3 +1,4 @@
+import AxoCore
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -6,9 +7,11 @@ import AppKit
 // The rows that use these styles live in the part of `SidebarView.swift` every platform builds,
 // so only the Mac list's highlight remover is Mac only.
 
-/// How the sidebar's tiles and rows are filled, as in Arc: soft white over the Space's theme,
-/// stronger on a light theme (where a faint white wouldn't show) than on a dark one. The
-/// sidebar's color scheme is the theme's (``SpaceThemeModifier``), so `isDark` comes from it.
+/// How the sidebar's tiles and rows are filled, as in Arc: each is a surface a level above the
+/// sidebar (AxoCore's ``SurfaceTone``: even steps in lightness, white on most themes, sized for
+/// the theme behind them so they show on pale and dark ones alike and the text stays readable).
+/// States are parts of a level; a button on a row is a level above the row
+/// (``SurfaceFill``, ``EnvironmentValues/surfaceLevel``).
 nonisolated enum SidebarFill {
     /// What's being filled.
     enum Kind {
@@ -24,21 +27,21 @@ nonisolated enum SidebarFill {
         case rowSelected
     }
 
-    /// The white's opacity for `kind` on a dark or light sidebar.
-    static func opacity(_ kind: Kind, isDark: Bool) -> Double {
+    /// The level `kind` sits at above the sidebar: a row a whole level while selected and half
+    /// under the pointer; a tile a little above a row, since it's always filled.
+    static func level(_ kind: Kind) -> Double {
         switch kind {
-        case .tile: isDark ? 0.10 : 0.35
-        case .tileHover: isDark ? 0.16 : 0.50
-        case .tileSelected: isDark ? 0.28 : 0.85
-        case .rowHover: isDark ? 0.08 : 0.30
-        case .rowSelected: isDark ? 0.20 : 0.75
+        case .tile: 0.75
+        case .tileHover: 1.25
+        case .tileSelected: 1.75
+        case .rowHover: 0.5
+        case .rowSelected: 1
         }
     }
 
-    /// The fill for `kind` on a dark or light sidebar.
-    static func color(_ kind: Kind, isDark: Bool) -> Color {
-        .white.opacity(opacity(kind, isDark: isDark))
-    }
+    /// How far a button on a surface sits above it: half a level at rest, a whole one under the
+    /// pointer (the row's close button).
+    static func buttonStep(isHovering: Bool) -> Double { isHovering ? 1 : 0.5 }
 
     /// A row's corner radius, round enough for the rows' height, as in Dia.
     static let rowCornerRadius: CGFloat = 10
@@ -67,17 +70,20 @@ struct SidebarRowBackground: View {
     var isOutlined = false
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The level the row's fill reaches, which its content (the close button) stands on.
+    static func level(isSelected: Bool, isHovering: Bool) -> Double {
+        isSelected ? SidebarFill.level(.rowSelected) : isHovering ? SidebarFill.level(.rowHover) : 0
+    }
+
     var body: some View {
         let isDark = colorScheme == .dark
-        RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-            .fill(isSelected ? SidebarFill.color(.rowSelected, isDark: isDark)
-                  : isHovering ? SidebarFill.color(.rowHover, isDark: isDark) : .clear)
+        let shape = RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
+        SurfaceFill(shape: shape, level: Self.level(isSelected: isSelected, isHovering: isHovering), over: 0)
             // A light theme's selected row lifts a little off it, as in Arc.
             .shadow(color: .black.opacity(isSelected && !isDark ? 0.08 : 0), radius: 1.5, y: 0.5)
             .overlay {
                 if isOutlined {
-                    RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-                        .strokeBorder(SidebarFill.color(.rowSelected, isDark: isDark), lineWidth: 1.5)
+                    SurfaceOutline(shape: shape, level: SidebarFill.level(.rowSelected))
                 }
             }
             .padding(.horizontal, SidebarFill.rowInset)
@@ -92,6 +98,56 @@ extension View {
     func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false) -> some View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
                                                isOutlined: isOutlined))
+            // The row's buttons stand on its fill.
+            .environment(\.surfaceLevel, SidebarRowBackground.level(isSelected: isSelected, isHovering: isHovering))
+    }
+}
+
+extension EnvironmentValues {
+    /// The sidebar's tone (AxoCore's ``SurfaceTone``) for its theme, which ``SpaceThemeModifier``
+    /// sets; without one, the system sidebar's for the color scheme.
+    @Entry var surfaceTone: SurfaceTone?
+    /// The level of the surface a view stands on: 0 on the sidebar, a row's level inside it.
+    @Entry var surfaceLevel: Double = 0
+}
+
+/// A surface's fill: `shape` in white (or black, on a backdrop too pale for white) at the opacity
+/// that takes the surface it stands on, at `parent`, to `level` (``SurfaceTone/opacity(at:over:)``),
+/// so stacked surfaces come to exactly their own level.
+struct SurfaceFill<S: Shape>: View {
+    let shape: S
+    let level: Double
+    let parent: Double
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(shape: S, level: Double, over parent: Double) {
+        self.shape = shape
+        self.level = level
+        self.parent = parent
+    }
+
+    var body: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        shape.fill(Self.color(for: tone).opacity(tone.opacity(at: level, over: parent)))
+    }
+
+    static func color(for tone: SurfaceTone) -> Color {
+        tone.direction == .lighter ? .white : .black
+    }
+}
+
+/// A surface's outline, in the color of a fill at `level` on the sidebar: a selected folder's.
+struct SurfaceOutline<S: InsettableShape>: View {
+    let shape: S
+    let level: Double
+    var lineWidth: CGFloat = 1.5
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        shape.strokeBorder(SurfaceFill<S>.color(for: tone).opacity(tone.opacity(at: level)), lineWidth: lineWidth)
     }
 }
 

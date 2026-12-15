@@ -30,6 +30,9 @@ struct SpaceThemeModifier: ViewModifier {
         let resolved = shownTheme
         content
             .environment(\.colorScheme, resolved.map { $0.isDark ? .dark : .light } ?? colorScheme)
+            // Rows, tiles, and buttons on them are filled for this theme.
+            .environment(\.surfaceTone, SurfaceTone(theme: resolved, systemIsDark: colorScheme == .dark,
+                                                     increaseContrast: contrast == .increased))
             // For windows that open from the sidebar (the theme editor's popover), which follow
             // the window's appearance, not the theme's.
             .environment(\.windowColorScheme, colorScheme)

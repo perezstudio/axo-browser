@@ -53,8 +53,8 @@ struct PreviewFavoritesGrid: View {
     }
 }
 
-/// A favorite's tile as Arc draws it: its site's icon on a soft white tile over the Space's theme
-/// (``SidebarFill``), brighter under the pointer and brightest while it's showing, with a faint
+/// A favorite's tile as Arc draws it: its site's icon on a soft tile a level above the Space's
+/// theme (``SidebarFill``, ``SurfaceFill``), brighter under the pointer and brightest while it's showing, with a faint
 /// shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
 /// landing doesn't jump.
 struct FavoriteTileFace: View {
@@ -71,8 +71,8 @@ struct FavoriteTileFace: View {
             .frame(maxWidth: .infinity)
             .frame(height: FavoritesLayout.tileHeight)
             .background {
-                RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
-                    .fill(SidebarFill.color(kind, isDark: isDark))
+                SurfaceFill(shape: RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous),
+                            level: SidebarFill.level(kind), over: 0)
                     .shadow(color: .black.opacity(isSelected && !isDark ? 0.10 : 0), radius: 2, y: 1)
             }
             .overlay(alignment: .topTrailing) {

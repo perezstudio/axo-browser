@@ -810,19 +810,23 @@ struct TabRowSpinner: View {
     }
 }
 
-/// The row's close button's face: a small square with rounded corners, like an app icon, on a
-/// light fill that darkens under the pointer.
+/// The row's close button's face: a small square with rounded corners, like an app icon, a
+/// surface half a level above the row it's on, and a whole level under the pointer
+/// (``SidebarFill/buttonStep(isHovering:)``), so it shows on a selected row as on a hovered one.
 struct TabRowCloseSquare: View {
     let systemImage: String
     @State private var isHovering = false
+    @Environment(\.surfaceLevel) private var rowLevel
 
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.secondary)
             .frame(width: 20, height: 20)
-            .background(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quaternary.opacity(0.5)),
-                        in: .rect(cornerRadius: 5, style: .continuous))
+            .background {
+                SurfaceFill(shape: RoundedRectangle(cornerRadius: 5, style: .continuous),
+                            level: rowLevel + SidebarFill.buttonStep(isHovering: isHovering), over: rowLevel)
+            }
             .contentShape(.rect(cornerRadius: 5, style: .continuous))
             .onHover { isHovering = $0 }
     }
