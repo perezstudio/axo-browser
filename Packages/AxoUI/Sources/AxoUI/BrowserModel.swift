@@ -891,6 +891,7 @@ public final class BrowserModel {
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
         hideTabPreview()
+        if let id, pinnedTabs.contains(where: { $0.id == id }) { revealPinnedTabs() }
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false
@@ -1196,6 +1197,7 @@ public final class BrowserModel {
     /// Pins or unpins a tab. Pinning makes its current page the tab's home page.
     public func setPinned(_ pinned: Bool, tabID: AxoCore.Tab.ID) async {
         guard let space else { return }
+        if pinned { revealPinnedTabs() }
         do {
             try await store.setPinned(pinned, tabID: tabID)
             tabs = try await store.tabs(in: space.id)
@@ -1278,15 +1280,25 @@ public final class BrowserModel {
         spaceID.map(pinnedCollapsedSpaceIDs.contains) ?? false
     }
 
-    /// Hides `spaceID`'s pinned tabs under its name, or shows them again, as a click on its name
-    /// in the sidebar does, and tells VoiceOver.
+    /// Hides the shown Space's pinned tabs under its name, or shows them again, as a click on its
+    /// name in the sidebar does, and tells VoiceOver. A Space with nothing pinned has nothing to
+    /// hide, so it stays as it is (a tab pinned later would otherwise vanish).
     public func togglePinnedCollapsed(_ spaceID: Space.ID) {
+        guard spaceID == space?.id else { return }
         if pinnedCollapsedSpaceIDs.remove(spaceID) == nil {
+            guard !pinnedTree.isEmpty else { return }
             pinnedCollapsedSpaceIDs.insert(spaceID)
             announce("Pinned tabs hidden")
         } else {
             announce("Pinned tabs shown")
         }
+    }
+
+    /// Shows the shown Space's pinned tabs again if they're hidden: pinning a tab, dropping one on
+    /// the Space's name, or selecting a hidden pinned tab (⌃Tab, a fallback after closing) does,
+    /// so a tab never goes out of sight that way.
+    func revealPinnedTabs() {
+        if let id = space?.id { pinnedCollapsedSpaceIDs.remove(id) }
     }
 
     /// Opens a closed folder or closes an open one, as a click anywhere on its row does.

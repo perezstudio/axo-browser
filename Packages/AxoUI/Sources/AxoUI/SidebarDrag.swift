@@ -287,11 +287,13 @@ private struct PinDropTarget: ViewModifier {
                 .dropDestination(for: String.self) { items, _ in
                     if let text = items.first, let favorite = UUID(uuidString: text),
                        model.favorites.contains(where: { $0.id == favorite }) {
+                        model.revealPinnedTabs()
                         Task { await model.moveFavoriteToSidebar(favorite, to: .pinned(nil), before: nil) }
                         return true
                     }
                     let moving = items.compactMap(SidebarDragPayload.item(from:))
                     guard !moving.isEmpty else { return false }
+                    model.revealPinnedTabs()
                     Task { await model.moveSidebarItems(moving, to: .pinned(nil), before: nil) }
                     return true
                 } isTargeted: { isTargeted = $0 }

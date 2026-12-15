@@ -149,7 +149,7 @@ struct SidebarSections: View {
     private var isLive: Bool { data.space.id == model.space?.id }
 
     var body: some View {
-        // A folder the keyboard selected holds the highlight instead of the tab showing.
+        // A selected folder (a click or the keyboard) gets an outline; the tab showing keeps its fill.
         let selectedFolderID = isLive ? model.selectedFolderID : nil
         // The Space's name, between the favorites and its pinned tabs, styled like a tab (#171),
         // in the pinned tabs' section with no gap before them. There's no "Pinned"
@@ -173,7 +173,7 @@ struct SidebarSections: View {
             let rowTabs = data.rows.map(leader(of:))
             ForEach(rowTabs) { tab in
                 SidebarTabRow(model: model, tab: tab, panes: data.splitPanes[tab.id],
-                              isSelected: data.holdsSelection(tab.id) && selectedFolderID == nil)
+                              isSelected: data.holdsSelection(tab.id))
                     .tag(PinnedItem.tab(tab.id))
                     .sidebarDraggable(.tab(tab.id), isEnabled: isLive)
                     .sidebarRowDropTarget(model: model, collection: .tabs, item: .tab(tab.id), isEnabled: isLive)
@@ -215,6 +215,8 @@ struct SpaceNameRow: View {
 
     var body: some View {
         let showsControls = isHovering
+        // With nothing pinned there's nothing to hide, so no chevron, click, or action.
+        let showsChevron = isHovering && hasPinned
         HStack(spacing: 4) {
             Label {
                 // The name is the row's element for VoiceOver and UI tests: a heading, as text.
@@ -225,27 +227,31 @@ struct SpaceNameRow: View {
                     // A value replaces the text VoiceOver reads, so the name is the label too.
                     .accessibilityLabel(space.name)
                     .accessibilityValue(hasPinned && isCollapsed ? "Pinned tabs hidden" : "")
-                    .accessibilityAction(named: isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") {
-                        model.togglePinnedCollapsed(space.id)
+                    .accessibilityActions {
+                        if hasPinned {
+                            Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") {
+                                model.togglePinnedCollapsed(space.id)
+                            }
+                        }
                     }
             } icon: {
                 ZStack {
                     Image(axoSymbol: space.icon ?? "square.stack")
-                        .opacity(showsControls ? 0 : 1)
+                        .opacity(showsChevron ? 0 : 1)
                     Image(axoSymbol: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                        .opacity(showsControls ? 1 : 0)
+                        .opacity(showsChevron ? 1 : 0)
                 }
                 .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .onTapGesture { model.togglePinnedCollapsed(space.id) }
+            .onTapGesture { if hasPinned { model.togglePinnedCollapsed(space.id) } }
 
             // Always there, faded out until hovered: taking it away while its menu is open could
-            // close the menu, and VoiceOver reaches it either way.
+            // close the menu. VoiceOver users have the same items in the row's context menu.
             Menu {
                 SpaceMenuItems(model: model, space: space, canDelete: canDelete)
             } label: {
@@ -563,15 +569,14 @@ struct PinnedLevel: View {
     var splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]] = [:]
     /// The tab the page's Space shows, whose row (or split's row) holds the selection.
     var selectedTabID: AxoCore.Tab.ID?
-    /// The folder the keyboard selected, which holds the highlight instead of the tab showing.
+    /// The selected folder, outlined while the tab showing keeps its fill.
     var selectedFolderID: Folder.ID?
     /// Whether this is the shown Space's live page, whose rows drag and take drops (#77).
     var isLive = false
 
-    /// Whether `tab`'s row holds the selection: it's the selected tab, or its split has it, and
-    /// no folder holds it.
+    /// Whether `tab`'s row holds the selection: it's the selected tab, or its split has it.
     private func holdsSelection(_ tab: AxoCore.Tab, _ selected: AxoCore.Tab.ID) -> Bool {
-        selectedFolderID == nil && (tab.id == selected || splitPanes[tab.id]?.contains { $0.id == selected } == true)
+        tab.id == selected || splitPanes[tab.id]?.contains { $0.id == selected } == true
     }
 
     var body: some View {
@@ -623,8 +628,8 @@ struct PinnedLevel: View {
 }
 
 /// A folder's row: its icon (filled while closed, open while open) and its name in semibold, as
-/// Arc draws folders, with the rows' soft highlight under the pointer and while the keyboard
-/// selected it.
+/// Arc draws folders, with the rows' soft fill under the pointer and an outline while it's
+/// selected (a click or the keyboard), so the strong fill always marks the page on screen.
 struct FolderRowLabel: View {
     let folder: Folder
     let isSelected: Bool
@@ -637,7 +642,7 @@ struct FolderRowLabel: View {
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
             .contentShape(.rect)
             .onHover { isHovering = $0 }
-            .sidebarRowBackground(isSelected: isSelected, isHovering: isHovering)
+            .sidebarRowBackground(isSelected: false, isHovering: isHovering, isOutlined: isSelected)
     }
 }
 
