@@ -108,9 +108,9 @@ struct FavoritesRowsLayout: Layout {
 }
 
 /// A favorite's tile as Arc draws it: its site's icon on a soft tile a level above the Space's
-/// theme (``SidebarFill``, ``SurfaceFill``), fading brighter under the pointer, and brightest while it's
-/// showing, in a ring of the site's color (``FaviconColor``), with a faint shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
-/// landing doesn't jump.
+/// theme (``SidebarFill``, ``SurfaceFill``), fading brighter under the pointer, and brightest while
+/// it's showing, in a ring of the site's color (``FaviconColor``), with a faint shadow on a light
+/// theme. The live grid and kept Spaces' previews both draw this, so a swipe's landing doesn't jump.
 struct FavoriteTileFace: View {
     let favicon: PlatformImage?
     let isSelected: Bool
@@ -212,8 +212,7 @@ private struct FavoriteTile: View {
         .onDrag {
             NSItemProvider(object: favorite.id.uuidString as NSString)
         } preview: {
-            FavoriteDragTile(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
-                             size: session.tileSize(with: favorite.id, in: model), tone: tone)
+            FavoriteDragPreview(model: model, favorite: favorite, session: session, tone: tone)
                 .environment(\.colorScheme, colorScheme)
         }
         .onDragSessionUpdated { drag in
