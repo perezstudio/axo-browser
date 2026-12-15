@@ -71,7 +71,7 @@ struct SidebarRowBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// The level the row's fill reaches, which its content (the close button) stands on.
-    static func level(isSelected: Bool, isHovering: Bool) -> Double {
+    nonisolated static func level(isSelected: Bool, isHovering: Bool) -> Double {
         isSelected ? SidebarFill.level(.rowSelected) : isHovering ? SidebarFill.level(.rowHover) : 0
     }
 
