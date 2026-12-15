@@ -1,6 +1,19 @@
 import AxoWeb
 import SwiftUI
 
+/// The address in the sidebar's pill: one line, cut at its end when it doesn't fit.
+struct AddressPillText: View {
+    /// The site, address, or search terms; nil with no page.
+    let text: String?
+
+    var body: some View {
+        Text(verbatim: text ?? "Search or enter address")
+            .foregroundStyle(text == nil ? .secondary : .primary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+}
+
 // Mac only; iPhone and iPad keep their own address field.
 #if os(macOS)
 /// The address bar at the top of the sidebar, as in Arc: a borderless pill, as tall as a
@@ -201,11 +214,7 @@ struct SidebarAddressBar: View {
                 Image(axoSymbol: "magnifyingglass")
                     .foregroundStyle(.secondary)
             }
-            Text(verbatim: shown?.text ?? "Search or enter address")
-                .foregroundStyle(shown == nil ? .secondary : .primary)
-                .lineLimit(1)
-                // A host keeps its end, where the site's own domain is ("…account-verify.evil.example").
-                .truncationMode(showsFullAddress ? .middle : (shown?.kind == .search ? .tail : .head))
+            AddressPillText(text: shown?.text)
             Spacer(minLength: 0)
         }
         .font(.system(size: 14))
