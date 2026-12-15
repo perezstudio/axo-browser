@@ -76,6 +76,15 @@ struct SurfaceToneTests {
         }
     }
 
+    /// The active surface goes away from the text's color, so text reads on it at least as well.
+    @Test func textReadsOnTheActiveSurface() {
+        for (name, tone, text, increaseContrast) in Self.tones {
+            for ground in tone.activeGrounds {
+                #expect(SurfaceTone.RGB(ground).contrast(with: SurfaceTone.RGB(text)) >= (increaseContrast ? 7 : 4.5), "\(name)")
+            }
+        }
+    }
+
     @Test func darkSidebarsGoLighterAndPaleOnesDarker() {
         #expect(SurfaceTone(theme: nil, systemIsDark: true).direction == .lighter)
         let plain = SurfaceTone(theme: nil, systemIsDark: false)
@@ -188,12 +197,10 @@ struct SpaceMarkerTests {
                 let own = SpaceTheme(colors: [color], mode: isDark ? .dark : .light).resolved(systemIsDark: isDark)
                 for theme in [nil, own] {
                     let tone = SurfaceTone(theme: theme, systemIsDark: isDark)
-                    let icon = color.brightIcon(on: tone.grounds(upTo: 1), isDark: isDark)
-                    for level in [0, 0.5, 1] {
-                        for ground in tone.grounds(upTo: level) {
-                            #expect(icon.contrast(with: ground) >= 2.9,
-                                    "\(hex), \(isDark ? "dark" : "light"), \(theme == nil ? "plain" : "own theme"), level \(level)")
-                        }
+                    let icon = color.brightIcon(on: tone.grounds(upTo: 0.5) + tone.activeGrounds, isDark: isDark)
+                    for ground in tone.grounds(upTo: 0.25) + tone.grounds(upTo: 0.5) + tone.activeGrounds {
+                        #expect(icon.contrast(with: ground) >= 2.9,
+                                "\(hex), \(isDark ? "dark" : "light"), \(theme == nil ? "plain" : "own theme")")
                     }
                 }
             }

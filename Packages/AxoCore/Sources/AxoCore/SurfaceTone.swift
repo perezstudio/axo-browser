@@ -1,8 +1,8 @@
 import Foundation
 
 /// How surfaces stacked on the sidebar are filled (#137): the sidebar is level 0, a row on it
-/// level 1, a button on the row level 2, and states are parts of a level (hover a half, selected
-/// a whole). Levels rise in perceived lightness (OKLab's L) from the sidebar's backdrop along a
+/// level 1, a button on the row level 2, and states are parts of a level (hover a half). What's
+/// showing isn't a level but the active surface (``activeOpacity``). Levels rise in perceived lightness (OKLab's L) from the sidebar's backdrop along a
 /// curve (``curve``) that gives the first levels, hover and resting tiles, a larger share, so they
 /// show even where the text leaves little room, and reaches the same depth as even steps would:
 /// ``referenceDepth`` levels are `step × referenceDepth` from the backdrop. Each is drawn as white
@@ -39,6 +39,8 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     /// What the sidebar shows at each of the theme's patches (its colors over the material), or
     /// the material alone without a theme: what anything drawn on the sidebar must stand out from.
     public let backdrops: [ThemeColor]
+    /// Whether the sidebar is dark: its active surface is dark, and white otherwise.
+    public let isDark: Bool
 
     /// The most each level changes the lightness.
     public static let largestStep = 0.12
@@ -48,7 +50,7 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     /// lighter, the levels go darker.
     public static let smallestStep = 0.015
     /// How many levels deep the sidebar's surfaces go, which the step leaves room for: a hovered
-    /// button (a half) on a button (one) on a selected row (one).
+    /// button on a hovered row comes to 1.5, and the rest keeps the fills' lightness calm.
     public static let referenceDepth = 2.5
     /// The exponent of the levels' curve: below 1, early levels change the lightness more than
     /// even steps would (half a level goes about 48% of the way to `referenceDepth`, not 20%).
@@ -68,6 +70,7 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
         } ?? []
         let backdrops = patches.isEmpty ? [material] : patches
         self.backdrops = backdrops
+        self.isDark = isDark
         let lightest = backdrops.max { RGB($0).lightness < RGB($1).lightness }!
         let darkest = backdrops.min { RGB($0).lightness < RGB($1).lightness }!
 
@@ -141,6 +144,27 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
         let opacity = opacity(at: level)
         return backdrops + backdrops.map { RGB($0).mixed(with: cover, amount: opacity).themeColor }
     }
+
+    /// How much of the active surface covers the sidebar: nearly all of a light one, in white, and
+    /// enough of a dark one, in black, to sit clearly below it while its color still comes through.
+    public var activeOpacity: Double { isDark ? 0.55 : 0.94 }
+
+    /// What the active surface (the tab showing) looks like on each of the sidebar's patches.
+    /// It goes away from the text's color, so the text reads better on it than on the sidebar.
+    public var activeGrounds: [ThemeColor] {
+        backdrops.map { RGB($0).mixed(with: isDark ? .black : .white, amount: activeOpacity).themeColor }
+    }
+
+    /// How strong the active surface's edge is: light on a dark sidebar, dark on a light one. On an
+    /// almost black sidebar, where black shows least, the edge does most of the work; a light one's
+    /// also tells it from a hovered row, which is nearly white itself on pale themes.
+    public var activeEdgeOpacity: Double {
+        guard isDark else { return 0.18 }
+        return Self.lightness(of: backdrop) < Self.almostBlack ? 0.34 : 0.16
+    }
+
+    /// The lightness under which a dark sidebar counts as almost black.
+    static let almostBlack = 0.25
 
     /// The lightness a surface at `level` shows on the backdrop, unrounded.
     func shownLightness(at level: Double) -> Double {

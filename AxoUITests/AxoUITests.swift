@@ -15,8 +15,8 @@ import XCTest
 /// put the fill past.
 enum SidebarHighlightProbe {
     static let fromTrailingEdge: [CGFloat] = [22, 30, 38]
-    /// How much darker the selected row reads on the system's light sidebar: 8 steps of 255, well
-    /// short of its gray fill, so one too faint to see fails.
+    /// How much darker the selected row reads on the system's dark sidebar: 8 steps of 255, well
+    /// short of its fill, so one too faint to see fails.
     static let minimumDifference = 0.03
 }
 
@@ -789,7 +789,7 @@ final class AxoUITests: XCTestCase {
     @MainActor
     func testTheSelectedRowIsHighlighted() throws {
         let app = Self.makeApp()
-        app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = "light"
+        app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = "dark"
         app.launch()
         Self.bringToFront(app)
         let sidebar = app.descendants(matching: .any)["sidebar"]
@@ -816,8 +816,8 @@ final class AxoUITests: XCTestCase {
         first.name = "Second selected"
         first.lifetime = .keepAlways
         add(first)
-        // A gray fill, so the selected row is darker (white didn't show on the system's nearly
-        // white sidebar); without a fill the two rows read exactly the same.
+        // A dark fill on the dark sidebar; without one the two rows read exactly the same. (On
+        // the system's nearly white light sidebar the fill is white and only its edge shows.)
         let deadline = Date().addingTimeInterval(5)
         while shade(of: "First") - shade(of: "Second") < SidebarHighlightProbe.minimumDifference, Date() < deadline { usleep(200_000) }
         XCTAssertGreaterThan(shade(of: "First") - shade(of: "Second"), SidebarHighlightProbe.minimumDifference,

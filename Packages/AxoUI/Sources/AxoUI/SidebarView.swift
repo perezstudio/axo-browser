@@ -535,9 +535,7 @@ struct SplitRow: View {
                 } else {
                     ForEach(panes) { pane in
                         if let image = favicon(pane) {
-                            Image(platformImage: image).resizable().interpolation(.high)
-                                .frame(width: 14, height: 14)
-                                .clipShape(.rect(cornerRadius: 3))
+                            SiteIcon(image: image, side: 14)
                         } else {
                             Image(axoSymbol: "globe").font(.system(size: 11))
                         }
@@ -899,11 +897,7 @@ struct TabRow: View {
                 if isLoading {
                     TabRowSpinner()
                 } else if let favicon {
-                    Image(platformImage: favicon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 16, height: 16)
-                        .clipShape(.rect(cornerRadius: 3))
+                    SiteIcon(image: favicon)
                 } else {
                     Image(axoSymbol: "globe")
                 }
@@ -963,11 +957,13 @@ struct TabRowSpinner: View {
 
 /// The row's close button's face: a small square with rounded corners, like an app icon, a
 /// surface half a level above the row it's on, and a whole level under the pointer
-/// (``SidebarFill/buttonStep(isHovering:)``), so it shows on a selected row as on a hovered one.
+/// (``SidebarFill/buttonStep(isHovering:)``). On the selected row, whose color is known (white, or
+/// dark), it's a light wash of the text's color instead, since levels may go the row's own way.
 struct TabRowCloseSquare: View {
     let systemImage: String
     @State private var isHovering = false
     @Environment(\.surfaceLevel) private var rowLevel
+    @Environment(\.isOnActiveSurface) private var isOnActiveSurface
 
     var body: some View {
         Image(axoSymbol: systemImage)
@@ -975,8 +971,12 @@ struct TabRowCloseSquare: View {
             .foregroundStyle(.secondary)
             .frame(width: 20, height: 20)
             .background {
-                SurfaceFill(shape: RoundedRectangle(cornerRadius: 5, style: .continuous),
-                            level: rowLevel + SidebarFill.buttonStep(isHovering: isHovering), over: rowLevel)
+                let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                if isOnActiveSurface {
+                    shape.fill(.primary.opacity(isHovering ? 0.16 : 0.08))
+                } else {
+                    SurfaceFill(shape: shape, level: rowLevel + SidebarFill.buttonStep(isHovering: isHovering), over: rowLevel)
+                }
             }
             .contentShape(.rect(cornerRadius: 5, style: .continuous))
             .onHover { isHovering = $0 }

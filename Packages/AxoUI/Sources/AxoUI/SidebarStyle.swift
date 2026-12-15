@@ -1,4 +1,5 @@
 import AxoCore
+import AxoWeb
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -11,7 +12,8 @@ import AppKit
 /// sidebar (AxoCore's ``SurfaceTone``: lightness along a curve that favors the first levels, white on most themes, sized for
 /// the theme behind them so they show on pale and dark ones alike and the text stays readable).
 /// States are parts of a level; a button on a row is a level above the row
-/// (``SurfaceFill``, ``EnvironmentValues/surfaceLevel``).
+/// (``SurfaceFill``, ``EnvironmentValues/surfaceLevel``). What's showing, a row or a tile, isn't a
+/// level but ``ActiveSurface``: white on a light sidebar and dark on a dark one, as in Arc.
 nonisolated enum SidebarFill {
     /// What's being filled.
     enum Kind {
@@ -19,23 +21,20 @@ nonisolated enum SidebarFill {
         case tile
         /// A favorite's tile under the pointer.
         case tileHover
-        /// The favorite showing.
-        case tileSelected
         /// A row under the pointer.
         case rowHover
-        /// The row showing, or the one the keyboard selected.
-        case rowSelected
+        /// The outline of a selected folder.
+        case rowOutline
     }
 
-    /// The level `kind` sits at above the sidebar: a row a whole level while selected and half
-    /// under the pointer; a tile a little above a row, since it's always filled.
+    /// The level `kind` sits at above the sidebar: a row half a level under the pointer; a tile a
+    /// little above a row, since it's always filled.
     static func level(_ kind: Kind) -> Double {
         switch kind {
         case .tile: 1
         case .tileHover: 1.5
-        case .tileSelected: 2.5
         case .rowHover: 0.5
-        case .rowSelected: 1
+        case .rowOutline: 1
         }
     }
 
@@ -59,7 +58,7 @@ nonisolated enum SidebarFill {
 }
 
 /// A sidebar row's background (``SidebarFill``): nothing at rest, a faint fill under the pointer,
-/// and a stronger one while selected. It stands in for the list's own highlight, which
+/// and ``ActiveSurface`` while selected. It stands in for the list's own highlight, which
 /// ``ListHighlightRemover`` turns off, so rows look the same whether or not the list has focus.
 struct SidebarRowBackground: View {
     let isSelected: Bool
@@ -71,22 +70,19 @@ struct SidebarRowBackground: View {
     /// What a click on the background does, for a row whose content starts left of its cell (in
     /// the caret's column), where only the background takes clicks.
     var onTap: (() -> Void)?
-    @Environment(\.colorScheme) private var colorScheme
 
     /// The level the row's fill reaches, which its content (the close button) stands on.
-    nonisolated static func level(isSelected: Bool, isHovering: Bool) -> Double {
-        isSelected ? SidebarFill.level(.rowSelected) : isHovering ? SidebarFill.level(.rowHover) : 0
+    nonisolated static func level(isHovering: Bool) -> Double {
+        isHovering ? SidebarFill.level(.rowHover) : 0
     }
 
     var body: some View {
-        let isDark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-        SurfaceFill(shape: shape, level: Self.level(isSelected: isSelected, isHovering: isHovering), over: 0)
-            // A light theme's selected row lifts a little off it, as in Arc.
-            .shadow(color: .black.opacity(isSelected && !isDark ? 0.08 : 0), radius: 1.5, y: 0.5)
+        SurfaceFill(shape: shape, level: isSelected ? 0 : Self.level(isHovering: isHovering), over: 0)
+            .overlay { if isSelected { ActiveSurface(shape: shape) } }
             .overlay {
                 if isOutlined {
-                    SurfaceOutline(shape: shape, level: SidebarFill.level(.rowSelected))
+                    SurfaceOutline(shape: shape, level: SidebarFill.level(.rowOutline))
                 }
             }
             .padding(.horizontal, SidebarFill.rowInset)
@@ -106,7 +102,8 @@ extension View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
                                                isOutlined: isOutlined, onTap: onTap))
             // The row's buttons stand on its fill.
-            .environment(\.surfaceLevel, SidebarRowBackground.level(isSelected: isSelected, isHovering: isHovering))
+            .environment(\.surfaceLevel, SidebarRowBackground.level(isHovering: isHovering))
+            .environment(\.isOnActiveSurface, isSelected)
     }
 }
 
@@ -141,9 +138,43 @@ extension EnvironmentValues {
     @Entry var surfaceTone: SurfaceTone?
     /// The level of the surface a view stands on: 0 on the sidebar, a row's level inside it.
     @Entry var surfaceLevel: Double = 0
+    /// Whether a view stands on ``ActiveSurface``, the selected row's, rather than at a level.
+    @Entry var isOnActiveSurface = false
     /// The color of the rows' icons: a bright version of their Space's (``SidebarIconColor``),
     /// or nil for the accent color, for a Space without a color.
     @Entry var sidebarIconColor: Color?
+}
+
+/// A site's icon in a row, tile, or tab. On a dark sidebar, one drawn in dark colors alone
+/// (GitHub's black mark) gets a light plate behind it, since it would all but vanish, most of all
+/// on the dark ``ActiveSurface``.
+struct SiteIcon: View {
+    let image: PlatformImage
+    var side: CGFloat = 16
+    var cornerRadius: CGFloat = 3
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var needsPlate: Bool {
+        #if os(macOS)
+        colorScheme == .dark && FaviconColor.isDark(image)
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
+        Image(platformImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: side, height: side)
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .background {
+                if needsPlate {
+                    // A little past the icon, which fills its square to the edge.
+                    RoundedRectangle(cornerRadius: cornerRadius + 1.5).fill(.white.opacity(0.88)).padding(-1.5)
+                }
+            }
+    }
 }
 
 /// Colors a Space's rows' icons with a bright version of the Space's color, adjusted to show on
@@ -162,8 +193,9 @@ struct SidebarIconColor: ViewModifier {
     private var color: Color? {
         guard let base = model.sidebarColor(of: space, in: environment) else { return nil }
         let isDark = colorScheme == .dark
-        // On the sidebar and on a selected row's fill; a hovered one's is between them.
-        let grounds = (tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)).grounds(upTo: SidebarFill.level(.rowSelected))
+        // On the sidebar, a hovered row's fill, and the selected row's.
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)
+        let grounds = tone.grounds(upTo: SidebarFill.level(.rowHover)) + tone.activeGrounds
         return Color(themeColor: base.brightIcon(on: grounds, isDark: isDark))
     }
 }
@@ -207,6 +239,25 @@ struct SurfaceFill<S: Shape>: View {
 
     static func color(for tone: SurfaceTone) -> Color {
         tone.direction == .lighter ? .white : .black
+    }
+}
+
+/// What's showing, as Arc draws it: `shape` in white on a light sidebar and in black on a dark one
+/// (``SurfaceTone/activeOpacity``), so it goes the other way from the fills around it on most
+/// themes. An edge and, on a light sidebar, a soft shadow set it off where the sidebar is nearly
+/// its own color: the system's light one, and almost black themes.
+struct ActiveSurface<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        let edge = contrast == .increased ? 0.5 : tone.activeEdgeOpacity
+        shape.fill((tone.isDark ? Color.black : .white).opacity(tone.activeOpacity))
+            .shadow(color: .black.opacity(tone.isDark ? 0 : 0.22), radius: 2, y: 1)
+            .overlay { shape.strokeBorder((tone.isDark ? Color.white : .black).opacity(edge), lineWidth: 1) }
     }
 }
 
