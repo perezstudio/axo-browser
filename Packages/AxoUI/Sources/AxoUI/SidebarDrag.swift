@@ -276,29 +276,30 @@ private struct PinDropTarget: ViewModifier {
     let isEnabled: Bool
     @State private var isTargeted = false
 
+    // The row itself keeps one structure: only the target behind it comes and goes, so turning
+    // it on or off (hiding the pinned tabs) never gives the row a new identity, which reset its
+    // hover state. While off, the list's own drops reach the row as before.
     func body(content: Content) -> some View {
-        if isEnabled {
-            content
-                .background {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.tint.opacity(isTargeted ? 0.6 : 0), lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                }
-                .dropDestination(for: String.self) { items, _ in
-                    if let text = items.first, let favorite = UUID(uuidString: text),
-                       model.favorites.contains(where: { $0.id == favorite }) {
+        content.background {
+            if isEnabled {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(.tint.opacity(isTargeted ? 0.6 : 0), lineWidth: 1.5)
+                    .contentShape(.rect)
+                    .dropDestination(for: String.self) { items, _ in
+                        if let text = items.first, let favorite = UUID(uuidString: text),
+                           model.favorites.contains(where: { $0.id == favorite }) {
+                            model.revealPinnedTabs()
+                            Task { await model.moveFavoriteToSidebar(favorite, to: .pinned(nil), before: nil) }
+                            return true
+                        }
+                        let moving = items.compactMap(SidebarDragPayload.item(from:))
+                        guard !moving.isEmpty else { return false }
                         model.revealPinnedTabs()
-                        Task { await model.moveFavoriteToSidebar(favorite, to: .pinned(nil), before: nil) }
+                        Task { await model.moveSidebarItems(moving, to: .pinned(nil), before: nil) }
                         return true
-                    }
-                    let moving = items.compactMap(SidebarDragPayload.item(from:))
-                    guard !moving.isEmpty else { return false }
-                    model.revealPinnedTabs()
-                    Task { await model.moveSidebarItems(moving, to: .pinned(nil), before: nil) }
-                    return true
-                } isTargeted: { isTargeted = $0 }
-        } else {
-            content
+                    } isTargeted: { isTargeted = $0 }
+                    .accessibilityHidden(true)
+            }
         }
     }
 }
