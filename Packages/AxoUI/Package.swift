@@ -12,6 +12,8 @@ let package = Package(
         .package(path: "../AxoCore"),
         .package(path: "../AxoWeb"),
         .package(url: "https://github.com/groue/GRDBQuery", from: "0.11.0"),
+        // Axo's icons (AxoSymbols). Exact: pre-1.0 releases can redraw icons.
+        .package(url: "https://github.com/Perez-Studio/opal-icons", exact: "0.0.1"),
     ],
     targets: [
         .target(
@@ -20,6 +22,7 @@ let package = Package(
                 "AxoCore",
                 "AxoWeb",
                 .product(name: "GRDBQuery", package: "GRDBQuery"),
+                .product(name: "OpalIcons", package: "opal-icons"),
             ],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
@@ -28,6 +31,7 @@ let package = Package(
             dependencies: [
                 "AxoUI",
                 .product(name: "AxoWebTestSupport", package: "AxoWeb"),
+                .product(name: "OpalIcons", package: "opal-icons"),
             ]
         ),
     ]

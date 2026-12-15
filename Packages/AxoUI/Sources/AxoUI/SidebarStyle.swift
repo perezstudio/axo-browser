@@ -390,7 +390,7 @@ struct SidebarNewTabRow: View {
         VStack(spacing: 0) {
             SidebarGroupDivider()
             Button { model.beginNewTab() } label: {
-                Label("New Tab", systemImage: "plus")
+                Label("New Tab", axoSymbol: "plus")
                     .labelStyle(SidebarRowLabelStyle())
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)

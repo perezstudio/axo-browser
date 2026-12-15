@@ -56,7 +56,7 @@ struct FirstRunView: View {
 
     private var welcome: some View {
         VStack(spacing: 16) {
-            Image(systemName: "sparkles")
+            Image(axoSymbol: "sparkles")
                 .font(.system(size: 40))
                 .foregroundStyle(Color(red: 0x9B / 255, green: 0x2A / 255, blue: 0x5C / 255))
                 .accessibilityHidden(true)
@@ -133,7 +133,7 @@ struct FirstRunView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("firstRunImportResult")
         case .unreadable(let message), .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle")
+            Label(message, axoSymbol: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("firstRunImportError")
         }
@@ -160,7 +160,7 @@ struct FirstRunView: View {
                 HStack(spacing: 8) {
                     ForEach(FirstRun.icons, id: \.self) { icon in
                         Button { firstRun.spaceIcon = icon } label: {
-                            Image(systemName: icon)
+                            Image(axoSymbol: icon)
                                 .frame(width: 34, height: 34)
                                 .background(firstRun.spaceIcon == icon ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.5)),
                                             in: .rect(cornerRadius: 8))

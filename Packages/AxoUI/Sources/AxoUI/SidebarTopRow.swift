@@ -56,7 +56,7 @@ struct SidebarTopRow: View {
                     .accessibilityHidden(!showsWindowControls)
                 // Right after the window's controls, as in Arc, with the page's buttons at the end.
                 let title = isFloating ? "Keep Sidebar Shown" : "Hide Sidebar"
-                Button(title, systemImage: "sidebar.left", action: toggleSidebar)
+                Button(title, axoSymbol: "sidebar.left", action: toggleSidebar)
                     .modifier(SidebarGlassButtonStyle())
                     .help(title)
                     .accessibilityIdentifier(isFloating ? "keepSidebarShownButton" : "hideSidebarButton")

@@ -573,7 +573,7 @@ public struct BrowserWindow: View {
                 .pageProblem(for: tab.id, model: model)
         } else {
             ContentUnavailableView {
-                Label("No Tab Open", systemImage: "safari")
+                Label("No Tab Open", axoSymbol: "safari")
             } description: {
                 Text("Open a tab to start browsing.")
             } actions: {

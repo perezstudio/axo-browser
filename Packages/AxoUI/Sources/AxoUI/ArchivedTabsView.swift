@@ -18,11 +18,11 @@ struct ArchivedTabsView: View {
                 .padding(.bottom, 8)
                 .accessibilityAddTraits(.isHeader)
             if hasLoaded && tabs.isEmpty {
-                ContentUnavailableView(
-                    "No Archived Tabs",
-                    systemImage: "archivebox",
-                    description: Text("Tabs you close, and tabs you haven't looked at in a while, show up here.")
-                )
+                ContentUnavailableView {
+                    Label("No Archived Tabs", axoSymbol: "archivebox")
+                } description: {
+                    Text("Tabs you close, and tabs you haven't looked at in a while, show up here.")
+                }
             } else {
                 List(tabs) { tab in
                     HStack {

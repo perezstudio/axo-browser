@@ -79,7 +79,7 @@ struct LinkRoutingSettings: View {
             if model.isDefaultBrowser == false {
                 Section {
                     HStack {
-                        Label("Axo isn't your default browser, so links from other apps open somewhere else.", systemImage: "exclamationmark.circle")
+                        Label("Axo isn't your default browser, so links from other apps open somewhere else.", axoSymbol: "exclamationmark.circle")
                         Spacer()
                         Button("Make Default…") { Task { await model.makeDefaultBrowser() } }
                     }
@@ -139,7 +139,7 @@ private struct LinkRouteRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: route.kind == .app ? "app" : "globe")
+            Image(axoSymbol: route.kind == .app ? "app" : "globe")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(description)
@@ -153,7 +153,7 @@ private struct LinkRouteRow: View {
             }
             .fixedSize()
             .accessibilityLabel("Open \(description.lowercased()) in")
-            Button("Delete", systemImage: "trash") { Task { await model.deleteRoute(route.id) } }
+            Button("Delete", axoSymbol: "trash") { Task { await model.deleteRoute(route.id) } }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Delete Rule")

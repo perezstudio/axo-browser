@@ -18,7 +18,7 @@ struct SpaceSwitcher: View {
                     FooterDownloadsButton(model: model)
                 } else {
                     SettingsLink {
-                        Label("Settings", systemImage: "gearshape")
+                        Label("Settings", axoSymbol: "gearshape")
                     }
                     .modifier(SidebarGlassButtonStyle())
                     .help("Settings")
@@ -29,7 +29,7 @@ struct SpaceSwitcher: View {
                 SpaceDots(model: model)
                 Spacer(minLength: 0)
 
-                Button("New Space", systemImage: "plus") { model.isCreatingSpace = true }
+                Button("New Space", axoSymbol: "plus") { model.isCreatingSpace = true }
                     .modifier(SidebarGlassButtonStyle())
                     .help("New Space")
                     .accessibilityIdentifier("newSpaceButton")
@@ -281,7 +281,7 @@ struct NewSpaceSheet: View {
                 HStack(spacing: 6) {
                     ForEach(Self.icons, id: \.self) { symbol in
                         Button { icon = icon == symbol ? nil : symbol } label: {
-                            Image(systemName: symbol)
+                            Image(axoSymbol: symbol)
                                 .frame(width: 26, height: 26)
                                 .background(icon == symbol ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
                                 .contentShape(.rect(cornerRadius: 6))

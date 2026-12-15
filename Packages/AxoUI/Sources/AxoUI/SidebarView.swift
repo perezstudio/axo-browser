@@ -89,7 +89,7 @@ struct SidebarView: View {
                     SidebarNavigationToolbar(model: model)
                 }
                 ToolbarItem {
-                    Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                    Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                         .help("New Tab")
                         .accessibilityIdentifier("newTabButton")
                 }
@@ -270,9 +270,9 @@ struct SpaceNameRow: View {
                     }
             } icon: {
                 ZStack {
-                    Image(systemName: space.icon ?? "square.stack")
+                    Image(axoSymbol: space.icon ?? "square.stack")
                         .opacity(showsChevron ? 0 : 1)
-                    Image(systemName: "chevron.down")
+                    Image(axoSymbol: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isCollapsed ? -90 : 0))
@@ -290,7 +290,7 @@ struct SpaceNameRow: View {
             Menu {
                 SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName)
             } label: {
-                Image(systemName: "ellipsis")
+                Image(axoSymbol: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
@@ -533,7 +533,7 @@ struct SplitRow: View {
                                 .frame(width: 14, height: 14)
                                 .clipShape(.rect(cornerRadius: 3))
                         } else {
-                            Image(systemName: "globe").font(.system(size: 11))
+                            Image(axoSymbol: "globe").font(.system(size: 11))
                         }
                     }
                 }
@@ -770,7 +770,7 @@ struct PinnedLevel: View {
     }
 }
 
-/// A folder's row: its icon (filled while closed, open while open) and its name in semibold, as
+/// A folder's row: its icon (an open folder while it is open) and its name in semibold, as
 /// Arc draws folders, with the rows' soft fill under the pointer and an outline while it's
 /// selected (a click or the keyboard), so the strong fill always marks the page on screen.
 struct FolderRowLabel: View {
@@ -779,12 +779,15 @@ struct FolderRowLabel: View {
     @State private var isHovering = false
 
     var body: some View {
+        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
         Label {
             Text(folder.name)
         } icon: {
-            Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
-                // Wider than the icons' column, so its title would start right of the others.
-                .frame(width: SidebarRowLabelStyle.iconWidth)
+            Group {
+                if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+            }
+            // No wider than the icons' column, or its title would start right of the others.
+            .frame(width: SidebarRowLabelStyle.iconWidth)
         }
             .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)
@@ -896,7 +899,7 @@ struct TabRow: View {
                         .frame(width: 16, height: 16)
                         .clipShape(.rect(cornerRadius: 3))
                 } else {
-                    Image(systemName: "globe")
+                    Image(axoSymbol: "globe")
                 }
             }
             .opacity(isDimmed || problem != nil ? Self.dimmedIconOpacity : 1)
@@ -961,7 +964,7 @@ struct TabRowCloseSquare: View {
     @Environment(\.surfaceLevel) private var rowLevel
 
     var body: some View {
-        Image(systemName: systemImage)
+        Image(axoSymbol: systemImage)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.secondary)
             .frame(width: 20, height: 20)

@@ -81,14 +81,14 @@ struct ConnectionButton: View {
         } label: {
             switch indicator {
             case .secure:
-                Image(systemName: "lock.fill")
+                Image(axoSymbol: "lock.fill")
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.secondary)
             case .notSecure:
-                Image(systemName: "lock.slash")
+                Image(axoSymbol: "lock.slash")
                     .foregroundStyle(.secondary)
             case .notPrivate:
-                Label("Not Private", systemImage: "exclamationmark.triangle.fill")
+                Label("Not Private", axoSymbol: "exclamationmark.triangle.fill")
                     .labelStyle(.titleAndIcon)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
@@ -132,7 +132,7 @@ struct ConnectionInfoView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: indicator == .secure ? "lock.fill" : "exclamationmark.triangle")
+                Image(axoSymbol: indicator == .secure ? "lock.fill" : "exclamationmark.triangle")
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(indicator == .secure ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
                     .font(.system(size: 16))

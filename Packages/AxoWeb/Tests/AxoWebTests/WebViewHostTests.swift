@@ -133,15 +133,19 @@ struct WebViewHostTests {
         defer { window.close() }
         window.setContentSize(NSSize(width: 800, height: 600))
         window.orderBack(nil)
-        // Screen Time's view takes its size a moment after it's added; AppKit still reports it.
         func container(in view: NSView) -> WebViewContainer? {
             (view as? WebViewContainer) ?? view.subviews.lazy.compactMap { container(in: $0) }.first
         }
         let host = try #require(container(in: controller.view))
-        try await waitUntil("Screen Time's size") {
-            host.layoutSubtreeIfNeeded()
-            return host.fittingSize.width > 100
-        }
+        // The size the system's view takes a moment after it's added, given to it here: on GitHub's
+        // Mac the service behind it sometimes never starts, so waiting for it could time out.
+        let screenTime = try #require(host.screenTime).view
+        let size = [screenTime.widthAnchor.constraint(equalToConstant: 480),
+                    screenTime.heightAnchor.constraint(equalToConstant: 272)]
+        size.forEach { $0.priority = .defaultHigh }
+        NSLayoutConstraint.activate(size)
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.width > 100, "AppKit reports it as the page's")
 
         let smallest = controller.sizeThatFits(in: .zero)
         #expect(smallest.width < 100, "Got \(smallest)")
