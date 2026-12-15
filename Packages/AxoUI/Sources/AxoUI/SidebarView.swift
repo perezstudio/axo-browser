@@ -12,7 +12,10 @@ struct SidebarView: View {
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     @AppStorage(AddressBarSettings.showsSidebarAddressBarKey) private var showsAddressBar = true
     /// The Spaces' pages and a swipe between them as it happens (#84).
-    @State private var swipe = SidebarSwipeState()
+    @State private var ownSwipe = SidebarSwipeState()
+    /// The window's, when there is one, so the theme's backgrounds follow the pages.
+    @Environment(\.sidebarSwipe) private var sharedSwipe
+    private var swipe: SidebarSwipeState { sharedSwipe ?? ownSwipe }
     /// Which Space's list has keyboard focus, if any (from Full Keyboard Access or VoiceOver).
     /// On a switch it moves to the shown Space's list, so the arrow keys move through the Space
     /// switched to rather than the one left, which is still drawn beside it but takes no input.
@@ -117,23 +120,10 @@ extension SidebarView {
     }
 
     /// Rests the pages on the shown Space's, sliding there unless `animated` is off or Reduce
-    /// Motion is on. Does nothing when they're already there, as after a swipe.
+    /// Motion is on (``SidebarSwipeState/follow(shown:in:animated:)``).
     private func followShownSpace(animated: Bool) {
-        guard let index = SpaceSwipe.restingPage(shown: model.space?.id, in: model.spaces),
-              index != swipe.pageIndex || swipe.offset != 0 else { return }
-        if animated, !reduceMotion {
-            withAnimation(.spring(duration: 0.3, bounce: 0)) {
-                swipe.pageIndex = index
-                swipe.offset = 0
-            }
-        } else {
-            swipe.pageIndex = index
-            swipe.offset = 0
-        }
+        swipe.follow(shown: model.space?.id, in: model.spaces, animated: animated && !reduceMotion)
     }
-
-
-
 }
 
 /// A Space's sections in its sidebar page: pinned tabs and folders, then its other tabs, with

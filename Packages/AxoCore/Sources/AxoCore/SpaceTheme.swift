@@ -318,3 +318,58 @@ extension SpaceTheme {
         return color.mixed(with: base, amount: high)
     }
 }
+
+extension ResolvedSpaceTheme {
+    /// How far a switch between two Spaces has gone, eased so the color changes gently at
+    /// either end and fastest in the middle, as the pages pass each other: smoothstep,
+    /// `3t² − 2t³`, of `progress` clamped to 0…1.
+    public static func easedProgress(_ progress: Double) -> Double {
+        let t = min(1, max(0, progress))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// The theme partway from `from` to `to`, for a Space switch (#137): at `progress` 0 it's
+    /// `from`, at 1 it's `to`, and between, the eased progress (``easedProgress(_:)``) blends
+    /// each mesh point in linear light, so the colors pass through a bright middle instead of a
+    /// muddy one, with the color and grain layers' opacity in step. The light or dark appearance
+    /// changes halfway. A Space without a theme (`nil`) fades as its neighbor's colors with no
+    /// opacity; with no theme on either side, there's nothing to draw.
+    public static func blended(from: ResolvedSpaceTheme?, to: ResolvedSpaceTheme?, progress: Double) -> ResolvedSpaceTheme? {
+        guard let start = from ?? to?.cleared, let end = to ?? from?.cleared else { return nil }
+        let t = easedProgress(progress)
+        if t == 0 { return from ?? start }
+        if t == 1 { return to ?? end }
+        func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        let mesh: [ThemeColor] = start.mesh.count == end.mesh.count
+            ? zip(start.mesh, end.mesh).map { $0.linearlyMixed(with: $1, amount: t) }
+            : (t < 0.5 ? start.mesh : end.mesh)
+        let colors: [ThemeColor] = start.colors.count == end.colors.count
+            ? zip(start.colors, end.colors).map { $0.linearlyMixed(with: $1, amount: t) }
+            : (t < 0.5 ? start.colors : end.colors)
+        return ResolvedSpaceTheme(
+            isDark: t < 0.5 ? start.isDark : end.isDark, colors: colors,
+            colorOpacity: lerp(start.colorOpacity, end.colorOpacity),
+            grainOpacity: lerp(start.grainOpacity, end.grainOpacity), mesh: mesh)
+    }
+
+    /// This theme's colors with nothing showing: what a Space without a theme fades from or to.
+    var cleared: ResolvedSpaceTheme {
+        var theme = self
+        theme.colorOpacity = 0
+        theme.grainOpacity = 0
+        return theme
+    }
+}
+
+extension ThemeColor {
+    /// The color `amount` of the way to `other`, mixed in linear light (sRGB decoded, mixed,
+    /// encoded again), which keeps a blend between two colors as bright as they are.
+    public func linearlyMixed(with other: ThemeColor, amount: Double) -> ThemeColor {
+        func decode(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        func encode(_ c: Double) -> Double { c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055 }
+        func mix(_ a: Double, _ b: Double) -> Double {
+            min(1, max(0, encode(decode(a) + (decode(b) - decode(a)) * amount)))
+        }
+        return ThemeColor(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue))
+    }
+}

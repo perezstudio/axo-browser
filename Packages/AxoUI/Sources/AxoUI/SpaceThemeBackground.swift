@@ -23,16 +23,11 @@ struct SpaceThemeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.sidebarSwipe) private var swipe
 
     func body(content: Content) -> some View {
-        let theme = model.shownTheme
-        // The Space shown, so switching Spaces cross-fades the background while editing a theme
-        // changes it at once.
-        let spaceID = model.space?.id
-        let resolved = theme?.resolved(systemIsDark: colorScheme == .dark, reduceTransparency: reduceTransparency,
-                                       increaseContrast: contrast == .increased, isActive: appearsActive)
+        let resolved = shownTheme
         content
             .environment(\.colorScheme, resolved.map { $0.isDark ? .dark : .light } ?? colorScheme)
             // For windows that open from the sidebar (the theme editor's popover), which follow
@@ -44,21 +39,38 @@ struct SpaceThemeModifier: ViewModifier {
                         EmptyView()
                     } else if isFloating {
                         FloatingThemeGlass(theme: resolved, reduceTransparency: reduceTransparency)
-                            .id(spaceID)
-                            .transition(.opacity)
                     } else if let resolved {
                         WindowAlignedThemeBackground(theme: resolved)
-                            // One view per Space, so a change of Space cross-fades from the old
-                            // look to the new one, while editing changes it in place.
-                            .id(spaceID)
-                            .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: spaceID)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
+    }
+
+    /// The theme to draw. At rest, the theme of the Space the sidebar's pages rest on (the
+    /// editor's draft for the shown Space). While the pages move, between that Space's theme and
+    /// the next one's, as far as they've moved (``SpaceThemeBlend``,
+    /// ``ResolvedSpaceTheme/blended(from:to:progress:)``): a swipe's colors follow the fingers,
+    /// and a landing, or a switch from the dots or the menus, which slides the pages with a
+    /// spring, carries the colors along with it, since the mesh's colors animate.
+    private var shownTheme: ResolvedSpaceTheme? {
+        let spaces = model.spaces
+        func theme(at index: Int) -> SpaceTheme? {
+            guard spaces.indices.contains(index), spaces[index].id != model.space?.id else { return model.shownTheme }
+            return spaces[index].theme
+        }
+        func resolve(_ theme: SpaceTheme?) -> ResolvedSpaceTheme? {
+            theme?.resolved(systemIsDark: colorScheme == .dark, reduceTransparency: reduceTransparency,
+                            increaseContrast: contrast == .increased, isActive: appearsActive)
+        }
+        guard let swipe else { return resolve(model.shownTheme) }
+        if let blend = SpaceThemeBlend.of(resting: swipe.pageIndex, offset: swipe.offset, width: swipe.width, count: spaces.count) {
+            return ResolvedSpaceTheme.blended(from: resolve(theme(at: blend.from)), to: resolve(theme(at: blend.to)),
+                                              progress: blend.progress)
+        }
+        return resolve(theme(at: swipe.pageIndex))
     }
 }
 
@@ -128,11 +140,23 @@ struct SpaceThemeBackground: View {
     let theme: ResolvedSpaceTheme
 
     var body: some View {
+        ThemeLayers(theme: theme) { ThemeMesh(theme: theme) }
+    }
+}
+
+/// A theme's material, a color layer as solid as its transparency allows, and its grain, with any
+/// colors: the theme's mesh in the background, the color wheel in the editor's pad, so the pad
+/// shows its colors as the window will.
+struct ThemeLayers<Colors: View>: View {
+    let theme: ResolvedSpaceTheme
+    @ViewBuilder let colors: Colors
+
+    var body: some View {
         ZStack {
             // The clearer under-window material, so turning transparency up shows the desktop
             // through a light blur, as Arc does; the sidebar material is frosted nearly gray.
             ThemeMaterial(isDark: theme.isDark, material: .underWindowBackground)
-            ThemeMesh(theme: theme).opacity(theme.colorOpacity)
+            colors.opacity(theme.colorOpacity)
             if theme.grainOpacity > 0 {
                 Image(decorative: ThemeGrain.image, scale: 2)
                     .resizable(resizingMode: .tile)

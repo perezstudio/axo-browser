@@ -137,6 +137,9 @@ nonisolated enum ThemePadGeometry {
 
     /// The colors with one more: a third of the way around the hue circle from the last, as
     /// saturated and bright; for none, a soft blue.
+    /// The color a theme started from the pad keeps the brightness of: a light gray.
+    static let startingColor = ThemeColor(hue: 0, saturation: 0, brightness: 0.85)
+
     static func adding(to colors: [ThemeColor]) -> [ThemeColor] {
         guard let last = colors.last else { return [ThemeColor(hex: "#7aa7e0")!] }
         let (hue, saturation, brightness) = last.hsb
@@ -207,15 +210,12 @@ struct ThemeColorPad: View {
     static let side: CGFloat = 288
 
     var body: some View {
-        let resolved = theme?.resolved(systemIsDark: systemIsDark)
         GeometryReader { proxy in
             let size = proxy.size
             ZStack {
-                if let resolved {
-                    SpaceThemeBackground(theme: resolved)
-                } else {
-                    Rectangle().fill(.quaternary)
-                }
+                ThemeWheel(theme: theme, selected: selected, systemIsDark: systemIsDark)
+                    // The material is an AppKit view, which would take the pad's clicks.
+                    .allowsHitTesting(false)
                 if let theme {
                     ForEach(Array(theme.colors.enumerated()), id: \.offset) { index, color in
                         dot(color, index: index, in: theme, size: size)
@@ -223,16 +223,20 @@ struct ThemeColorPad: View {
                 }
             }
             .contentShape(.rect)
-            .gesture(SpatialTapGesture().onEnded { tap in
-                let point = CGPoint(x: tap.location.x / size.width, y: tap.location.y / size.height)
-                guard var colors = theme?.colors else {
-                    setColors([ThemePadGeometry.color(at: point, keeping: ThemeColor(hue: 0, saturation: 0, brightness: 0.85))])
+            // A click anywhere moves the selected dot there, and dragging on carries it along;
+            // with no colors yet (System), it starts a theme there.
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let point = CGPoint(x: drag.location.x / size.width, y: drag.location.y / size.height)
+                guard var colors = theme?.colors, !colors.isEmpty else {
+                    setColors([ThemePadGeometry.color(at: point, keeping: ThemePadGeometry.startingColor)])
                     return
                 }
                 let index = min(selected, colors.count - 1)
-                colors[index] = ThemePadGeometry.color(at: point, keeping: colors[index])
+                let origin = dragOrigin ?? colors[index]
+                dragOrigin = origin
+                colors[index] = ThemePadGeometry.color(at: point, keeping: origin)
                 setColors(colors)
-            })
+            }.onEnded { _ in dragOrigin = nil })
         }
         .frame(width: Self.side, height: Self.side)
         .clipShape(.rect(cornerRadius: 18))
@@ -265,6 +269,8 @@ struct ThemeColorPad: View {
                 set(ThemePadGeometry.color(at: point, keeping: origin))
             }.onEnded { _ in dragOrigin = nil })
             .focusable()
+            // The dot's own ring and shadow show which is selected; no focus ring around it.
+            .focusEffectDisabled()
             .onMoveCommand { direction in
                 selected = index
                 switch direction {
@@ -552,3 +558,43 @@ struct ThemeEditorPopover: ViewModifier {
         #endif
     }
 }
+
+#if os(macOS)
+/// The pad's colors: every hue around the middle and saturation growing outward, as
+/// ``ThemePadGeometry`` places the dots, at the selected color's brightness, drawn with the
+/// theme's transparency and grain over its material, so the pad previews how the window will
+/// look. Without a theme (System), the wheel alone, at the brightness a new theme starts with.
+struct ThemeWheel: View {
+    let theme: SpaceTheme?
+    let selected: Int
+    let systemIsDark: Bool
+
+    var body: some View {
+        if let theme {
+            let resolved = theme.resolved(systemIsDark: systemIsDark)
+            let colors = theme.colors
+            let brightness = colors.isEmpty ? ThemePadGeometry.startingColor.hsb.brightness
+                : colors[min(selected, colors.count - 1)].hsb.brightness
+            ThemeLayers(theme: resolved) { Self.wheel(brightness: brightness) }
+        } else {
+            Self.wheel(brightness: ThemePadGeometry.startingColor.hsb.brightness)
+        }
+    }
+
+    /// The hues around the middle, red at the right going counterclockwise, white toward the
+    /// middle, darkened to `brightness`.
+    static func wheel(brightness: Double) -> some View {
+        GeometryReader { proxy in
+            let radius = min(proxy.size.width, proxy.size.height) / 2 * ThemePadGeometry.reach
+            ZStack {
+                // SwiftUI's angles run clockwise on screen, the pad's hues counterclockwise.
+                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 12).map {
+                    Color(hue: (1 - $0).truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1)
+                }, center: .center)
+                RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: radius)
+                Color.black.opacity(1 - brightness)
+            }
+        }
+    }
+}
+#endif

@@ -61,6 +61,19 @@ struct ThemePadTests {
         #expect(ThemePreset.chosen(.ember, keeping: nil) == ThemePreset.ember.theme, "From System, the preset as it is")
     }
 
+    /// While the sidebar's pages move, the theme blends from the page they rest on toward the
+    /// one they're moving to, as far as they've moved; at rest or past either end, no blend.
+    @Test func theThemeBlendsTowardThePageTheSidebarMovesTo() {
+        #expect(SpaceThemeBlend.of(resting: 1, offset: 0, width: 300, count: 3) == nil, "At rest")
+        #expect(SpaceThemeBlend.of(resting: 1, offset: -75, width: 300, count: 3) == SpaceThemeBlend(from: 1, to: 2, progress: 0.25),
+                "Moving left goes toward the next Space")
+        #expect(SpaceThemeBlend.of(resting: 1, offset: 150, width: 300, count: 3) == SpaceThemeBlend(from: 1, to: 0, progress: 0.5))
+        #expect(SpaceThemeBlend.of(resting: 1, offset: -400, width: 300, count: 3)?.progress == 1, "Never past the next page")
+        #expect(SpaceThemeBlend.of(resting: 0, offset: 40, width: 300, count: 3) == nil, "Rubber-banding at the first")
+        #expect(SpaceThemeBlend.of(resting: 2, offset: -40, width: 300, count: 3) == nil, "And the last")
+        #expect(SpaceThemeBlend.of(resting: 0, offset: -40, width: 0, count: 3) == nil, "No width yet")
+    }
+
     /// The grain knob follows the pointer around its middle, from the lower left (none) to the
     /// lower right (most), and the gap at the bottom holds the nearer end.
     @Test func theKnobFollowsThePointerAroundItsMiddle() {
