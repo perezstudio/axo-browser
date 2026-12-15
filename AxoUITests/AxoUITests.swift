@@ -762,10 +762,11 @@ final class AxoUITests: XCTestCase {
         let window = app.windows.firstMatch
         app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
 
-        // Every row's icon is in the same column, left of its title.
-        let titleMinX = sidebar.staticTexts["spaceNameRow"].frame.minX
+        // Every row's icon is in the same column, at the start of the rows (New Tab's button runs
+        // the row's width), left of the titles.
+        let rowMinX = sidebar.buttons["sidebarNewTabRow"].frame.minX
         func icon(beside row: XCUIElement) -> CGRect {
-            CGRect(x: titleMinX - 25, y: row.frame.midY - 7, width: 16, height: 14)
+            CGRect(x: rowMinX + 4, y: row.frame.midY - 7, width: 16, height: 14)
         }
         let rows = [("The Space", sidebar.staticTexts["spaceNameRow"]),
                     ("New Tab", sidebar.buttons["sidebarNewTabRow"]),

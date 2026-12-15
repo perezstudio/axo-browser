@@ -112,6 +112,8 @@ struct SidebarRowLabelStyle: LabelStyle {
     /// the title.
     static let iconWidth: CGFloat = 16
     static let spacing: CGFloat = 9
+    /// How far the system's sidebar label insets its icon.
+    static let leadingInset: CGFloat = 4
 
     @Environment(\.sidebarIconColor) private var iconColor
 
@@ -123,6 +125,7 @@ struct SidebarRowLabelStyle: LabelStyle {
                 .frame(minWidth: Self.iconWidth)
             configuration.title
         }
+        .padding(.leading, Self.leadingInset)
     }
 }
 
