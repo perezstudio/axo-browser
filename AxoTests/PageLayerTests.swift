@@ -183,6 +183,31 @@ struct PageLayerTests {
         await model.setSpaceTheme(space.id, theme: original)
     }
 
+    /// The sidebar's footer floats over the Space's list, which reaches the sidebar's bottom and
+    /// scrolls under the footer; before, the footer took its space and the list stopped above it.
+    @Test func theListGoesUnderTheFloatingFooter() async throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { $0.documentView is NSTableView ? [$0] : [] } ?? [])
+                + view.subviews.flatMap(scrollViews(in:))
+        }
+        try await Self.waitUntil("the shown Space's list reaches the sidebar's bottom, under the footer") {
+            let column = sidebar.viewController.view
+            let lists = scrollViews(in: column).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+            return lists.contains { list in
+                // What the list shows, in the window's coordinates (origin at the bottom left):
+                // it runs to the window's bottom edge, under the footer, which it leaves room
+                // for at its end. Before, the footer's inset stopped it 52 pt above.
+                let shown = list.convert(list.visibleRect, to: nil)
+                return shown.minY < 2 && list.contentInsets.bottom > 20 && list.contentInsets.bottom < 80
+            }
+        }
+    }
+
     @Test func theSidebarListDrawsNoHighlightOfItsOwn() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })

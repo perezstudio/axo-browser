@@ -20,6 +20,10 @@ struct SpacePage: View {
     /// Where the page's favorites go during a swipe: held still between two Spaces of one
     /// profile (drawn by one page only), otherwise sliding with the page.
     var favorites = SpaceSwipe.FavoritesPlacement()
+    /// The favorites grid's height, with the room below it: rows are hidden under it.
+    @State private var favoritesHeight: CGFloat = 0
+    /// The floating footer's height (``SidebarView``): rows fade out under it.
+    @Environment(\.sidebarFooterHeight) private var footerHeight
 
     /// The page's rows: the model's for the shown Space, the kept ones otherwise.
     private var data: SpaceSidebarPreview? { isShown ? model.shownSpaceRows : model.spacePreviews[space.id] }
@@ -41,6 +45,15 @@ struct SpacePage: View {
             if let data {
                 SidebarSections(model: model, data: data)
             }
+        }
+        // Scrolls, and bounces, only when its rows don't fit.
+        .scrollBounceBehavior(.basedOnSize)
+        // Rows go under the favorites and the floating footer, fading out at both (Arc's
+        // sidebar): hidden under the see-through tiles, and fading over the room below them;
+        // fading out under the footer's glass buttons.
+        .mask {
+            SidebarListMask(top: favoritesHeight, bottom: footerHeight)
+                .ignoresSafeArea()
         }
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
@@ -80,8 +93,13 @@ struct SpacePage: View {
             .padding(.horizontal, 10)
             // Arc's room between the favorites and the Space's name.
             .padding(.bottom, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { favoritesHeight = $0 }
             .offset(x: favorites.offset)
             .opacity(favorites.isHidden ? 0 : 1)
+        }
+        // Room at the list's end for the floating footer, so its last rows scroll clear of it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: footerHeight).accessibilityHidden(true)
         }
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
@@ -92,6 +110,32 @@ struct SpacePage: View {
         guard let preview, let selected = preview.selectedTabID else { return nil }
         let leader = preview.splitPanes.first { $0.value.contains { $0.id == selected } }?.key
         return .tab(leader ?? selected)
+    }
+}
+
+/// Where a Space's list shows: hidden under the favorites (`top`, the grid and the room below
+/// it), fading in over the bottom of that room, and fading out under the floating footer
+/// (`bottom`). Drawn over the list's whole frame, which reaches under both.
+struct SidebarListMask: View {
+    let top: CGFloat
+    let bottom: CGFloat
+
+    /// How far the fade at each edge runs.
+    static let fade: CGFloat = 12
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if top > 0 {
+                Color.clear.frame(height: max(0, top - Self.fade))
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: min(top, Self.fade))
+            }
+            Color.black
+            if bottom > 0 {
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bottom)
+            }
+        }
     }
 }
 

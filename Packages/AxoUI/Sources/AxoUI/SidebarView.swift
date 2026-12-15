@@ -13,6 +13,8 @@ struct SidebarView: View {
     @AppStorage(AddressBarSettings.showsSidebarAddressBarKey) private var showsAddressBar = true
     /// The Spaces' pages and a swipe between them as it happens (#84).
     @State private var ownSwipe = SidebarSwipeState()
+    /// The floating footer's height, which the Space pages' lists leave room for at their end.
+    @State private var footerHeight: CGFloat = 0
     /// The window's, when there is one, so the theme's backgrounds follow the pages.
     @Environment(\.sidebarSwipe) private var sharedSwipe
     private var swipe: SidebarSwipeState { sharedSwipe ?? ownSwipe }
@@ -44,9 +46,13 @@ struct SidebarView: View {
             if let focusedList, focusedList != model.space?.id { self.focusedList = model.space?.id }
         }
         .onChange(of: model.spaces.map(\.id)) { followShownSpace(animated: false) }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // The footer floats over the Space's list, which scrolls under it and fades out
+        // there (``SpacePage``), as Arc's does; the list leaves room for it at its end.
+        .overlay(alignment: .bottom) {
             SpaceSwitcher(model: model)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
+        .environment(\.sidebarFooterHeight, footerHeight)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 8) {
                 // Like Arc, the address bar can sit at the top of the sidebar; it stays put while
@@ -844,4 +850,9 @@ private struct StateValue: ViewModifier {
             content.accessibilityValue(description)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The sidebar's floating footer's height, which its lists leave room for and fade under.
+    @Entry var sidebarFooterHeight: CGFloat = 0
 }
