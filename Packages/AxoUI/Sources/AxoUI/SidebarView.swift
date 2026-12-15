@@ -12,7 +12,10 @@ struct SidebarView: View {
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     @AppStorage(AddressBarSettings.showsSidebarAddressBarKey) private var showsAddressBar = true
     /// The Spaces' pages and a swipe between them as it happens (#84).
-    @State private var swipe = SidebarSwipeState()
+    @State private var ownSwipe = SidebarSwipeState()
+    /// The window's, when there is one, so the theme's backgrounds follow the pages.
+    @Environment(\.sidebarSwipe) private var sharedSwipe
+    private var swipe: SidebarSwipeState { sharedSwipe ?? ownSwipe }
     /// Which Space's list has keyboard focus, if any (from Full Keyboard Access or VoiceOver).
     /// On a switch it moves to the shown Space's list, so the arrow keys move through the Space
     /// switched to rather than the one left, which is still drawn beside it but takes no input.
@@ -117,23 +120,10 @@ extension SidebarView {
     }
 
     /// Rests the pages on the shown Space's, sliding there unless `animated` is off or Reduce
-    /// Motion is on. Does nothing when they're already there, as after a swipe.
+    /// Motion is on (``SidebarSwipeState/follow(shown:in:animated:)``).
     private func followShownSpace(animated: Bool) {
-        guard let index = SpaceSwipe.restingPage(shown: model.space?.id, in: model.spaces),
-              index != swipe.pageIndex || swipe.offset != 0 else { return }
-        if animated, !reduceMotion {
-            withAnimation(.spring(duration: 0.3, bounce: 0)) {
-                swipe.pageIndex = index
-                swipe.offset = 0
-            }
-        } else {
-            swipe.pageIndex = index
-            swipe.offset = 0
-        }
+        swipe.follow(shown: model.space?.id, in: model.spaces, animated: animated && !reduceMotion)
     }
-
-
-
 }
 
 /// A Space's sections in its sidebar page: pinned tabs and folders, then its other tabs, with
@@ -212,9 +202,26 @@ struct SpaceNameRow: View {
     /// Whether the Space has pinned tabs to hide.
     let hasPinned: Bool
     @State private var isHovering = false
+    #if os(macOS)
+    @Environment(\.isFloatingSidebar) private var isFloatingSidebar
+    #endif
+
+    /// Whether the theme editor hangs from this row's ••• button: it's open for this Space from
+    /// its name, and this is the sidebar on screen (the window's, or the floating card). The
+    /// editor is Mac only.
+    private var isEditingTheme: Bool {
+        #if os(macOS)
+        guard let editing = model.themeEditing else { return false }
+        return editing.isOpen && editing.placement == .spaceName && editing.spaceID == space.id
+            && isFloatingSidebar == model.isFloatingSidebarShown
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
-        let showsControls = isHovering
+        // The ••• stays while the editor hangs from it.
+        let showsControls = isHovering || isEditingTheme
         // With nothing pinned there's nothing to hide, so no chevron, click, or action.
         let showsChevron = isHovering && hasPinned
         HStack(spacing: 4) {
@@ -253,7 +260,7 @@ struct SpaceNameRow: View {
             // Always there, faded out until hovered: taking it away while its menu is open could
             // close the menu. VoiceOver users have the same items in the row's context menu.
             Menu {
-                SpaceMenuItems(model: model, space: space, canDelete: canDelete)
+                SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName)
             } label: {
                 Image(axoSymbol: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
@@ -269,6 +276,8 @@ struct SpaceNameRow: View {
             .accessibilityLabel("Space Options")
             .accessibilityIdentifier("spaceOptionsButton")
             .opacity(showsControls ? 1 : 0)
+            // The theme editor (#137), from this Space's name, hangs from the button clicked.
+            .modifier(ThemeEditorPopover(model: model, isPresented: isEditingTheme))
         }
         .fontWeight(.medium)
         .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
@@ -276,7 +285,7 @@ struct SpaceNameRow: View {
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.15), value: isCollapsed)
         .sidebarRowBackground(isSelected: false, isHovering: showsControls)
-        .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete) }
+        .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName) }
     }
 }
 
@@ -285,6 +294,8 @@ struct SpaceMenuItems: View {
     let model: BrowserModel
     let space: Space
     let canDelete: Bool
+    /// Where Edit Theme… opens the editor: from the control the menu belongs to.
+    var themePlacement: ThemeEditing.Placement = .sidebar
 
     var body: some View {
         // From the keyboard too (Full Keyboard Access), not only a click on the name.
@@ -294,7 +305,7 @@ struct SpaceMenuItems: View {
             Divider()
         }
         Button("Rename…") { model.spaceToRename = space }
-        Button("Edit Theme…") { model.beginEditingTheme(for: space.id, in: .sidebar) }
+        Button("Edit Theme…") { model.beginEditingTheme(for: space.id, in: themePlacement) }
         Button("Delete Space…", role: .destructive) { model.spaceToDelete = space }
             .disabled(!canDelete)
     }

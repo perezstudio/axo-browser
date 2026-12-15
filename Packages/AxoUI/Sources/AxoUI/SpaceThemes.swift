@@ -19,8 +19,11 @@ nonisolated public struct ThemeEditing: Equatable, Sendable {
 
     /// Where the theme editor shows.
     public enum Placement: Sendable {
-        /// A popover from a Space's context menu in the sidebar.
+        /// A popover from a Space's context menu in the sidebar's footer, hanging from the dots.
         case sidebar
+        /// A popover from the Space's name at the top of its pinned tabs (its ••• menu or context
+        /// menu), hanging from the ••• button.
+        case spaceName
         /// A sheet on the browser window, from the Spaces menu, which works with the sidebar
         /// hidden too.
         case window

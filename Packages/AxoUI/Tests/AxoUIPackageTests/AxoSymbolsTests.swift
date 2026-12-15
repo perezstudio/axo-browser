@@ -78,6 +78,8 @@ struct AxoSymbolsTests {
             Self.syncStates.map { SyncSettings.symbol(for: $0) },
             ["arrow.down.circle", "tray", "tray.full"],
             SitePermission.Kind.allCases.map { SiteSettingsView.symbol(for: $0) },
+            // The theme editor's Automatic, Light, and Dark.
+            ["sparkles", "sun.max", "moon"],
         ]
         for names in families {
             let opal = names.filter { AxoSymbols.opal(for: $0) != nil }
