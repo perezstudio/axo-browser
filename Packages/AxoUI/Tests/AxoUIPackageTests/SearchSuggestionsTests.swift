@@ -80,8 +80,9 @@ struct SearchSuggestionModelTests {
         var waiting: [CheckedContinuation<Void, Never>] = []
         func wait() async { await withCheckedContinuation { waiting.append($0) } }
         /// Lets the waiting pause go, once one is waiting (the request starts on a later turn).
-        func release() async {
-            for _ in 0..<200 where waiting.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        /// Fails, rather than giving up quietly, if none ever waits.
+        func release() async throws {
+            try await waitUntil { !waiting.isEmpty }
             let all = waiting
             waiting = []
             all.forEach { $0.resume() }
@@ -120,7 +121,7 @@ struct SearchSuggestionModelTests {
         model.showCommandBar()
         model.setCommandQuery("pond")
         #expect(suggester.urls.isEmpty, "Nothing goes out before the pause")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggestions.isEmpty }
         #expect(suggestions == ["pond life", "pond plants"])
         guard case .open(_, true, _) = model.commandResults.first else { Issue.record("The typed search comes first"); return }
@@ -135,7 +136,7 @@ struct SearchSuggestionModelTests {
         model.setCommandQuery("p")
         model.setCommandQuery("po")
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggestions.isEmpty }
         #expect(suggester.urls.count == 1, "Only the last text was sent")
         #expect(suggestions == ["pond life", "pond plants"])
@@ -144,7 +145,7 @@ struct SearchSuggestionModelTests {
     @Test func choosingASuggestionSearchesForIt() async throws {
         model.showCommandBar()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggestions.isEmpty }
         let index = try #require(model.commandResults.firstIndex { $0.title == "pond plants" })
         await model.runCommand(at: index)
@@ -176,7 +177,7 @@ struct SearchSuggestionModelTests {
         try await waitUntil { model.searchContext.engine.id == SearchEngine.duckDuckGo.id }
         model.showCommandBar()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggester.urls.isEmpty }
         #expect(suggester.urls.first?.host() == "duckduckgo.com")
     }
@@ -184,8 +185,11 @@ struct SearchSuggestionModelTests {
     @Test func closingTheBarDropsALateAnswer() async throws {
         model.showCommandBar()
         model.setCommandQuery("pond")
+        let request = try #require(model.searchSuggestionTask)
         model.hideCommandBar()
-        await pauses.release()
+        try await pauses.release()
+        // The request has run to its end, so nothing can be sent later.
+        await request.value
         #expect(suggester.urls.isEmpty, "The request was cancelled with the bar")
     }
 
@@ -207,13 +211,15 @@ struct SearchSuggestionModelTests {
         suggester.holdsAnswers = true
         model.showCommandBar()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggester.heldAnswers.isEmpty }
+        let first = try #require(model.searchSuggestionTask)
         model.hideCommandBar()
         model.showCommandBar()
         model.setCommandQuery("pond")
         try resumeHeldAnswer()
-        for _ in 0..<20 { await Task.yield() }
+        // The first request has handled its answer: nothing can arrive later.
+        await first.value
         #expect(suggestions.isEmpty, "The first bar's answer doesn't reach the second")
     }
 
@@ -222,19 +228,21 @@ struct SearchSuggestionModelTests {
         suggester.holdsAnswers = true
         model.showCommandBar()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggester.heldAnswers.isEmpty }
+        let request = try #require(model.searchSuggestionTask)
         await model.setShowsSearchSuggestions(false, forProfile: profileID)
         try await waitUntil { model.allProfiles.first?.showsSearchSuggestions == false }
         try resumeHeldAnswer()
-        for _ in 0..<20 { await Task.yield() }
+        // The request has handled its answer: nothing can arrive later.
+        await request.value
         #expect(suggestions.isEmpty)
     }
 
     @Test func historyArrivingAboveKeepsTheHighlightedRow() async throws {
         model.showCommandBar()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggestions.isEmpty }
         let index = try #require(model.commandResults.firstIndex { $0.title == "pond plants" })
         model.moveCommandSelection(by: index - model.commandSelection)
@@ -249,7 +257,7 @@ struct SearchSuggestionModelTests {
         let page = try #require(model.pool.livePage(for: tabID) as? FakePage)
         model.editAddress()
         model.setCommandQuery("pond")
-        await pauses.release()
+        try await pauses.release()
         try await waitUntil { !suggestions.isEmpty }
         let index = try #require(model.commandResults.firstIndex { $0.title == "pond life" })
         await model.runCommand(at: index)

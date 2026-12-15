@@ -83,15 +83,11 @@ struct SearchEngineModelTests {
         await model.start()
     }
 
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-    }
-
     @Test func theShownSpaceSearchesWithItsProfilesEngine() async throws {
         let profileID = try #require(model.space?.profileID)
         #expect(model.searchContext.engine.id == SearchEngine.google.id)
         await model.setSearchEngine(.duckDuckGo, forProfile: profileID)
-        await waitUntil { model.searchContext.engine.id == SearchEngine.duckDuckGo.id }
+        try await waitUntil { model.searchContext.engine.id == SearchEngine.duckDuckGo.id }
         #expect(model.searchContext.engine.id == SearchEngine.duckDuckGo.id)
 
         await model.submitAddress("axolotl")
@@ -104,21 +100,21 @@ struct SearchEngineModelTests {
         let problem = await model.addSearchEngine(name: "Kagi", urlTemplate: "https://kagi.com/search", suggestionsTemplate: nil, keyword: nil)
         #expect(problem == .missingQuery)
         #expect(await model.addSearchEngine(name: "Kagi", urlTemplate: "https://kagi.com/search?q=%s", suggestionsTemplate: nil, keyword: "k") == nil)
-        await waitUntil { model.searchEngines.contains { $0.name == "Kagi" } }
+        try await waitUntil { model.searchEngines.contains { $0.name == "Kagi" } }
         #expect(model.searchEngines.map(\.name) == ["Google", "Bing", "DuckDuckGo", "Kagi"])
     }
 
     @Test func removingTheProfilesEngineGoesBackToGoogle() async throws {
         let profileID = try #require(model.space?.profileID)
         _ = await model.addSearchEngine(name: "Kagi", urlTemplate: "https://kagi.com/search?q=%s", suggestionsTemplate: nil, keyword: nil)
-        await waitUntil { model.searchEngines.contains { $0.name == "Kagi" } }
+        try await waitUntil { model.searchEngines.contains { $0.name == "Kagi" } }
         let kagi = try #require(model.searchEngines.first { $0.name == "Kagi" })
         await model.setSearchEngine(kagi, forProfile: profileID)
-        await waitUntil { model.searchContext.engine.id == kagi.id }
+        try await waitUntil { model.searchContext.engine.id == kagi.id }
         #expect(model.profiles(searchingWith: kagi).map(\.id) == [profileID])
 
         await model.removeSearchEngine(kagi)
-        await waitUntil { model.searchContext.engine.id == SearchEngine.google.id }
+        try await waitUntil { model.searchContext.engine.id == SearchEngine.google.id }
         #expect(model.searchContext.engine.id == SearchEngine.google.id)
         #expect(model.profiles(searchingWith: .google).map(\.id) == [profileID])
     }
