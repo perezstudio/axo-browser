@@ -136,16 +136,19 @@ extension Label where Title == Text, Icon == Image {
 
 extension Button where Label == SwiftUI.Label<Text, Image> {
     /// A button with a title and Axo's icon for an SF Symbols name (``AxoSymbols``).
-    // As SwiftUI's own: nonisolated and preconcurrency, so a view's method can be the action.
-    @preconcurrency nonisolated init(_ titleKey: LocalizedStringKey, axoSymbol systemName: String, role: ButtonRole? = nil,
-         action: @escaping @MainActor () -> Void) {
+    // Main-actor isolated (as views' bodies are) with a plain action, so a view's method or a
+    // stored `() -> Void` passes through to SwiftUI's own initializer as it would directly; a
+    // nonisolated initializer made the `@MainActor` action implicitly `@Sendable`, which newer
+    // compilers warn about for stored closures.
+    init(_ titleKey: LocalizedStringKey, axoSymbol systemName: String, role: ButtonRole? = nil,
+         action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label(titleKey, axoSymbol: systemName) }
     }
 
     /// A button with a title and Axo's icon for an SF Symbols name (``AxoSymbols``).
     @_disfavoredOverload
-    @preconcurrency nonisolated init(_ title: some StringProtocol, axoSymbol systemName: String, role: ButtonRole? = nil,
-         action: @escaping @MainActor () -> Void) {
+    init(_ title: some StringProtocol, axoSymbol systemName: String, role: ButtonRole? = nil,
+         action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label(title, axoSymbol: systemName) }
     }
 }
