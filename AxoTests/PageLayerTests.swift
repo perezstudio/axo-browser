@@ -1,4 +1,5 @@
 import AppKit
+import AxoCore
 import AxoUI
 import Testing
 import WebKit
@@ -152,6 +153,36 @@ struct PageLayerTests {
     /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
     /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row
     /// follows the pinned tabs with only its hairline's room between them.
+    /// A theme's background is one surface: the sidebar and the page card's margin each draw it
+    /// the window's size, placed where the window is, so its patches and grain run on across the
+    /// sidebar's edge rather than starting again there.
+    @Test func theThemeIsOneSurfaceAcrossTheSidebarAndTheMargin() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        let space = try #require(model.space)
+        let original = space.theme
+        await model.setSpaceTheme(space.id, theme: SpaceTheme(colors: [ThemeColor(hex: "#a8432f")!, ThemeColor(hex: "#2a6f97")!], grain: 0.6))
+
+        func materials(in view: NSView) -> [NSVisualEffectView] {
+            ((view as? NSVisualEffectView).map { $0.material == .underWindowBackground ? [$0] : [] } ?? [])
+                + view.subviews.flatMap(materials(in:))
+        }
+        let content = try #require(window.contentView)
+        try await Self.waitUntil("the sidebar's and the margin's backgrounds each cover the whole window") {
+            let found = materials(in: content.superview ?? content).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+            guard found.count >= 2 else { return false }
+            return found.allSatisfy { view in
+                let frame = view.convert(view.bounds, to: nil)
+                return abs(frame.minX) < 1 && abs(frame.minY) < 1 && abs(frame.width - content.bounds.width) < 1
+                    && abs(frame.height - content.bounds.height) < 1
+            }
+        }
+        await model.setSpaceTheme(space.id, theme: original)
+    }
+
     @Test func theSidebarListDrawsNoHighlightOfItsOwn() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })

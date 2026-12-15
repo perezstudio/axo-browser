@@ -5,8 +5,8 @@ import SwiftUI
 /// Edits the Space theme in ``BrowserModel/themeEditing`` (#137), as Arc's color picker does:
 /// the appearance (Automatic, Light, Dark) as three icons, a pad showing the theme where each
 /// color is a dot to drag (around the pad changes its hue, out from the middle its saturation),
-/// − and + for one to three colors, the presets in a row, a wavy grain slider whose waves grow
-/// with the grain, and a dial for transparency. The window shows each change at once; Done keeps
+/// − and + for one to three colors, the presets in a row, a wavy transparency slider whose waves
+/// grow with it, and a knob for grain. The window shows each change at once; Done keeps
 /// it and Cancel (or Esc) puts the old theme back.
 struct SpaceThemeEditor: View {
     let model: BrowserModel
@@ -35,8 +35,10 @@ struct SpaceThemeEditor: View {
             ThemePresetRow(selection: draft) { model.previewTheme($0) }
             if let draft {
                 HStack(spacing: 16) {
-                    WavyGrainSlider(value: Binding(get: { draft.grain }, set: { value in update { $0.grain = value } }))
-                    TransparencyDial(value: Binding(get: { draft.transparency }, set: { value in update { $0.transparency = value } }))
+                    WavySlider(title: "Transparency", identifier: "themeTransparencySlider",
+                               value: Binding(get: { draft.transparency }, set: { value in update { $0.transparency = value } }))
+                    ThemeKnob(title: "Grain", identifier: "themeGrainSlider",
+                              value: Binding(get: { draft.grain }, set: { value in update { $0.grain = value } }))
                 }
             }
             HStack {
@@ -313,9 +315,12 @@ struct ThemePresetRow: View {
     }
 }
 
-/// Grain as a wavy line, as Arc draws it: the waves grow with the grain, and the part before the
-/// thumb is drawn stronger. VoiceOver and UI tests see a slider.
-struct WavyGrainSlider: View {
+/// A value from 0 to 1 as a wavy line, as Arc draws its transparency slider: the waves grow
+/// with the value, and the part before the thumb is drawn stronger. VoiceOver and UI tests see a
+/// slider.
+struct WavySlider: View {
+    let title: String
+    let identifier: String
     @Binding var value: Double
 
     var body: some View {
@@ -341,11 +346,11 @@ struct WavyGrainSlider: View {
         }
         .frame(height: 34)
         .accessibilityRepresentation {
-            Slider(value: $value, in: 0...1) { Text("Grain") }
+            Slider(value: $value, in: 0...1) { Text(title) }
                 .accessibilityValue("\(Int((value * 100).rounded())) percent")
         }
-        .accessibilityIdentifier("themeGrainSlider")
-        .help("Grain")
+        .accessibilityIdentifier(identifier)
+        .help(title)
     }
 }
 
@@ -372,19 +377,18 @@ nonisolated struct WaveShape: Shape {
     }
 }
 
-/// Transparency as a dial, as Arc draws its knob: a ring of ticks and a marker that turns from
-/// the lower left (solid) round to the lower right (most see-through). Dragging up or right turns
-/// it up. VoiceOver and UI tests see a slider.
-struct TransparencyDial: View {
+/// A value from 0 to 1 as a knob, as Arc draws its grain control: a ring of ticks and a marker
+/// that turns from the lower left (none) round to the lower right (most), following the pointer
+/// around the knob's middle. VoiceOver and UI tests see a slider.
+struct ThemeKnob: View {
+    let title: String
+    let identifier: String
     @Binding var value: Double
-    /// The value when a drag started.
-    @State private var dragStart: Double?
 
-    /// The marker's angle at 0 and 1, in degrees clockwise from the top.
-    static let range = -135.0...135.0
+    static let side: CGFloat = 52
 
     var body: some View {
-        let angle = Angle.degrees(Self.range.lowerBound + value * (Self.range.upperBound - Self.range.lowerBound))
+        let angle = Angle.degrees(ThemeKnobGeometry.angle(for: value))
         ZStack {
             Circle()
                 .stroke(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 6]))
@@ -397,19 +401,41 @@ struct TransparencyDial: View {
                 .offset(y: -22)
                 .rotationEffect(angle)
         }
-        .frame(width: 52, height: 52)
+        .frame(width: Self.side, height: Self.side)
         .contentShape(.circle)
         .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-            let start = dragStart ?? value
-            dragStart = start
-            value = min(1, max(0, start + (drag.translation.width - drag.translation.height) / 160))
-        }.onEnded { _ in dragStart = nil })
+            let center = CGPoint(x: Self.side / 2, y: Self.side / 2)
+            value = ThemeKnobGeometry.value(at: drag.location, around: center, current: value)
+        })
         .accessibilityRepresentation {
-            Slider(value: $value, in: 0...1) { Text("Transparency") }
+            Slider(value: $value, in: 0...1) { Text(title) }
                 .accessibilityValue("\(Int((value * 100).rounded())) percent")
         }
-        .accessibilityIdentifier("themeTransparencySlider")
-        .help("Transparency")
+        .accessibilityIdentifier(identifier)
+        .help(title)
+    }
+}
+
+/// The knob's marker: its angle for a value, and the value for where the pointer is.
+nonisolated enum ThemeKnobGeometry {
+    /// The marker's angle at 0 and 1, in degrees clockwise from the top.
+    static let range = -135.0...135.0
+
+    static func angle(for value: Double) -> Double {
+        range.lowerBound + min(1, max(0, value)) * (range.upperBound - range.lowerBound)
+    }
+
+    /// The value for the pointer at `point`, by its angle around `center` (clockwise from the top).
+    /// In the gap at the bottom, it stays at whichever end is nearer `current`; right at the
+    /// middle, it keeps `current`.
+    static func value(at point: CGPoint, around center: CGPoint, current: Double) -> Double {
+        let dx = point.x - center.x, dy = point.y - center.y
+        guard dx * dx + dy * dy > 4 else { return current }
+        let degrees = atan2(dx, -dy) * 180 / .pi
+        if degrees < range.lowerBound || degrees > range.upperBound {
+            return current < 0.5 ? 0 : 1
+        }
+        return (degrees - range.lowerBound) / (range.upperBound - range.lowerBound)
     }
 }
 
@@ -502,3 +528,27 @@ struct ThemeSwatch: View {
     }
 }
 #endif
+
+/// The theme editor as a popover hanging from the view it's on (the Space name's ••• button),
+/// while `isPresented`. Mac only: iOS has no theme editor yet.
+struct ThemeEditorPopover: ViewModifier {
+    let model: BrowserModel
+    let isPresented: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.popover(isPresented: Binding(
+            get: { isPresented },
+            // Clicking outside keeps what the window shows, as other Mac popovers do; Esc and
+            // Cancel restore the old theme first. Only this popover's own closing counts.
+            set: { if !$0, isPresented { model.closeThemeEditor(save: true) } }
+        ), arrowEdge: .trailing) {
+            SpaceThemeEditor(model: model)
+                // The popover follows the window's appearance; the sidebar has the theme's.
+                .windowAppearance()
+        }
+        #else
+        content
+        #endif
+    }
+}

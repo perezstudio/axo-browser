@@ -179,8 +179,17 @@ final class SidebarMenuUITests: XCTestCase {
         let options = sidebar.descendants(matching: .any)["spaceOptionsButton"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
         options.click()
-        XCTAssertTrue(app.windows.firstMatch.menuItems["Edit Theme…"].waitForExistence(timeout: 5))
+        let editTheme = app.windows.firstMatch.menuItems["Edit Theme…"]
+        XCTAssertTrue(editTheme.waitForExistence(timeout: 5))
+        editTheme.click()
+        // The editor hangs from the ••• button it came from, beside the sidebar, not from the
+        // Space dots in the footer.
+        let editor = app.descendants(matching: .any)["spaceThemeEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(editor.frame.minX, options.frame.maxX - 1, "It opens beside the button")
+        XCTAssertLessThan(editor.frame.minY, options.frame.maxY, "Up by the Space's name, not down at the footer")
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
     }
 
     // MARK: Tabs

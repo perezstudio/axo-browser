@@ -60,5 +60,18 @@ struct ThemePadTests {
         #expect(chosen.mode == .dark && chosen.transparency == 0.4 && chosen.grain == 0.6)
         #expect(ThemePreset.chosen(.ember, keeping: nil) == ThemePreset.ember.theme, "From System, the preset as it is")
     }
+
+    /// The grain knob follows the pointer around its middle, from the lower left (none) to the
+    /// lower right (most), and the gap at the bottom holds the nearer end.
+    @Test func theKnobFollowsThePointerAroundItsMiddle() {
+        let center = CGPoint(x: 26, y: 26)
+        #expect(abs(ThemeKnobGeometry.value(at: CGPoint(x: 26, y: 0), around: center, current: 0) - 0.5) < 0.001, "Top is halfway")
+        #expect(ThemeKnobGeometry.value(at: CGPoint(x: 52, y: 26), around: center, current: 0) > 0.5, "Right is more")
+        #expect(ThemeKnobGeometry.value(at: CGPoint(x: 0, y: 26), around: center, current: 1) < 0.5, "Left is less")
+        #expect(ThemeKnobGeometry.value(at: CGPoint(x: 26, y: 52), around: center, current: 0.9) == 1, "The gap keeps the near end")
+        #expect(ThemeKnobGeometry.value(at: CGPoint(x: 26, y: 52), around: center, current: 0.1) == 0)
+        #expect(ThemeKnobGeometry.value(at: CGPoint(x: 27, y: 26), around: center, current: 0.3) == 0.3, "The middle keeps its value")
+        #expect(ThemeKnobGeometry.angle(for: 0) == -135 && ThemeKnobGeometry.angle(for: 1) == 135)
+    }
 }
 #endif

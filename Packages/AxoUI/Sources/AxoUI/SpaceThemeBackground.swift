@@ -47,7 +47,7 @@ struct SpaceThemeModifier: ViewModifier {
                             .id(spaceID)
                             .transition(.opacity)
                     } else if let resolved {
-                        SpaceThemeBackground(theme: resolved)
+                        WindowAlignedThemeBackground(theme: resolved)
                             // One view per Space, so a change of Space cross-fades from the old
                             // look to the new one, while editing changes it in place.
                             .id(spaceID)
@@ -62,7 +62,39 @@ struct SpaceThemeModifier: ViewModifier {
     }
 }
 
+/// The window's area, in window coordinates, kept by the browser window. Each place that draws
+/// the theme (the sidebar, the page card's margin) draws it the window's size and shows its own
+/// part, so the mesh and the grain run on across them as one surface. A class, so a resize
+/// redraws only the backgrounds that read it.
+@Observable
+final class ThemeCanvas {
+    var frame: CGRect = .zero
+}
+
+/// A theme's background drawn the size of the window (``ThemeCanvas``) and placed so this view
+/// shows its own part of it; without a window's area yet, the view's own size.
+struct WindowAlignedThemeBackground: View {
+    let theme: ResolvedSpaceTheme
+    @Environment(\.themeCanvas) private var canvas
+
+    var body: some View {
+        if let canvas, !canvas.frame.isEmpty {
+            GeometryReader { proxy in
+                let own = proxy.frame(in: .global)
+                SpaceThemeBackground(theme: theme)
+                    .frame(width: canvas.frame.width, height: canvas.frame.height)
+                    .offset(x: canvas.frame.minX - own.minX, y: canvas.frame.minY - own.minY)
+            }
+            .clipped()
+        } else {
+            SpaceThemeBackground(theme: theme)
+        }
+    }
+}
+
 extension EnvironmentValues {
+    /// The browser window's area, for backgrounds that line up across it.
+    @Entry var themeCanvas: ThemeCanvas?
     /// The window's own color scheme, which the sidebar's themed content keeps for popovers and
     /// other windows it opens.
     @Entry var windowColorScheme: ColorScheme?
@@ -97,7 +129,9 @@ struct SpaceThemeBackground: View {
 
     var body: some View {
         ZStack {
-            ThemeMaterial(isDark: theme.isDark)
+            // The clearer under-window material, so turning transparency up shows the desktop
+            // through a light blur, as Arc does; the sidebar material is frosted nearly gray.
+            ThemeMaterial(isDark: theme.isDark, material: .underWindowBackground)
             ThemeMesh(theme: theme).opacity(theme.colorOpacity)
             if theme.grainOpacity > 0 {
                 Image(decorative: ThemeGrain.image, scale: 2)
@@ -176,16 +210,20 @@ private struct WithinWindowMaterial: NSViewRepresentable {
 /// other Mac windows' sidebars do.
 struct ThemeMaterial: NSViewRepresentable {
     let isDark: Bool?
+    /// The material: the sidebar's without a theme, to match the split view's; a theme's own is
+    /// clearer (``SpaceThemeBackground``).
+    var material: NSVisualEffectView.Material = .sidebar
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .sidebar
+        view.material = material
         view.blendingMode = .behindWindow
         view.state = .followsWindowActiveState
         return view
     }
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
         view.appearance = isDark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
     }
 }
