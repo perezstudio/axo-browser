@@ -238,9 +238,7 @@ struct SpaceNameRow: View {
     /// The content starts partway through the icon, so the pointer over the icon's start, where
     /// the caret shows, is over the background alone.
     @State private var isOverBackground = false
-    /// Whether a Space with nothing pinned was clicked closed: there's nothing to hide, so this
-    /// only turns the caret, as every click on the name does.
-    @State private var isClosedWhileEmpty = false
+    @State private var caret = SpaceCaret()
     #if os(macOS)
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     #endif
@@ -263,7 +261,7 @@ struct SpaceNameRow: View {
         if hasPinned {
             model.togglePinnedCollapsed(space.id)
         } else {
-            isClosedWhileEmpty.toggle()
+            caret.toggleWhileEmpty()
         }
     }
 
@@ -271,7 +269,7 @@ struct SpaceNameRow: View {
         let isHovering = isOverContent || isOverBackground
         // The ••• stays while the editor hangs from it.
         let showsControls = isHovering || isEditingTheme
-        let isClosed = hasPinned ? isCollapsed : isClosedWhileEmpty
+        let isClosed = caret.isClosed(hasPinned: hasPinned, isCollapsed: isCollapsed)
         HStack(spacing: 4) {
             Label {
                 // The name is the row's element for VoiceOver and UI tests: a heading, as text.
@@ -305,6 +303,8 @@ struct SpaceNameRow: View {
                 Image(axoSymbol: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    // The dots, not the button around them, line up with the titles' end.
+                    .offset(x: SidebarCaret.optionsOffset)
                     .frame(width: 24, height: 24)
                     .contentShape(.rect)
             }
@@ -315,8 +315,6 @@ struct SpaceNameRow: View {
             .help("Space options")
             .accessibilityLabel("Space Options")
             .accessibilityIdentifier("spaceOptionsButton")
-            // The dots, not the button around them, line up with the titles' end.
-            .padding(.trailing, SidebarCaret.optionsPadding)
             .opacity(showsControls ? 1 : 0)
             // The theme editor (#137), from this Space's name, hangs from the button clicked.
             .modifier(ThemeEditorPopover(model: model, isPresented: isEditingTheme))
@@ -325,11 +323,27 @@ struct SpaceNameRow: View {
         .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
         .contentShape(.rect)
         .onHover { isOverContent = $0 }
-        .onChange(of: hasPinned) { isClosedWhileEmpty = false }
+        .onChange(of: hasPinned) { caret.pinnedCameOrWent() }
         .sidebarRowBackground(isSelected: false, isHovering: showsControls, onTap: toggle,
                               onHover: { isOverBackground = $0 })
         .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName) }
     }
+}
+
+/// Which way the caret of a Space's name points. With tabs pinned it says whether they're hidden;
+/// with none there's nothing to hide, and a click only turns it, as every click on the name does,
+/// until a tab is pinned or the last one goes.
+nonisolated struct SpaceCaret: Equatable {
+    private var isClosedWhileEmpty = false
+
+    func isClosed(hasPinned: Bool, isCollapsed: Bool) -> Bool {
+        hasPinned ? isCollapsed : isClosedWhileEmpty
+    }
+
+    mutating func toggleWhileEmpty() { isClosedWhileEmpty.toggle() }
+
+    /// The Space got its first pinned tab or lost its last: the caret starts again, open.
+    mutating func pinnedCameOrWent() { isClosedWhileEmpty = false }
 }
 
 /// The icon of a Space's name: the Space's own, or, under the pointer, a caret that points down
@@ -346,7 +360,6 @@ struct SpaceNameIcon: View {
                 .opacity(showsCaret ? 0 : 1)
             Image(axoSymbol: "chevron.down")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
                 .rotationEffect(.degrees(isClosed ? -90 : 0))
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isClosed)
                 .opacity(showsCaret ? 1 : 0)

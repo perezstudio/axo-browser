@@ -92,10 +92,11 @@ struct SidebarRowBackground: View {
             }
             .padding(.horizontal, SidebarFill.rowInset)
             .padding(.vertical, 1)
-            .padding(.top, topInset)
             .contentShape(.rect)
             .onTapGesture { onTap?() }
             .onHover { onHover?($0) }
+            // Outside the click and the hover: the room above New Tab isn't New Tab.
+            .padding(.top, topInset)
             .allowsHitTesting(onTap != nil)
             .accessibilityHidden(true)
     }
@@ -307,13 +308,9 @@ enum SidebarCaret {
     static let contentStart: CGFloat = 25
     /// How far from the sidebar's other edge it ends.
     static let contentEnd: CGFloat = 16
-    /// How far a Space's ••• button reaches past the content's end (6 pt from the fill's, as in
-    /// Arc).
-    #if os(macOS)
-    static let optionsPadding: CGFloat = -2
-    #else
-    static let optionsPadding: CGFloat = 0
-    #endif
+    /// How far a Space's ••• dots sit from the middle of their button, so they end where titles
+    /// do. The button itself stays inside the cell: past it, the row's background takes clicks.
+    static let optionsOffset: CGFloat = 4
 }
 
 #if os(macOS)

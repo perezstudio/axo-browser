@@ -135,6 +135,19 @@ struct SidebarStyleTests {
         #expect(open.contains { $0 != 0 }, "The caret draws")
     }
 
+    /// With nothing pinned a click still turns the caret, and a tab pinned or the last one gone
+    /// opens it again, so it never says tabs are hidden when none are.
+    @Test func theCaretTurnsWithNothingPinnedAndStartsAgainWithPins() {
+        var caret = SpaceCaret()
+        #expect(caret.isClosed(hasPinned: true, isCollapsed: true) && !caret.isClosed(hasPinned: true, isCollapsed: false))
+        #expect(!caret.isClosed(hasPinned: false, isCollapsed: false))
+        caret.toggleWhileEmpty()
+        #expect(caret.isClosed(hasPinned: false, isCollapsed: false))
+        #expect(!caret.isClosed(hasPinned: true, isCollapsed: false), "Pinned tabs that show")
+        caret.pinnedCameOrWent()
+        #expect(!caret.isClosed(hasPinned: false, isCollapsed: false))
+    }
+
     /// The remover turns off the highlight of the list it sits beside, and only that list: a
     /// table elsewhere in the window (another list) keeps its own.
     @MainActor
