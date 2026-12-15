@@ -74,11 +74,14 @@ final class SpaceThemeUITests: XCTestCase {
         let transparency = editor.sliders["themeTransparencySlider"]
         XCTAssertTrue(transparency.waitForExistence(timeout: 5))
         XCTAssertEqual(transparency.label, "Transparency")
-        transparency.adjust(toNormalizedSliderPosition: 1)
+        // Clicked, not adjusted: XCUITest's adjust needs an orientation that SwiftUI's
+        // accessibility stand-in for the drawn slider doesn't report. Its right end is 1.
+        transparency.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).click()
         XCTAssertEqual(transparency.normalizedSliderPosition, 1, accuracy: 0.05)
         let grain = editor.sliders["themeGrainSlider"]
         XCTAssertEqual(grain.label, "Grain")
-        grain.adjust(toNormalizedSliderPosition: 0.5)
+        // Straight above the knob's middle is halfway round its ticks.
+        grain.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).click()
         XCTAssertEqual(grain.normalizedSliderPosition, 0.5, accuracy: 0.05)
         editor.buttons["themeAddColorButton"].click()
         XCTAssertTrue(editor.descendants(matching: .any)["themeColor2"].waitForExistence(timeout: 5), "Up to three colors, each a dot on the pad")
