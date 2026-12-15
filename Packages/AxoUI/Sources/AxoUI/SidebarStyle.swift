@@ -1,8 +1,10 @@
 import SwiftUI
-
-// The Mac sidebar; iPhone and iPad have their own chrome.
 #if os(macOS)
 import AppKit
+#endif
+
+// The rows that use these styles live in the part of `SidebarView.swift` every platform builds,
+// so only the Mac list's highlight remover is Mac only.
 
 /// How the sidebar's tiles and rows are filled, as in Arc: soft white over the Space's theme,
 /// stronger on a light theme (where a faint white wouldn't show) than on a dark one. The
@@ -84,6 +86,7 @@ extension View {
     }
 }
 
+#if os(macOS)
 /// Turns off the sidebar list's own selection highlight, so ``SidebarRowBackground`` is the only
 /// one. SwiftUI's sidebar list on the Mac is an `NSTableView` that draws an accent-colored
 /// highlight while it has focus and a gray one otherwise, and SwiftUI offers no way to restyle
@@ -141,6 +144,8 @@ struct ListHighlightRemover: NSViewRepresentable {
     }
 }
 
+#endif
+
 /// "New Tab" at the top of the Space's tabs, as in Arc, under the hairline that sets the tabs
 /// apart from the pinned ones (``SidebarGroupDivider``): it opens the command bar, as ⌘T does.
 /// Not selectable, so the keyboard's arrows pass over it; VoiceOver reads it as a button.
@@ -165,4 +170,3 @@ struct SidebarNewTabRow: View {
         .accessibilityIdentifier("sidebarNewTabRow")
     }
 }
-#endif
