@@ -80,11 +80,23 @@ extension BrowserModel {
         }
     }
 
-    /// Moves a favorite in the grid, after `anchor` or first when it's `nil`.
+    /// Moves a favorite in the grid, after `anchor` or first when it's `nil`. The grid shows it
+    /// there at once, before it's saved.
     public func moveFavorite(_ id: Favorite.ID, after anchor: Favorite.ID?) async {
+        let before = favorites
+        if let moving = favorites.first(where: { $0.id == id }) {
+            var order = favorites.filter { $0.id != id }
+            let index = anchor.map { anchor in order.firstIndex { $0.id == anchor }.map { $0 + 1 } } ?? 0
+            if let index {
+                order.insert(moving, at: index)
+                favorites = order
+            }
+        }
         do {
             try await store.favorites.move(id, after: anchor)
         } catch {
+            // Back where it was, unless something else has changed them meanwhile.
+            if favorites.map(\.id) != before.map(\.id), Set(favorites.map(\.id)) == Set(before.map(\.id)) { favorites = before }
             report(error, "Axo couldn't move the favorite.")
         }
     }

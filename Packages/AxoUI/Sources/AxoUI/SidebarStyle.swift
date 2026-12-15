@@ -33,7 +33,7 @@ nonisolated enum SidebarFill {
         switch kind {
         case .tile: 1
         case .tileHover: 1.5
-        case .tileSelected: 2
+        case .tileSelected: 2.5
         case .rowHover: 0.5
         case .rowSelected: 1
         }
