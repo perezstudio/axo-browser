@@ -172,6 +172,7 @@ final class SidebarMenuUITests: XCTestCase {
         let name = sidebar.staticTexts["spaceNameRow"]
         name.click()
         XCTAssertTrue(pinned.waitForNonExistence(timeout: 5), "A click hides the pinned tabs")
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "All but the one showing")
         name.click()
         XCTAssertTrue(pinned.waitForExistence(timeout: 5), "Another shows them")
         // The name's context menu does the same, for the keyboard (Full Keyboard Access).

@@ -907,7 +907,6 @@ public final class BrowserModel {
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
         hideTabPreview()
-        if let id, pinnedTabs.contains(where: { $0.id == id }) { revealPinnedTabs() }
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false
@@ -1310,9 +1309,9 @@ public final class BrowserModel {
         }
     }
 
-    /// Shows the shown Space's pinned tabs again if they're hidden: pinning a tab, dropping one on
-    /// the Space's name, or selecting a hidden pinned tab (⌃Tab, a fallback after closing) does,
-    /// so a tab never goes out of sight that way.
+    /// Shows the shown Space's pinned tabs again if they're hidden: pinning a tab or dropping one
+    /// on the Space's name does, so a tab never goes out of sight that way. Selecting a hidden one
+    /// (⌃Tab, a fallback after closing) doesn't: the tab showing always keeps its row.
     func revealPinnedTabs() {
         if let id = space?.id { pinnedCollapsedSpaceIDs.remove(id) }
     }

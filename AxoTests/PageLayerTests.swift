@@ -200,9 +200,44 @@ struct PageLayerTests {
                 // it runs to the window's bottom edge, under the footer, which it leaves room
                 // for at its end. Before, the footer's inset stopped it 52 pt above.
                 let shown = list.convert(list.visibleRect, to: nil)
-                return shown.minY < 2 && list.contentInsets.bottom > 20 && list.contentInsets.bottom < 80
+                // That room is an empty last row, as tall as the footer, not an inset.
+                guard let table = list.documentView as? NSTableView, table.numberOfRows > 0 else { return false }
+                let room = table.rect(ofRow: table.numberOfRows - 1).height
+                return shown.minY < 2 && list.contentInsets.bottom == 0 && room > 40 && room < 80
             }
         }
+    }
+
+    /// A folder's caret is see-through, and the list makes its column (which the rows take back,
+    /// `SidebarCaret.shift`: 9 pt from the 16 pt rows start at without one) with or without
+    /// folders, so rows never move when the first folder comes or the last one goes.
+    @Test func foldersDrawNoCaretAndRowsKeepTheirPlace() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outlines(in view: NSView) -> [NSOutlineView] {
+            (view as? NSOutlineView).map { [$0] } ?? view.subviews.flatMap(outlines(in:))
+        }
+        /// Where the top-level rows' content starts, and the carets in the list.
+        func start() -> CGFloat? {
+            outlines(in: sidebar.viewController.view).first.flatMap { $0.numberOfRows > 1 ? $0.frameOfCell(atColumn: 0, row: 1).minX : nil }
+        }
+        func carets() -> [NSView] {
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            return outlines(in: sidebar.viewController.view).flatMap(all).filter { $0.identifier == NSOutlineView.disclosureButtonIdentifier }
+        }
+        try await Self.waitUntil("rows start past the caret's column without folders") { start() == 25 }
+        await model.createFolder(named: "Caret")
+        let folder = try #require(model.folders.first { $0.name == "Caret" })
+        try await Self.waitUntil("its caret is there, see-through, and so is the last row's") {
+            carets().count > 1 && carets().allSatisfy { $0.alphaValue == 0 }
+        }
+        #expect(start() == 25, "Rows stay where they were")
+        await model.deleteFolder(folder.id)
+        try await Self.waitUntil("the folder's caret goes with it") { carets().count == 1 }
+        #expect(start() == 25)
     }
 
     /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
@@ -227,10 +262,11 @@ struct PageLayerTests {
             let lists = tables(in: sidebar.viewController.view)
             return !lists.isEmpty && lists.allSatisfy { $0.selectionHighlightStyle == .none }
         }
-        // The new tab is the last row (new tabs go at the end of the tabs section).
+        // The new tab is the last row (new tabs go at the end of the tabs section) but for the
+        // empty one that leaves room for the footer.
         let list = try #require(tables(in: sidebar.viewController.view).first)
         try await Self.waitUntil("the new tab's row is 40 pt tall") {
-            list.numberOfRows > 0 && abs(list.rect(ofRow: list.numberOfRows - 1).height - 40) < 0.5
+            list.numberOfRows > 1 && abs(list.rect(ofRow: list.numberOfRows - 2).height - 40) < 0.5
         }
         // Pinned, it leaves the tabs: the pinned rows and New Tab's row (with the hairline at its
         // top, 16 pt) follow each other with no gap between sections, as in Arc.

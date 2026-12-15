@@ -33,6 +33,12 @@ public enum PinnedNode: Identifiable, Hashable {
         }
     }
 
+    /// The tabs a collapsed folder (or a Space hiding its pinned tabs) keeps in sight, in order
+    /// and at any depth: those `stays` says are active or loaded.
+    static func keptTabs(in tree: [PinnedNode], where stays: (AxoCore.Tab) -> Bool) -> [AxoCore.Tab] {
+        allTabs(in: tree).filter(stays)
+    }
+
     /// Builds the tree: at each level, folders and pinned tabs ordered by sort key (ties by ID).
     static func tree(folders: [Folder], pinnedTabs: [AxoCore.Tab]) -> [PinnedNode] {
         let foldersByParent = Dictionary(grouping: folders, by: \.parentID)

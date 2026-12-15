@@ -145,6 +145,8 @@ extension SidebarView {
 struct SidebarSections: View {
     let model: BrowserModel
     let data: SpaceSidebarPreview
+    /// The floating footer's height, which the list leaves room for at its end.
+    @Environment(\.sidebarFooterHeight) private var footerHeight
 
     /// Whether this is the shown Space's live page, whose rows drag and take drops (#77).
     private var isLive: Bool { data.space.id == model.space?.id }
@@ -166,6 +168,10 @@ struct SidebarSections: View {
                             selectedTabID: data.selectedTabID, selectedFolderID: selectedFolderID, isLive: isLive)
                     // On the pinned rows (it replaces their own identifiers), not the Space's name.
                     .accessibilityIdentifier("pinnedSection")
+            } else if isCollapsed {
+                // Hidden, all but the tabs showing or loaded, as in Arc.
+                KeptPinnedTabs(model: model, nodes: data.pinnedTree, splitPanes: data.splitPanes,
+                               selectedTabID: data.selectedTabID, isLive: isLive)
             }
             // In the same section as the pinned tabs: the list puts a wide gap between sections,
             // and New Tab's row draws the hairline and room between the groups itself.
@@ -182,6 +188,15 @@ struct SidebarSections: View {
             }
             // Rows drag between Pinned, folders, the tabs section, and Favorites (#77).
             .sidebarDropTarget(model: model, collection: .tabs, items: rowTabs.map { .tab($0.id) }, isEnabled: isLive)
+            // Room at the list's end for the floating footer, so the last rows scroll clear of it:
+            // a row, not a bottom inset. An inset view was an accessibility element with no role
+            // (the audit fails it), the Mac's list ignores `contentMargins`, and with safe-area
+            // padding the list dropped out of the accessibility tree on a click in it
+            // (`testSpaceNameHidesPinnedTabsAndOpensItsMenu`). A drop below the rows lands at the end.
+            ForEach([SidebarFooterRoom.id], id: \.self) { _ in
+                SidebarFooterRoom(height: footerHeight)
+            }
+            .sidebarDropTarget(model: model, collection: .tabs, items: [], isEnabled: isLive)
         }
     }
 
@@ -296,7 +311,8 @@ struct SpaceNameRow: View {
         .contentShape(.rect)
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.15), value: isCollapsed)
-        .sidebarRowBackground(isSelected: false, isHovering: showsControls)
+        .sidebarRowBackground(isSelected: false, isHovering: showsControls,
+                              onTap: { if hasPinned { model.togglePinnedCollapsed(space.id) } })
         .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName) }
     }
 }
@@ -592,6 +608,56 @@ struct TabContextMenu: View {
     }
 }
 
+/// The empty row at the end of a Space's list, as tall as the footer floating over it. An empty
+/// group, so the list always has its caret column (``SidebarCaret``).
+private struct SidebarFooterRoom: View {
+    static let id = "sidebarFooterRoom"
+    let height: CGFloat
+
+    var body: some View {
+        DisclosureGroup(isExpanded: .constant(false)) {
+            EmptyView()
+        } label: {
+            Color.clear
+                // The list adds its own room around a row's content.
+                .frame(height: max(0, height - SidebarFill.listRowPadding))
+                .background { SidebarCaretHider(isGone: true) }
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The pinned tabs that stay in sight while their folder is collapsed or their Space hides its
+/// pinned tabs: the tab showing and those with a loaded page
+/// (``BrowserModel/staysWhenCollapsed(_:panes:selected:)``), without the folders they're in. They
+/// drag like any row, but nothing drops between them, since their neighbors are hidden.
+struct KeptPinnedTabs: View {
+    let model: BrowserModel
+    let nodes: [PinnedNode]
+    var splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]] = [:]
+    var selectedTabID: AxoCore.Tab.ID?
+    var isLive = false
+
+    static func tabs(in nodes: [PinnedNode], model: BrowserModel, splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]],
+                     selectedTabID: AxoCore.Tab.ID?) -> [AxoCore.Tab] {
+        PinnedNode.keptTabs(in: nodes) { model.staysWhenCollapsed($0, panes: splitPanes[$0.id], selected: selectedTabID) }
+    }
+
+    var body: some View {
+        ForEach(Self.tabs(in: nodes, model: model, splitPanes: splitPanes, selectedTabID: selectedTabID)) { tab in
+            SidebarTabRow(model: model, tab: tab, panes: splitPanes[tab.id],
+                          isSelected: selectedTabID.map { id in
+                              tab.id == id || splitPanes[tab.id]?.contains { $0.id == id } == true
+                          } ?? false)
+                .tag(PinnedItem.tab(tab.id))
+                .sidebarDraggable(.tab(tab.id), isEnabled: isLive)
+                .sidebarMoveActions(model: model, item: .tab(tab.id))
+        }
+    }
+}
+
 /// One level of the pinned section: folders (expandable) and pinned tabs, reorderable.
 struct PinnedLevel: View {
     let model: BrowserModel
@@ -622,13 +688,25 @@ struct PinnedLevel: View {
                     .sidebarRowDropTarget(model: model, collection: .pinned(parent), item: .tab(tab.id), isEnabled: isLive)
                     .sidebarMoveActions(model: model, item: .tab(tab.id))
             case .folder(let folder, let children):
+                // A collapsed folder keeps the tabs showing or loaded under it, as in Arc, so the
+                // list has it open while there are any; its icon says which it is.
+                let keepsTabs = !folder.isExpanded && !KeptPinnedTabs.tabs(
+                    in: children, model: model, splitPanes: splitPanes, selectedTabID: selectedTabID).isEmpty
                 DisclosureGroup(isExpanded: Binding(
-                    get: { folder.isExpanded },
-                    set: { expanded in Task { await model.setFolderExpanded(expanded, id: folder.id) } }
+                    get: { folder.isExpanded || keepsTabs },
+                    // The list can only ask to close a folder it has open, so then it's a toggle.
+                    set: { expanded in
+                        Task { await model.setFolderExpanded(keepsTabs ? true : expanded, id: folder.id) }
+                    }
                 )) {
-                    // Type-erased because the view contains itself.
-                    AnyView(PinnedLevel(model: model, nodes: children, parent: folder.id, splitPanes: splitPanes,
-                                        selectedTabID: selectedTabID, selectedFolderID: selectedFolderID, isLive: isLive))
+                    if folder.isExpanded {
+                        // Type-erased because the view contains itself.
+                        AnyView(PinnedLevel(model: model, nodes: children, parent: folder.id, splitPanes: splitPanes,
+                                            selectedTabID: selectedTabID, selectedFolderID: selectedFolderID, isLive: isLive))
+                    } else {
+                        KeptPinnedTabs(model: model, nodes: children, splitPanes: splitPanes,
+                                       selectedTabID: selectedTabID, isLive: isLive)
+                    }
                 } label: {
                     FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id)
                         // A click anywhere on the row opens or closes it, as in Arc, not only on
@@ -679,6 +757,9 @@ struct FolderRowLabel: View {
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
             .contentShape(.rect)
             .onHover { isHovering = $0 }
+            #if os(macOS)
+            .background { SidebarCaretHider().accessibilityHidden(true) }
+            #endif
             .sidebarRowBackground(isSelected: false, isHovering: isHovering, isOutlined: isSelected)
     }
 }

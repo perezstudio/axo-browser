@@ -68,6 +68,9 @@ struct SidebarRowBackground: View {
     var topInset: CGFloat = 0
     /// Whether to outline the row: a selected folder, which leaves the fill to the tab showing.
     var isOutlined = false
+    /// What a click on the background does, for a row whose content starts left of its cell (in
+    /// the caret's column), where only the background takes clicks.
+    var onTap: (() -> Void)?
     @Environment(\.colorScheme) private var colorScheme
 
     /// The level the row's fill reaches, which its content (the close button) stands on.
@@ -89,15 +92,19 @@ struct SidebarRowBackground: View {
             .padding(.horizontal, SidebarFill.rowInset)
             .padding(.vertical, 1)
             .padding(.top, topInset)
+            .contentShape(.rect)
+            .onTapGesture { onTap?() }
+            .allowsHitTesting(onTap != nil)
             .accessibilityHidden(true)
     }
 }
 
 extension View {
     /// Gives a sidebar list row ``SidebarRowBackground``.
-    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false) -> some View {
+    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false,
+                              onTap: (() -> Void)? = nil) -> some View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
-                                               isOutlined: isOutlined))
+                                               isOutlined: isOutlined, onTap: onTap))
             // The row's buttons stand on its fill.
             .environment(\.surfaceLevel, SidebarRowBackground.level(isSelected: isSelected, isHovering: isHovering))
     }
@@ -112,8 +119,6 @@ struct SidebarRowLabelStyle: LabelStyle {
     /// the title.
     static let iconWidth: CGFloat = 16
     static let spacing: CGFloat = 9
-    /// How far the system's sidebar label insets its icon.
-    static let leadingInset: CGFloat = 4
 
     @Environment(\.sidebarIconColor) private var iconColor
 
@@ -125,7 +130,8 @@ struct SidebarRowLabelStyle: LabelStyle {
                 .frame(minWidth: Self.iconWidth)
             configuration.title
         }
-        .padding(.leading, Self.leadingInset)
+        // The icon goes where the list would draw a folder's caret.
+        .padding(.leading, -SidebarCaret.shift)
     }
 }
 
@@ -217,7 +223,69 @@ struct SurfaceOutline<S: InsettableShape>: View {
     }
 }
 
+/// The column the Mac's sidebar list makes for folders' carets. Axo's rows put their icons there
+/// instead; a folder's icon (open or closed) and a click on its row do the caret's job. The list
+/// makes the column when it first has a folder, moving every row over, and keeps it once the
+/// folder is gone, so its last row (``SidebarFooterRoom``) is an empty group that keeps the column
+/// there always, and rows never move.
+enum SidebarCaret {
+    /// How far the list moves its rows for the column, which `PageLayerTests` measures.
+    #if os(macOS)
+    static let shift: CGFloat = 9
+    #else
+    static let shift: CGFloat = 0
+    #endif
+}
+
 #if os(macOS)
+/// Hides the caret of the folder row it's in: the disclosure button the list's `NSOutlineView`
+/// adds to the row, found by AppKit's public identifier. See-through rather than hidden, so a
+/// click there still opens and closes the folder; `isGone` takes it away altogether, for the
+/// list's empty last row, which nobody should click or hear about.
+struct SidebarCaretHider: NSViewRepresentable {
+    var isGone = false
+
+    func makeNSView(context: Context) -> HiderView {
+        let view = HiderView()
+        view.isGone = isGone
+        return view
+    }
+    func updateNSView(_ view: HiderView, context: Context) { view.hideCaretSoon() }
+
+    final class HiderView: NSView {
+        var isGone = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            hideCaretSoon()
+        }
+
+        override func layout() {
+            super.layout()
+            hideCaretSoon()
+        }
+
+        /// Now, and again once the list has finished the row: it adds the caret after the content.
+        func hideCaretSoon() {
+            hideCaret()
+            DispatchQueue.main.async { [weak self] in self?.hideCaret() }
+        }
+
+        /// Makes the caret of the row around this view see-through; whether there was one.
+        @discardableResult
+        func hideCaret() -> Bool {
+            var next = superview
+            while let view = next, !(view is NSTableRowView) { next = view.superview }
+            guard let caret = next?.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }) else { return false }
+            caret.alphaValue = 0
+            if isGone { caret.isHidden = true }
+            return true
+        }
+    }
+}
+
 /// Turns off the sidebar list's own selection highlight, so ``SidebarRowBackground`` is the only
 /// one. SwiftUI's sidebar list on the Mac is an `NSTableView` that draws an accent-colored
 /// highlight while it has focus and a gray one otherwise, and SwiftUI offers no way to restyle
@@ -297,7 +365,8 @@ struct SidebarNewTabRow: View {
             .buttonStyle(.plain)
             .onHover { isHovering = $0 }
         }
-        .sidebarRowBackground(isSelected: false, isHovering: isHovering, topInset: SidebarGroupDivider.height)
+        .sidebarRowBackground(isSelected: false, isHovering: isHovering, topInset: SidebarGroupDivider.height,
+                              onTap: { model.beginNewTab() })
         .selectionDisabled()
         .accessibilityIdentifier("sidebarNewTabRow")
     }

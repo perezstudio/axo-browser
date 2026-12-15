@@ -766,7 +766,7 @@ final class AxoUITests: XCTestCase {
         // the row's width), left of the titles.
         let rowMinX = sidebar.buttons["sidebarNewTabRow"].frame.minX
         func icon(beside row: XCUIElement) -> CGRect {
-            CGRect(x: rowMinX + 4, y: row.frame.midY - 7, width: 16, height: 14)
+            CGRect(x: rowMinX, y: row.frame.midY - 7, width: 16, height: 14)
         }
         let rows = [("The Space", sidebar.staticTexts["spaceNameRow"]),
                     ("New Tab", sidebar.buttons["sidebarNewTabRow"]),
@@ -1918,9 +1918,18 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
         XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5))
 
-        // Collapsing the folder hides the tab inside it.
-        sidebar.disclosureTriangles.firstMatch.click()
-        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5))
+        // Collapsing the folder (a click on its row) keeps the tab showing, and one still loaded,
+        // in sight; once unloaded, it's hidden.
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "The tab showing stays")
+        AxoUITests.openPage("data:text/html,<title>Other</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Other"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sidebar.staticTexts["Docs"].exists, "A loaded tab stays")
+        sidebar.staticTexts["Docs"].rightClick()
+        contextMenu.menuItems["Unload Tab"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5), "An unloaded one is hidden")
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Opening the folder shows it again")
     }
 
     /// ⌘T opens the command bar: typed addresses open in a new tab, and matching tabs can be
