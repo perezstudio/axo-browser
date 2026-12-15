@@ -53,7 +53,9 @@ nonisolated enum SidebarFill {
     static let rowContentHeight = rowHeight - listRowPadding
     /// How far a row's fill sits in from the sidebar's edges, lined up with the favorites grid
     /// and the address bar.
-    static let rowInset: CGFloat = 10
+    static let rowInset: CGFloat = 8
+    /// How far a row's icon and the end of its title sit in from its fill, as in Arc.
+    static let rowPadding: CGFloat = 10
 }
 
 /// A sidebar row's background (``SidebarFill``): nothing at rest, a faint fill under the pointer,
@@ -69,6 +71,9 @@ struct SidebarRowBackground: View {
     /// What a click on the background does, for a row whose content starts left of its cell (in
     /// the caret's column), where only the background takes clicks.
     var onTap: (() -> Void)?
+    /// Hears the pointer over the background itself, which also covers what's left of the cell.
+    /// Only for a background that takes clicks (`onTap`): hovering follows the hit test.
+    var onHover: ((Bool) -> Void)?
 
     /// The level the row's fill reaches, which its content (the close button) stands on.
     nonisolated static func level(isHovering: Bool) -> Double {
@@ -89,6 +94,7 @@ struct SidebarRowBackground: View {
             .padding(.top, topInset)
             .contentShape(.rect)
             .onTapGesture { onTap?() }
+            .onHover { onHover?($0) }
             .allowsHitTesting(onTap != nil)
             .accessibilityHidden(true)
     }
@@ -97,9 +103,9 @@ struct SidebarRowBackground: View {
 extension View {
     /// Gives a sidebar list row ``SidebarRowBackground``.
     func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false,
-                              onTap: (() -> Void)? = nil) -> some View {
+                              onTap: (() -> Void)? = nil, onHover: ((Bool) -> Void)? = nil) -> some View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
-                                               isOutlined: isOutlined, onTap: onTap))
+                                               isOutlined: isOutlined, onTap: onTap, onHover: onHover))
             // The row's buttons stand on its fill.
             .environment(\.surfaceLevel, SidebarRowBackground.level(isHovering: isHovering))
             .environment(\.isOnActiveSurface, isSelected)
@@ -114,7 +120,21 @@ struct SidebarRowLabelStyle: LabelStyle {
     /// The icon's column, a favicon's width (a split's two icons take more), and the room before
     /// the title.
     static let iconWidth: CGFloat = 16
-    static let spacing: CGFloat = 9
+    static let spacing: CGFloat = 10
+    /// How far the icon moves from where the row's content starts: into the caret's column, to
+    /// ``SidebarFill/rowPadding`` inside the fill.
+    #if os(macOS)
+    static let leadingPadding = SidebarFill.rowInset + SidebarFill.rowPadding - SidebarCaret.contentStart
+    #else
+    static let leadingPadding: CGFloat = 0
+    #endif
+    /// The room after the title. The list ends a row's content ``SidebarCaret/contentEnd`` from
+    /// the sidebar's edge, which is right for the buttons at a row's end but close for a title.
+    #if os(macOS)
+    static let trailingPadding = SidebarFill.rowInset + SidebarFill.rowPadding - SidebarCaret.contentEnd
+    #else
+    static let trailingPadding: CGFloat = 0
+    #endif
 
     @Environment(\.sidebarIconColor) private var iconColor
 
@@ -127,7 +147,8 @@ struct SidebarRowLabelStyle: LabelStyle {
             configuration.title
         }
         // The icon goes where the list would draw a folder's caret.
-        .padding(.leading, -SidebarCaret.shift)
+        .padding(.leading, Self.leadingPadding)
+        .padding(.trailing, Self.trailingPadding)
     }
 }
 
@@ -248,11 +269,17 @@ struct SurfaceOutline<S: InsettableShape>: View {
 /// folder is gone, so its last row (``SidebarFooterRoom``) is an empty group that keeps the column
 /// there always, and rows never move.
 enum SidebarCaret {
-    /// How far the list moves its rows for the column, which `PageLayerTests` measures.
+    /// Where the list starts a top-level row's content, from the sidebar's edge, with the column
+    /// (9 of it): `PageLayerTests` measures it.
+    static let contentStart: CGFloat = 25
+    /// How far from the sidebar's other edge it ends.
+    static let contentEnd: CGFloat = 16
+    /// How far a Space's ••• button reaches past the content's end (6 pt from the fill's, as in
+    /// Arc).
     #if os(macOS)
-    static let shift: CGFloat = 9
+    static let optionsPadding: CGFloat = -2
     #else
-    static let shift: CGFloat = 0
+    static let optionsPadding: CGFloat = 0
     #endif
 }
 
@@ -402,7 +429,9 @@ struct LeftoverRowRemover: NSViewRepresentable {
 /// Not selectable, so the keyboard's arrows pass over it; VoiceOver reads it as a button.
 struct SidebarNewTabRow: View {
     let model: BrowserModel
-    @State private var isHovering = false
+    @State private var isOverContent = false
+    /// The pointer over the icon's start, which is left of the content (``SpaceNameRow``).
+    @State private var isOverBackground = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -415,10 +444,11 @@ struct SidebarNewTabRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .onHover { isHovering = $0 }
+            .onHover { isOverContent = $0 }
         }
-        .sidebarRowBackground(isSelected: false, isHovering: isHovering, topInset: SidebarGroupDivider.height,
-                              onTap: { model.beginNewTab() })
+        .sidebarRowBackground(isSelected: false, isHovering: isOverContent || isOverBackground,
+                              topInset: SidebarGroupDivider.height,
+                              onTap: { model.beginNewTab() }, onHover: { isOverBackground = $0 })
         .selectionDisabled()
         .accessibilityIdentifier("sidebarNewTabRow")
     }

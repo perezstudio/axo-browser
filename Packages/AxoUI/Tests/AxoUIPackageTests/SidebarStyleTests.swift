@@ -73,6 +73,25 @@ struct SidebarStyleTests {
         #expect(abs(middle - hovered) > 0.03, "Against a hovered row: \(hovered), \(middle)")
     }
 
+    /// Under the pointer a Space's icon gives way to the caret, which points another way once the
+    /// Space's pinned tabs are hidden, all in the icon's own room so the name never moves.
+    @MainActor
+    @Test func theSpacesIconGivesWayToACaretThatTurns() throws {
+        func pixels(showsCaret: Bool, isClosed: Bool) throws -> Data {
+            let renderer = ImageRenderer(content: SpaceNameIcon(symbol: "star", showsCaret: showsCaret, isClosed: isClosed)
+                .environment(\.colorScheme, .light))
+            renderer.scale = 2
+            let image = try #require(renderer.cgImage)
+            #expect(image.width == 32 && image.height == 32, "It keeps the icons' size")
+            return try #require(image.dataProvider?.data as Data?)
+        }
+        let icon = try pixels(showsCaret: false, isClosed: false)
+        let open = try pixels(showsCaret: true, isClosed: false), closed = try pixels(showsCaret: true, isClosed: true)
+        #expect(try pixels(showsCaret: false, isClosed: true) == icon, "The Space's own icon never turns")
+        #expect(open != icon && closed != icon && open != closed)
+        #expect(open.contains { $0 != 0 }, "The caret draws")
+    }
+
     /// The remover turns off the highlight of the list it sits beside, and only that list: a
     /// table elsewhere in the window (another list) keeps its own.
     @MainActor

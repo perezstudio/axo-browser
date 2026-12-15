@@ -208,9 +208,11 @@ struct PageLayerTests {
         }
     }
 
-    /// A folder's caret is see-through, and the list makes its column (which the rows take back,
-    /// `SidebarCaret.shift`: 9 pt from the 16 pt rows start at without one) with or without
-    /// folders, so rows never move when the first folder comes or the last one goes.
+    /// A folder's caret is see-through, and the list makes its column (which the rows take back:
+    /// 9 pt from the 16 pt rows start at without one) with or without folders, so rows never move
+    /// when the first folder comes or the last one goes. The rows' padding (Arc's: the icon and the
+    /// title's end 10 pt inside the fill) is worked out from where the list starts and ends them
+    /// (`SidebarCaret.contentStart` and `contentEnd`, 25 and 16 pt), which this measures.
     @Test func foldersDrawNoCaretAndRowsKeepTheirPlace() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
@@ -229,6 +231,8 @@ struct PageLayerTests {
             return outlines(in: sidebar.viewController.view).flatMap(all).filter { $0.identifier == NSOutlineView.disclosureButtonIdentifier }
         }
         try await Self.waitUntil("rows start past the caret's column without folders") { start() == 25 }
+        let list = try #require(outlines(in: sidebar.viewController.view).first)
+        #expect(list.bounds.width - list.frameOfCell(atColumn: 0, row: 1).maxX == 16, "And end 16 pt from the edge")
         await model.createFolder(named: "Caret")
         let folder = try #require(model.folders.first { $0.name == "Caret" })
         try await Self.waitUntil("its caret is there, see-through, and so is the last row's") {

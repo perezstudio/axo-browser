@@ -108,7 +108,7 @@ struct SpacePage: View {
                         PreviewFavoritesGrid(model: model, preview: preview)
                     }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, SidebarFill.rowInset)
                 // Arc's room between the favorites and the Space's name.
                 .padding(.bottom, 10)
             }
