@@ -71,7 +71,7 @@ public struct SettingsView: View {
             set: { pane in if let pane { selection = pane } }
         )) {
             ForEach(matches) { pane in
-                Label(pane.title, systemImage: pane.systemImage)
+                Label(pane.title, axoSymbol: pane.systemImage)
                     .tag(pane)
                     .accessibilityIdentifier(pane.rowIdentifier)
             }

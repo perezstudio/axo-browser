@@ -189,7 +189,7 @@ struct SiteCustomizationSettings: View {
                             Spacer()
                             Button("Edit…") { editing = customization }
                                 .accessibilityLabel("Edit \(customization.domain)")
-                            Button("Delete", systemImage: "trash") { Task { await model.deleteCustomization(customization.id) } }
+                            Button("Delete", axoSymbol: "trash") { Task { await model.deleteCustomization(customization.id) } }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .help("Delete")

@@ -75,7 +75,7 @@ struct SidebarView: View {
                     SidebarNavigationToolbar(model: model)
                 }
                 ToolbarItem {
-                    Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                    Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                         .help("New Tab")
                         .accessibilityIdentifier("newTabButton")
                 }
@@ -230,9 +230,9 @@ struct SpaceNameRow: View {
                     }
             } icon: {
                 ZStack {
-                    Image(systemName: space.icon ?? "square.stack")
+                    Image(axoSymbol: space.icon ?? "square.stack")
                         .opacity(showsControls ? 0 : 1)
-                    Image(systemName: "chevron.down")
+                    Image(axoSymbol: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isCollapsed ? -90 : 0))
@@ -249,7 +249,7 @@ struct SpaceNameRow: View {
             Menu {
                 SpaceMenuItems(model: model, space: space, canDelete: canDelete)
             } label: {
-                Image(systemName: "ellipsis")
+                Image(axoSymbol: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
@@ -478,7 +478,7 @@ struct SplitRow: View {
                                 .frame(width: 14, height: 14)
                                 .clipShape(.rect(cornerRadius: 3))
                         } else {
-                            Image(systemName: "globe").font(.system(size: 11))
+                            Image(axoSymbol: "globe").font(.system(size: 11))
                         }
                     }
                 }
@@ -631,7 +631,7 @@ struct FolderRowLabel: View {
     @State private var isHovering = false
 
     var body: some View {
-        Label(folder.name, systemImage: folder.isExpanded ? "folder" : "folder.fill")
+        Label(folder.name, axoSymbol: folder.isExpanded ? "folder" : "folder.fill")
             .fontWeight(.semibold)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
@@ -738,7 +738,7 @@ struct TabRow: View {
                         .frame(width: 16, height: 16)
                         .clipShape(.rect(cornerRadius: 3))
                 } else {
-                    Image(systemName: "globe")
+                    Image(axoSymbol: "globe")
                 }
             }
             .opacity(isDimmed || problem != nil ? Self.dimmedIconOpacity : 1)
@@ -801,7 +801,7 @@ struct TabRowCloseSquare: View {
     @State private var isHovering = false
 
     var body: some View {
-        Image(systemName: systemImage)
+        Image(axoSymbol: systemImage)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.secondary)
             .frame(width: 20, height: 20)

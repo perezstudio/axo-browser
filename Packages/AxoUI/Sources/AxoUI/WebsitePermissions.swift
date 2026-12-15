@@ -179,7 +179,7 @@ struct WebsitePermissionsSection: View {
                     LabeledContent(SiteSettingsView.title(for: kind)) {
                         HStack(spacing: 4) {
                             Text(Self.summary(snapshot, kind: kind))
-                            Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                            Image(axoSymbol: "chevron.right").font(.caption).accessibilityHidden(true)
                         }
                         .foregroundStyle(.secondary)
                     }
@@ -294,7 +294,7 @@ struct WebsitePermissionsSheet: View {
                     .accessibilityIdentifier("websitePermissionDefault")
                     if model.isBlockedBySystem(kind) {
                         Label("Axo can't use \(Self.deviceName(kind)) on this Mac. Allow it in System Settings › Privacy & Security.",
-                              systemImage: "exclamationmark.triangle")
+                              axoSymbol: "exclamationmark.triangle")
                             .foregroundStyle(.secondary)
                     }
                 }

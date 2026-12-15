@@ -93,7 +93,7 @@ struct FavoriteTileFace: View {
                 .clipShape(.rect(cornerRadius: 3))
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: "globe")
+            Image(axoSymbol: "globe")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)

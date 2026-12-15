@@ -60,7 +60,7 @@ struct SummaryButton: View {
         Button {
             Task { await model.summarizeSelectedPage() }
         } label: {
-            Label("Summarize Page", systemImage: "text.line.3.summary")
+            Label("Summarize Page", axoSymbol: "text.line.3.summary")
         }
         .disabled(!model.canSummarizePage)
         .help("Summarize this page")

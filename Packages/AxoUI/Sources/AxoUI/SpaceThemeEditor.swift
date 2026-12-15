@@ -99,7 +99,7 @@ struct SpaceThemeEditor: View {
             Button {
                 update { theme in theme.setColors(theme.colors + [theme.colors.last ?? .white]) }
             } label: {
-                Image(systemName: "plus")
+                Image(axoSymbol: "plus")
             }
             .disabled(theme.colors.count >= SpaceTheme.maxColors)
             .help("Add Color")
@@ -108,7 +108,7 @@ struct SpaceThemeEditor: View {
             Button {
                 update { theme in theme.setColors(Array(theme.colors.dropLast())) }
             } label: {
-                Image(systemName: "minus")
+                Image(axoSymbol: "minus")
             }
             .disabled(theme.colors.count <= 1)
             .help("Remove Color")

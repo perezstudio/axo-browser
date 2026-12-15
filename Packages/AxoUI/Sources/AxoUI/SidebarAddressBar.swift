@@ -179,7 +179,7 @@ struct SidebarAddressBar: View {
 
     private func noticeLabel(_ notice: Notice) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "checkmark")
+            Image(axoSymbol: "checkmark")
                 .fontWeight(.semibold)
             Text(notice.message)
                 .lineLimit(1)
@@ -198,7 +198,7 @@ struct SidebarAddressBar: View {
                 // Room for the connection button over this end.
                 Color.clear.frame(width: indicator == .notPrivate ? 92 : 16, height: 1)
             } else if shown?.kind == .search {
-                Image(systemName: "magnifyingglass")
+                Image(axoSymbol: "magnifyingglass")
                     .foregroundStyle(.secondary)
             }
             Text(verbatim: shown?.text ?? "Search or enter address")
@@ -247,7 +247,7 @@ private struct HoverButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
+            Image(axoSymbol: systemImage)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isEnabled ? .secondary : .tertiary)
                 .frame(width: 28, height: 28)

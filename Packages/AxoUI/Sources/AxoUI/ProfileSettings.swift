@@ -26,9 +26,9 @@ struct ProfileSettings: View {
                 .accessibilityIdentifier("profileList")
                 Divider()
                 HStack(spacing: 0) {
-                    Button("Add Profile", systemImage: "plus") { isAdding = true }
+                    Button("Add Profile", axoSymbol: "plus") { isAdding = true }
                         .accessibilityIdentifier("addProfileButton")
-                    Button("Delete Profile", systemImage: "minus") { profileToDelete = selected }
+                    Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
                         .disabled(selected == nil || model.allProfiles.count < 2)
                         .accessibilityIdentifier("deleteProfileButton")
                     Spacer()
@@ -43,7 +43,11 @@ struct ProfileSettings: View {
                 ProfileDetail(model: model, profile: profile)
                     .id(profile.id)
             } else {
-                ContentUnavailableView("No Profile Selected", systemImage: "person.crop.circle", description: Text("Choose a profile to see its settings."))
+                ContentUnavailableView {
+                    Label("No Profile Selected", axoSymbol: "person.crop.circle")
+                } description: {
+                    Text("Choose a profile to see its settings.")
+                }
             }
         }
         .onAppear {

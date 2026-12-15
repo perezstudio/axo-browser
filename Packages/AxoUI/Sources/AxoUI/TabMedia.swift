@@ -89,7 +89,7 @@ struct TabMuteButton: View {
     var body: some View {
         // A borderless button in a List row gets its click without selecting the row first.
         Button(action: toggle) {
-            Image(systemName: media.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            Image(axoSymbol: media.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 12))
                 .frame(width: 20, height: 20)

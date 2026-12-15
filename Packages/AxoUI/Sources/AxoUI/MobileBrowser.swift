@@ -110,7 +110,7 @@ struct MobileSidebar: View {
                         TabRow(tab: favorite.tab(in: space.id), favicon: model.favicon(for: favorite.tab(in: space.id)))
                             .tag(favorite.id)
                             .swipeActions {
-                                Button("Remove", systemImage: "star.slash", role: .destructive) {
+                                Button("Remove", axoSymbol: "star.slash", role: .destructive) {
                                     Task { await model.removeFavorite(favorite.id) }
                                 }
                             }
@@ -127,12 +127,12 @@ struct MobileSidebar: View {
                     TabRow(tab: tab, favicon: model.favicon(for: tab))
                         .tag(tab.id)
                         .swipeActions {
-                            Button("Close", systemImage: "xmark", role: .destructive) {
+                            Button("Close", axoSymbol: "xmark", role: .destructive) {
                                 Task { await model.closeTab(tab.id) }
                             }
                         }
                 }
-                Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                     .accessibilityIdentifier("sidebarNewTabButton")
             }
         }
@@ -141,7 +141,7 @@ struct MobileSidebar: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { MobileSpacesMenu(model: model) }
             ToolbarItem(placement: .primaryAction) {
-                Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                     .accessibilityIdentifier("newTabButton")
             }
         }
@@ -163,7 +163,7 @@ struct MobilePinnedLevel: View {
                 DisclosureGroup {
                     MobilePinnedLevel(model: model, nodes: children)
                 } label: {
-                    Label(folder.name, systemImage: "folder")
+                    Label(folder.name, axoSymbol: "folder")
                         .accessibilityIdentifier("folderRow")
                 }
             }
@@ -190,7 +190,7 @@ struct MobilePage: View {
                     .pageProblem(for: tab.id, model: model)
             } else {
                 ContentUnavailableView {
-                    Label("No Tab Open", systemImage: "safari")
+                    Label("No Tab Open", axoSymbol: "safari")
                 } description: {
                     Text("Open a tab to start browsing.")
                 } actions: {
@@ -262,7 +262,7 @@ struct MobileBar: View {
                     HStack(spacing: 10) {
                         menu
                         address
-                        Button("Tabs", systemImage: "square.on.square", action: showTabs)
+                        Button("Tabs", axoSymbol: "square.on.square", action: showTabs)
                             .labelStyle(.iconOnly)
                             .font(.system(size: 18, weight: .medium))
                             .frame(width: 44, height: 44)
@@ -357,7 +357,7 @@ struct MobileBar: View {
                 }
             }
         } label: {
-            Label("Menu", systemImage: "ellipsis")
+            Label("Menu", axoSymbol: "ellipsis")
                 .labelStyle(.iconOnly)
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 44, height: 44)
@@ -372,17 +372,17 @@ struct MobileBar: View {
         switch entry.item {
         case .share:
             if let url = model.shownPageURL, entry.isEnabled {
-                ShareLink(item: url) { Label(entry.item.title, systemImage: entry.item.systemImage) }
+                ShareLink(item: url) { Label(entry.item.title, axoSymbol: entry.item.systemImage) }
                     .accessibilityIdentifier("menuShare")
             } else {
-                Button(entry.item.title, systemImage: entry.item.systemImage) {}
+                Button(entry.item.title, axoSymbol: entry.item.systemImage) {}
                     .disabled(true)
             }
         case .addressBarPlacement(let placement):
-            Button(entry.item.title, systemImage: entry.item.systemImage) { storedPlacement = placement }
+            Button(entry.item.title, axoSymbol: entry.item.systemImage) { storedPlacement = placement }
                 .accessibilityIdentifier("menuAddressBarPlacement")
         default:
-            Button(entry.item.title, systemImage: entry.item.systemImage) { model.performMobileMenu(entry.item) }
+            Button(entry.item.title, axoSymbol: entry.item.systemImage) { model.performMobileMenu(entry.item) }
                 .disabled(!entry.isEnabled)
         }
     }
@@ -396,7 +396,7 @@ struct MobileBar: View {
             VStack(spacing: 4) {
                 HStack(spacing: 4) {
                     if model.connectionIndicator == .secure {
-                        Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Image(axoSymbol: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Text(model.mobileAddressText ?? "Search or enter address")
                         .font(.system(size: 15, weight: .medium))
@@ -483,23 +483,23 @@ struct MobileAddressBar: View {
                     .accessibilityLabel("Loading")
             }
             HStack(spacing: 12) {
-                Button("Back", systemImage: "chevron.backward") { model.goBack() }
+                Button("Back", axoSymbol: "chevron.backward") { model.goBack() }
                     .disabled(model.selectedPage?.canGoBack != true)
                     .accessibilityIdentifier("backButton")
-                Button("Forward", systemImage: "chevron.forward") { model.goForward() }
+                Button("Forward", axoSymbol: "chevron.forward") { model.goForward() }
                     .disabled(model.selectedPage?.canGoForward != true)
                     .accessibilityIdentifier("forwardButton")
                 AddressField(model: model)
                     .keyboardType(.webSearch)
                     .textInputAutocapitalization(.never)
                 let isLoading = model.selectedPage?.isLoading == true
-                Button(isLoading ? "Stop" : "Reload", systemImage: isLoading ? "xmark" : "arrow.clockwise") {
+                Button(isLoading ? "Stop" : "Reload", axoSymbol: isLoading ? "xmark" : "arrow.clockwise") {
                     model.reloadOrStop()
                 }
                 .disabled(model.selectedTabID == nil)
                 .accessibilityIdentifier("reloadButton")
                 if let showTabs {
-                    Button("Tabs", systemImage: "square.on.square", action: showTabs)
+                    Button("Tabs", axoSymbol: "square.on.square", action: showTabs)
                         .accessibilityIdentifier("showTabsButton")
                 }
             }

@@ -50,14 +50,14 @@ struct ControlBar: View {
                         .padding(.trailing, 6)
                 }
                 if isSidebarHidden {
-                    Button("Show Sidebar", systemImage: "sidebar.left", action: showSidebar)
+                    Button("Show Sidebar", axoSymbol: "sidebar.left", action: showSidebar)
                         .modifier(SidebarGlassButtonStyle())
                         .help("Show Sidebar")
                         .accessibilityIdentifier("showSidebarButton")
                 }
                 if let tabBar {
                     let title = tabBar.isHidden ? "Keep Tab Bar Shown" : "Hide Tab Bar"
-                    Button(title, systemImage: "rectangle.topthird.inset.filled", action: tabBar.toggle)
+                    Button(title, axoSymbol: "rectangle.topthird.inset.filled", action: tabBar.toggle)
                         .modifier(SidebarGlassButtonStyle())
                         .help(title)
                         .accessibilityIdentifier("tabBarToggleButton")

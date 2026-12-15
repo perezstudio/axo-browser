@@ -282,7 +282,7 @@ struct SiteSettingsButton: View {
         Button {
             Task { await model.showSiteSettings() }
         } label: {
-            Label("Site Settings", systemImage: "slider.horizontal.3")
+            Label("Site Settings", axoSymbol: "slider.horizontal.3")
                 .labelStyle(.iconOnly)
         }
         .buttonStyle(.borderless)
@@ -348,7 +348,7 @@ struct SiteSettingsView: View {
                 if let url = model.shownPageURL, let icon = model.favicon(for: url) {
                     Image(platformImage: icon).resizable().interpolation(.high)
                 } else {
-                    Image(systemName: "globe").font(.system(size: 18)).foregroundStyle(.secondary)
+                    Image(axoSymbol: "globe").font(.system(size: 18)).foregroundStyle(.secondary)
                 }
             }
             .frame(width: 24, height: 24)
@@ -362,7 +362,7 @@ struct SiteSettingsView: View {
                     .accessibilityLabel("Site Settings for \(siteName)")
                     .accessibilityAddTraits(.isHeader)
                 if let indicator = model.connectionIndicator {
-                    Label(Self.connectionTitle(for: indicator), systemImage: indicator == .secure ? "lock.fill" : "lock.slash")
+                    Label(Self.connectionTitle(for: indicator), axoSymbol: indicator == .secure ? "lock.fill" : "lock.slash")
                         .font(.caption)
                         .foregroundStyle(indicator == .notPrivate ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                         .accessibilityIdentifier("siteSettingsConnection")
@@ -388,7 +388,7 @@ struct SiteSettingsView: View {
             }
             ForEach(model.siteSettingsKinds, id: \.self) { kind in
                 HStack {
-                    Label(Self.title(for: kind), systemImage: Self.symbol(for: kind))
+                    Label(Self.title(for: kind), axoSymbol: Self.symbol(for: kind))
                         .symbolRenderingMode(.hierarchical)
                         .accessibilityHidden(true)
                     Spacer()
@@ -397,7 +397,7 @@ struct SiteSettingsView: View {
             }
             if !model.siteExternalApps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Opens Other Apps Without Asking", systemImage: "arrow.up.forward.app")
+                    Label("Opens Other Apps Without Asking", axoSymbol: "arrow.up.forward.app")
                         .symbolRenderingMode(.hierarchical)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(model.siteExternalApps, id: \.self) { scheme in
@@ -449,7 +449,7 @@ struct SiteSettingsView: View {
                         if let icon = entry.item.icon {
                             Image(platformImage: icon).resizable().interpolation(.high)
                         } else {
-                            Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
+                            Image(axoSymbol: "puzzlepiece.extension").foregroundStyle(.secondary)
                         }
                     }
                     .frame(width: 16, height: 16)
@@ -466,7 +466,7 @@ struct SiteSettingsView: View {
                         guard let profileID = model.space?.profileID else { return }
                         model.setExtensionPinned(!entry.item.isPinned, extensionID: entry.item.id, name: name, profileID: profileID)
                     } label: {
-                        Image(systemName: entry.item.isPinned ? "pin.fill" : "pin")
+                        Image(axoSymbol: entry.item.isPinned ? "pin.fill" : "pin")
                             .symbolRenderingMode(.hierarchical)
                     }
                     .buttonStyle(.borderless)
@@ -502,7 +502,7 @@ struct SiteSettingsView: View {
         } label: {
             HStack(spacing: 4) {
                 Text(current)
-                Image(systemName: "chevron.up.chevron.down")
+                Image(axoSymbol: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
             }

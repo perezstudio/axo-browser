@@ -54,17 +54,17 @@ struct PeekOverlay: View {
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
-            Button("Open in Split View", systemImage: "rectangle.split.2x1") {
+            Button("Open in Split View", axoSymbol: "rectangle.split.2x1") {
                 Task { await model.promotePeek(inSplit: true) }
             }
             .help("Open in Split View next to the pinned tab")
             .accessibilityIdentifier("peekOpenInSplitButton")
-            Button("Open as Tab", systemImage: "arrow.up.forward.app") {
+            Button("Open as Tab", axoSymbol: "arrow.up.forward.app") {
                 Task { await model.promotePeek() }
             }
             .help("Open as Tab (⌘↩)")
             .accessibilityIdentifier("peekOpenAsTabButton")
-            Button("Close", systemImage: "xmark") { model.closePeek() }
+            Button("Close", axoSymbol: "xmark") { model.closePeek() }
                 .help("Close Peek (Esc)")
                 .accessibilityIdentifier("peekCloseButton")
         }

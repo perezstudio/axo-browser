@@ -94,7 +94,7 @@ struct SyncSettings: View {
         let status = sync.status
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: Self.symbol(for: status))
+                Image(axoSymbol: Self.symbol(for: status))
                     .foregroundStyle(Self.isProblem(status) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
