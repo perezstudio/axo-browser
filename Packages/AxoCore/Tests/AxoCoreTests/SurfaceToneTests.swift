@@ -96,3 +96,33 @@ struct SurfaceToneTests {
         #expect(abs(SurfaceTone.lightness(of: ThemeColor(red: 0.5, green: 0.5, blue: 0.5)) - 0.5987) < 0.002)
     }
 }
+
+/// A Space's dot in the sidebar's footer: its theme's color, adjusted to show on the sidebar.
+struct SpaceMarkerTests {
+    let gray = SurfaceTone(theme: nil, systemIsDark: false).backdrops
+
+    @Test func aColorThatAlreadyShowsIsKept() {
+        let blue = ThemeColor(hex: "#1f5fbf")!
+        #expect(blue.marker(on: gray) == blue)
+    }
+
+    @Test func aThemesOwnColorStillShowsOnThatTheme() {
+        for (hex, mode) in [("#2a6f97", SpaceTheme.Mode.dark), ("#f2d7c9", .light), ("#c0392b", .light), ("#a8e6cf", .dark)] {
+            let color = ThemeColor(hex: hex)!
+            let theme = SpaceTheme(colors: [color], mode: mode).resolved(systemIsDark: false)
+            let backdrops = SurfaceTone(theme: theme, systemIsDark: false).backdrops
+            let marker = color.marker(on: backdrops)
+            for backdrop in backdrops {
+                #expect(SurfaceTone.RGB(marker).contrast(with: SurfaceTone.RGB(backdrop)) >= 3, "\(hex) on its own \(mode) theme")
+            }
+        }
+    }
+
+    @Test func itChangesAsLittleAsItCan() {
+        // A pale pink on the light gray needs darkening, not turning black.
+        let pink = ThemeColor(hex: "#ffc0d0")!
+        let marker = pink.marker(on: gray)
+        #expect(marker != pink && marker != .black)
+        #expect(marker.red > marker.blue, "Still reads as its hue")
+    }
+}

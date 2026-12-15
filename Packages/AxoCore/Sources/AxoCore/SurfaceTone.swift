@@ -33,6 +33,9 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     public let step: Double
     /// The backdrop each level's opacity is worked out on: where a fill shows least.
     public let backdrop: ThemeColor
+    /// What the sidebar shows at each of the theme's patches (its colors over the material), or
+    /// the material alone without a theme: what anything drawn on the sidebar must stand out from.
+    public let backdrops: [ThemeColor]
 
     /// The most each level changes the lightness.
     public static let largestStep = 0.12
@@ -58,6 +61,7 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
             (theme.mesh.isEmpty ? theme.colors : theme.mesh).map { material.mixed(with: $0, amount: theme.colorOpacity) }
         } ?? []
         let backdrops = patches.isEmpty ? [material] : patches
+        self.backdrops = backdrops
         let lightest = backdrops.max { RGB($0).lightness < RGB($1).lightness }!
         let darkest = backdrops.min { RGB($0).lightness < RGB($1).lightness }!
 
@@ -200,5 +204,31 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
             let a = luminance, b = other.luminance
             return (max(a, b) + 0.05) / (min(a, b) + 0.05)
         }
+    }
+}
+
+extension ThemeColor {
+    /// This color, changed as little as it takes to stand out from every one of `backdrops`: at
+    /// least `minimumContrast` against each (3:1, WCAG's for marks that aren't text). It mixes
+    /// toward black or white, whichever reaches the contrast with less change; where neither
+    /// does, it takes the mix that comes closest. A Space's dot in the sidebar's footer uses it,
+    /// so a theme's own color still shows on that theme.
+    public func marker(on backdrops: [ThemeColor], minimumContrast: Double = 3) -> ThemeColor {
+        let own = SurfaceTone.RGB(self)
+        let grounds = backdrops.map(SurfaceTone.RGB.init)
+        guard !grounds.isEmpty else { return self }
+        func worst(_ color: SurfaceTone.RGB) -> Double { grounds.map { color.contrast(with: $0) }.min() ?? 0 }
+        if worst(own) >= minimumContrast { return self }
+        var best = (contrast: worst(own), color: own)
+        for step in 1...40 {
+            let amount = Double(step) / 40
+            for cover in [SurfaceTone.RGB.black, .white] {
+                let candidate = own.mixed(with: cover, amount: amount)
+                let contrast = worst(candidate)
+                if contrast >= minimumContrast { return candidate.themeColor }
+                if contrast > best.contrast { best = (contrast, candidate) }
+            }
+        }
+        return best.color.themeColor
     }
 }

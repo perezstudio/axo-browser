@@ -127,10 +127,25 @@ private struct SpaceDots: View {
     /// The footer's buttons' height (``SidebarGlassButtonStyle``), which the capsule matches.
     static let buttonHeight: CGFloat = 36
 
+    /// The sidebar's tone, whose backdrops the dots stand out from.
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// A Space's dot color: its theme's first color (the editor's draft while it's being edited,
+    /// so the dot changes with it), adjusted as little as it takes to show on the sidebar behind
+    /// it (``ThemeColor/marker(on:minimumContrast:)``), so a theme's dot still shows on its own
+    /// theme; a Space without a theme keeps its palette color, if any.
+    private func dotColor(for space: Space) -> Color? {
+        let theme = space.id == model.space?.id ? model.shownTheme : space.theme
+        guard let first = theme?.colors.first else { return space.spaceColor?.color }
+        let backdrops = (tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)).backdrops
+        return Color(themeColor: first.marker(on: backdrops))
+    }
+
     private var dots: some View {
         HStack(spacing: 0) {
             ForEach(Array(model.spaces.enumerated()), id: \.element.id) { index, space in
-                SpaceDot(space: space, index: index, isSelected: space.id == model.space?.id,
+                SpaceDot(space: space, color: dotColor(for: space), index: index, isSelected: space.id == model.space?.id,
                          isDropTarget: dropTargetID == space.id) {
                     Task { await model.selectSpace(space.id) }
                 }
@@ -162,6 +177,8 @@ private struct SpaceDots: View {
 /// One Space in the switcher: a dot, larger and filled when it's the current Space.
 private struct SpaceDot: View {
     let space: Space
+    /// The Space's color, from its theme or palette color (``SpaceDots``), if it has one.
+    let color: Color?
     let index: Int
     let isSelected: Bool
     /// Whether a dragged row is over it (#78): the dot grows and names the Space.
@@ -214,9 +231,7 @@ private struct SpaceDot: View {
     /// The Space's color when it has one (faded when it isn't the current Space), otherwise
     /// the primary color.
     private var fill: AnyShapeStyle {
-        // Palette colors only: a theme's own color would vanish on its own background, where the
-        // shown Space's dot sits.
-        if let color = space.spaceColor?.color {
+        if let color {
             return AnyShapeStyle(isSelected ? color : color.opacity(0.5))
         }
         return isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
