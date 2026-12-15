@@ -264,6 +264,7 @@ struct SpaceNameRow: View {
                 }
                 .accessibilityHidden(true)
             }
+            .labelStyle(SidebarRowLabelStyle())
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .onTapGesture { if hasPinned { model.togglePinnedCollapsed(space.id) } }
@@ -446,17 +447,20 @@ struct SidebarTabRow: View {
 
     @ViewBuilder
     private var content: some View {
-        if let panes {
-            SplitRow(panes: panes, favicon: model.favicon(for:),
-                     isLoading: panes.contains { model.isTabLoading($0.id) },
-                     // Dimmed only when every pane is unloaded.
-                     isDimmed: panes.allSatisfy { model.isTabDimmed($0.id, isSelected: isSelected) },
-                     media: media, problem: problem)
-        } else {
-            TabRow(tab: tab, favicon: model.favicon(for: tab),
-                   isLoading: model.isTabLoading(tab.id), isDimmed: model.isTabDimmed(tab.id, isSelected: isSelected),
-                   media: media, problem: problem)
+        Group {
+            if let panes {
+                SplitRow(panes: panes, favicon: model.favicon(for:),
+                         isLoading: panes.contains { model.isTabLoading($0.id) },
+                         // Dimmed only when every pane is unloaded.
+                         isDimmed: panes.allSatisfy { model.isTabDimmed($0.id, isSelected: isSelected) },
+                         media: media, problem: problem)
+            } else {
+                TabRow(tab: tab, favicon: model.favicon(for: tab),
+                       isLoading: model.isTabLoading(tab.id), isDimmed: model.isTabDimmed(tab.id, isSelected: isSelected),
+                       media: media, problem: problem)
+            }
         }
+        .labelStyle(SidebarRowLabelStyle())
     }
 
     /// The row's tabs: a split's panes, or the tab.
@@ -664,15 +668,13 @@ struct FolderRowLabel: View {
     @State private var isHovering = false
 
     var body: some View {
-        // The icon is drawn explicitly: as a plain Label inside the disclosure group's label the
-        // list showed only the title.
         Label {
             Text(folder.name)
         } icon: {
             Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
                 .foregroundStyle(.secondary)
         }
-            .labelStyle(.titleAndIcon)
+            .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)

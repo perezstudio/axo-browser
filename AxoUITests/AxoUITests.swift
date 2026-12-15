@@ -750,6 +750,38 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Shown in Work")
     }
 
+    /// The sidebar's rows show their icons with the pointer elsewhere. The list's fade (a mask)
+    /// left New Tab's and the Space's icons out until hovered, and drew a tab's pale.
+    @MainActor
+    func testSidebarRowsShowTheirIcons() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage(page("First"), in: app)
+        XCTAssertTrue(sidebar.staticTexts["First"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
+
+        // Every row's icon is in the same column, left of its title.
+        let titleMinX = sidebar.staticTexts["spaceNameRow"].frame.minX
+        func icon(beside row: XCUIElement) -> CGRect {
+            CGRect(x: titleMinX - 25, y: row.frame.midY - 7, width: 16, height: 14)
+        }
+        let rows = [("The Space", sidebar.staticTexts["spaceNameRow"]),
+                    ("New Tab", sidebar.buttons["sidebarNewTabRow"]),
+                    ("First", sidebar.staticTexts["First"])]
+        for (name, row) in rows {
+            XCTAssertTrue(row.exists, name)
+            let deadline = Date().addingTimeInterval(5)
+            while AxoUITests.shadeRange(in: icon(beside: row), of: window) < 0.3, Date() < deadline { usleep(200_000) }
+            XCTAssertGreaterThan(AxoUITests.shadeRange(in: icon(beside: row), of: window), 0.3, "\(name)'s icon shows")
+        }
+        let shot = XCTAttachment(screenshot: window.screenshot())
+        shot.name = "Sidebar icons"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Dragging rows between sections (#77): a tab into Pinned and back out, into a folder, and
     /// a favorite out of Favorites into the tabs section and into Pinned.
     /// The selected row is highlighted, and the highlight follows a click: SwiftUI 27's
@@ -1457,6 +1489,27 @@ final class AxoUITests: XCTestCase {
             context.draw(cgImage, in: CGRect(x: x, y: y, width: Double(cgImage.width), height: Double(cgImage.height)))
         }
         return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
+    }
+
+    /// How much a part of `window` varies in shade, from 0 (one flat color, nothing drawn there) to
+    /// 1, read from one screenshot. `area` is in screen points, as elements' frames are.
+    @MainActor
+    static func shadeRange(in area: CGRect, of window: XCUIElement) -> Double {
+        let frame = window.frame
+        let image = window.screenshot().image
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        let scale = Double(cgImage.width) / image.size.width
+        let crop = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale,
+                          width: area.width * scale, height: area.height * scale).integral
+        guard let part = cgImage.cropping(to: crop) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width, space: CGColorSpaceCreateDeviceGray(),
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        return Double((pixels.max() ?? 0) - (pixels.min() ?? 0)) / 255
     }
 
     static func isClose(_ color: (red: Double, green: Double, blue: Double), to other: (red: Double, green: Double, blue: Double)) -> Bool {

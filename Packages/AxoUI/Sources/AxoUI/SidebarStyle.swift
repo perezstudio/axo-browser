@@ -103,6 +103,28 @@ extension View {
     }
 }
 
+/// A sidebar row's icon and title, laid out as the system's sidebar label lays them out. The
+/// rows draw their icons this way because the sidebar list gives a plain label's icon a blending
+/// effect that doesn't survive the list's fade (the mask in ``SpacePage``): icons came out pale,
+/// and New Tab's and the Space's didn't show at all until hovered.
+struct SidebarRowLabelStyle: LabelStyle {
+    /// The icon's column, a favicon's width (a split's two icons take more), and the room before
+    /// the title.
+    static let iconWidth: CGFloat = 16
+    static let spacing: CGFloat = 9
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Self.spacing) {
+            // The accent color, as the system's sidebar icons have; an icon with its own style
+            // keeps it.
+            configuration.icon
+                .foregroundStyle(Color.accentColor)
+                .frame(minWidth: Self.iconWidth)
+            configuration.title
+        }
+    }
+}
+
 extension EnvironmentValues {
     /// The sidebar's tone (AxoCore's ``SurfaceTone``) for its theme, which ``SpaceThemeModifier``
     /// sets; without one, the system sidebar's for the color scheme.
@@ -223,6 +245,7 @@ struct SidebarNewTabRow: View {
             SidebarGroupDivider()
             Button { model.beginNewTab() } label: {
                 Label("New Tab", systemImage: "plus")
+                    .labelStyle(SidebarRowLabelStyle())
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
                     .contentShape(.rect)
