@@ -953,6 +953,54 @@ final class AxoUITests: XCTestCase {
         drag(tile, to: folder, "Gamma is pinned") { !tile.exists && isPinned("Gamma") }
     }
 
+    /// Favorites rearrange by dragging, and a tab's row dropped on a tile takes its place. The
+    /// grid is one drop target over the tiles (`FavoritesDropArea`).
+    @MainActor
+    func testRearrangingFavoritesByDragging() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        let tiles = app.buttons.matching(identifier: "favoriteTile")
+        func wait(_ what: String, _ seconds: TimeInterval = 10, until condition: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !condition(), Date() < deadline { usleep(100_000) }
+            return condition()
+        }
+        for (index, name) in ["Alpha", "Beta", "Gamma"].enumerated() {
+            AxoUITests.openPage(page(name), in: app)
+            XCTAssertTrue(sidebar.staticTexts[name].waitForExistence(timeout: 10))
+            sidebar.staticTexts[name].rightClick()
+            app.windows.firstMatch.menuItems["Add to Favorites"].click()
+            XCTAssertTrue(wait(name) { tiles.count == index + 1 }, "\(name) is a favorite")
+        }
+        AxoUITests.openPage(page("Delta"), in: app)
+        XCTAssertTrue(sidebar.staticTexts["Delta"].waitForExistence(timeout: 10))
+
+        func order() -> [String] {
+            tiles.allElementsBoundByIndex.map { ($0.frame, $0.label) }
+                .sorted { ($0.0.minY, $0.0.minX) < ($1.0.minY, $1.0.minX) }.map(\.1)
+        }
+        // Tried again as in `testDraggingRowsBetweenSections`: a synthetic drag now and then never
+        // starts.
+        func drag(_ source: XCUIElement, to target: XCUIElement, gives expected: [String]) {
+            for attempt in 1...3 where order() != expected {
+                if attempt > 1 { XCTContext.runActivity(named: "Drag tried again (\(attempt)) for: \(expected)") { _ in } }
+                app.descendants(matching: .any)["sidebarAddressBar"].hover()
+                source.click(forDuration: 0.6, thenDragTo: target)
+                _ = wait("\(expected)") { order() == expected }
+            }
+            XCTAssertEqual(order(), expected)
+        }
+        XCTAssertEqual(order(), ["Alpha", "Beta", "Gamma"])
+        drag(app.buttons["Alpha"].firstMatch, to: app.buttons["Gamma"].firstMatch, gives: ["Beta", "Gamma", "Alpha"])
+        drag(sidebar.staticTexts["Delta"], to: app.buttons["Beta"].firstMatch, gives: ["Delta", "Beta", "Gamma", "Alpha"])
+        XCTAssertTrue(sidebar.staticTexts["Delta"].waitForNonExistence(timeout: 5), "It left the tabs")
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "Favorites after dragging"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     /// A page that can't be reached shows Axo's Can't Connect page in its place, and Go Back
     /// returns to the page before (#178). The address is a port on this Mac nothing listens on, so
     /// nothing leaves the Mac.

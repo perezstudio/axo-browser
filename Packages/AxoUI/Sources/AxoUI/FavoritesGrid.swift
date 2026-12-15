@@ -6,20 +6,43 @@ import SwiftUI
 #if os(macOS)
 /// The favorites grid at the top of the sidebar: one icon tile per favorite, shared by every
 /// Space of the profile. Different from pinned tabs on purpose: no titles, no folders.
+///
+/// Tiles slide to their places as favorites come, go, and move. While one is dragged
+/// (``FavoritesDragSession``), the others close up behind it and open a gap under the pointer,
+/// and a tab's row dragged in from the list gets one too.
 struct FavoritesGrid: View {
     let model: BrowserModel
-    @State private var width: CGFloat = 0
+    @State private var session = FavoritesDragSession()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if !model.favorites.isEmpty {
-            let columns = FavoritesLayout.columns(count: model.favorites.count, width: width)
-            FavoritesRows(items: model.favorites, columns: columns) { favorite in
-                FavoriteTile(model: model, favorite: favorite)
+        let ids = model.favorites.map(\.id)
+        let drag = session.drag
+        let order = drag?.order(of: ids) ?? ids
+        if !order.isEmpty {
+            let favorites = Dictionary(model.favorites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            FavoritesRowsLayout(count: drag?.count(for: ids) ?? ids.count) {
+                ForEach(order, id: \.self) { id in
+                    // One container per place, so a tab dropped in takes over its gap in place.
+                    ZStack {
+                        if let favorite = favorites[id] {
+                            FavoriteTile(model: model, favorite: favorite, session: session, isDragged: drag?.id == id)
+                                .transition(.identity)
+                        } else {
+                            Color.clear.accessibilityHidden(true)
+                        }
+                    }
+                    .layoutValue(key: TakesNoPlace.self, value: drag?.collapsed == id)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .animation(FavoritesMotion.tiles(reduceMotion: reduceMotion), value: order)
+            // Another profile's favorites are another grid, shown at once.
+            .id(model.favorites.first?.profileID)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Favorites")
             .accessibilityIdentifier("favoritesGrid")
+            .overlay { FavoritesDropArea(model: model, session: session).accessibilityHidden(true) }
         }
     }
 }
@@ -29,85 +52,72 @@ struct FavoritesGrid: View {
 struct PreviewFavoritesGrid: View {
     let model: BrowserModel
     let preview: SpaceSidebarPreview
-    @State private var width: CGFloat = 0
 
     var body: some View {
         if !preview.favorites.isEmpty {
-            let columns = FavoritesLayout.columns(count: preview.favorites.count, width: width)
-            FavoritesRows(items: preview.favorites, columns: columns) { favorite in
-                FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
-                                 isSelected: preview.selectedTabID == favorite.id)
+            FavoritesRowsLayout(count: preview.favorites.count) {
+                ForEach(preview.favorites) { favorite in
+                    FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
+                                     isSelected: preview.selectedTabID == favorite.id)
+                }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
     }
 }
 
-/// Favorites in rows of `columns`, each row's tiles sharing its whole width, so a shorter last
-/// row (five favorites are three and two) fills the width rather than leaving a gap, as in Arc.
-/// One flat list laid out in rows (``FavoritesRowsLayout``), so a tile keeps its identity, and
-/// its hover state, when favorites are added, removed, or moved between rows.
-struct FavoritesRows<Item: Identifiable, Tile: View>: View {
-    let items: [Item]
-    let columns: Int
-    @ViewBuilder let tile: (Item) -> Tile
-
-    var body: some View {
-        FavoritesRowsLayout(columns: columns, spacing: FavoritesLayout.spacing) {
-            ForEach(items) { tile($0) }
-        }
-    }
+/// Marks a tile that stays in the grid's views but takes no place: a favorite being dragged
+/// outside the grid.
+nonisolated struct TakesNoPlace: LayoutValueKey {
+    static let defaultValue = false
 }
 
-/// Lays tiles out in rows of `columns` (``FavoritesLayout/rows(of:columns:)``), each row's tiles
-/// sharing its width, rows as tall as their tallest tile.
+/// Lays tiles out as ``FavoritesLayout`` places them for `count` favorites, in one flat list, so a
+/// tile keeps its identity when favorites are added, removed, or moved between rows.
 struct FavoritesRowsLayout: Layout {
-    let columns: Int
-    let spacing: CGFloat
+    /// How many tiles the grid has room for, which can be more than it shows during a drag.
+    let count: Int
+    /// ``count`` on its way from the last one while the tiles move, which the height follows, so
+    /// the list under the grid slides with it: it takes its room from the grid's size, which
+    /// otherwise changes at once.
+    private var movingCount: CGFloat
+
+    init(count: Int) {
+        self.count = count
+        movingCount = CGFloat(count)
+    }
+
+    var animatableData: CGFloat {
+        get { movingCount }
+        set { movingCount = newValue }
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 200
-        let rows = FavoritesLayout.rows(of: Array(subviews.indices), columns: columns)
-        let height = rows.reduce(CGFloat(0)) { total, row in
-            total + rowHeight(row, width: width, subviews: subviews)
-        } + spacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: width, height: height)
+        let proposed = proposal.width ?? 200
+        let width = proposed.isFinite ? max(0, proposed) : 200
+        return CGSize(width: width, height: FavoritesLayout.height(count: movingCount, width: width))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in FavoritesLayout.rows(of: Array(subviews.indices), columns: columns) {
-            let tileWidth = Self.tileWidth(in: bounds.width, count: row.count, spacing: spacing)
-            let height = rowHeight(row, width: bounds.width, subviews: subviews)
-            for (place, index) in row.enumerated() {
-                let x = bounds.minX + CGFloat(place) * (tileWidth + spacing)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: tileWidth, height: height))
-            }
-            y += height + spacing
+        var place = 0
+        for subview in subviews {
+            let frame = FavoritesLayout.frame(at: place, count: count, width: bounds.width)
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+            if !subview[TakesNoPlace.self] { place += 1 }
         }
-    }
-
-    /// Each tile's width in a row of `count` tiles across `width`.
-    static func tileWidth(in width: CGFloat, count: Int, spacing: CGFloat) -> CGFloat {
-        max(0, (width - spacing * CGFloat(max(0, count - 1))) / CGFloat(max(1, count)))
-    }
-
-    private func rowHeight(_ row: [Int], width: CGFloat, subviews: Subviews) -> CGFloat {
-        let tileWidth = Self.tileWidth(in: width, count: row.count, spacing: spacing)
-        return row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: tileWidth, height: nil)).height }.max() ?? 0
     }
 }
 
 /// A favorite's tile as Arc draws it: its site's icon on a soft tile a level above the Space's
-/// theme (``SidebarFill``, ``SurfaceFill``), brighter under the pointer and brightest while it's showing, with a faint
-/// shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
-/// landing doesn't jump.
+/// theme (``SidebarFill``, ``SurfaceFill``), fading brighter under the pointer, and brightest while
+/// it's showing, in a ring of the site's color (``FaviconColor``), with a faint shadow on a light
+/// theme. The live grid and kept Spaces' previews both draw this, so a swipe's landing doesn't jump.
 struct FavoriteTileFace: View {
     let favicon: PlatformImage?
     let isSelected: Bool
     var isHovering = false
     var hasLeftHome = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.surfaceTone) private var tone
 
     var body: some View {
         let isDark = colorScheme == .dark
@@ -118,7 +128,11 @@ struct FavoriteTileFace: View {
             .background {
                 SurfaceFill(shape: RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous),
                             level: SidebarFill.level(kind), over: 0)
+                    .animation(FavoritesMotion.hover, value: isHovering)
                     .shadow(color: .black.opacity(isSelected && !isDark ? 0.10 : 0), radius: 2, y: 1)
+            }
+            .overlay {
+                if isSelected { ring }
             }
             .overlay(alignment: .topTrailing) {
                 if hasLeftHome {
@@ -126,6 +140,17 @@ struct FavoriteTileFace: View {
                 }
             }
             .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
+    }
+
+    /// The ring around the favorite showing: its site's color, changed only a little where it
+    /// wouldn't show on the sidebar (the fill already tells the tile apart, so it needn't reach
+    /// 3:1, which turned orange brown on pale themes), or gray for an icon without one.
+    private var ring: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        let color = favicon.flatMap(FaviconColor.main(of:)).map { Color(themeColor: $0.marker(on: tone.backdrops, minimumContrast: 1.8)).opacity(0.85) }
+        return RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
+            .strokeBorder(color ?? .primary.opacity(0.4), lineWidth: 2)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -150,7 +175,12 @@ struct FavoriteTileFace: View {
 private struct FavoriteTile: View {
     let model: BrowserModel
     let favorite: Favorite
+    let session: FavoritesDragSession
+    /// Whether it's being dragged: the pointer has its picture, and it holds the gap unseen.
+    let isDragged: Bool
     @State private var isHovering = false
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
 
     private var isSelected: Bool { model.selectedTabID == favorite.id }
     private var title: String { BrowserModel.title(of: favorite) }
@@ -175,31 +205,22 @@ private struct FavoriteTile: View {
         .contextMenu {
             FavoriteContextMenu(model: model, favorite: favorite, hasLeftHome: hasLeftHome, isLive: model.pool.isLive(favorite.id))
         }
-        .draggable(favorite.id.uuidString)
-        .dropDestination(for: String.self) { items, _ in
-            guard let text = items.first else { return false }
-            // A sidebar row (#77): its tab becomes a favorite in this tile's place.
-            if case .tab(let tabID)? = SidebarDragPayload.item(from: text) {
-                Task { await model.dropTabOnFavorites(tabID, before: favorite.id) }
-                return true
-            }
-            guard let dragged = UUID(uuidString: text), dragged != favorite.id else { return false }
-            Task { await drop(dragged) }
-            return true
+        .opacity(isDragged ? 0 : 1)
+        // At once: the picture under the pointer covers it on the way out and back.
+        .transaction(value: isDragged) { $0.animation = nil }
+        // Its bare ID as text, which the sections, folders, and the Space's name take too.
+        .onDrag {
+            NSItemProvider(object: favorite.id.uuidString as NSString)
+        } preview: {
+            FavoriteDragPreview(model: model, favorite: favorite, session: session, tone: tone)
+                .environment(\.colorScheme, colorScheme)
         }
-    }
-
-    /// Drops another favorite onto this one: it takes this tile's place.
-    private func drop(_ dragged: Favorite.ID) async {
-        let order = model.favorites.map(\.id)
-        guard let from = order.firstIndex(of: dragged), let to = order.firstIndex(of: favorite.id) else { return }
-        if from < to {
-            await model.moveFavorite(dragged, after: favorite.id)
-        } else {
-            await model.moveFavorite(dragged, after: to > 0 ? order[to - 1] : nil)
+        .onDragSessionUpdated { drag in
+            if case .ended = drag.phase { session.end() }
         }
     }
 }
+
 /// A favorite's menu, on its tile in the sidebar and on the tab bar (#136).
 struct FavoriteContextMenu: View {
     let model: BrowserModel
