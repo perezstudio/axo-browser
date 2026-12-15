@@ -79,9 +79,13 @@ final class AccessibilityAuditTests: XCTestCase {
                 }
                 // The same layer with no role (an element of type "other", with no children),
                 // which SwiftUI makes for the page column's overlays in the tabs-at-the-top layout
-                // while the tab bar floats (#136). It has nothing for VoiceOver to read.
+                // (#136). It has nothing for VoiceOver to read. It spans the page card, which is
+                // inset 8 pt from the window's sides.
                 if snapshot.elementType == .other, snapshot.children.isEmpty,
-                   containerFrames.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(snapshot.frame) && $0.width - snapshot.frame.width < 2 }) {
+                   containerFrames.contains(where: { container in
+                       container.insetBy(dx: -1, dy: -1).contains(snapshot.frame)
+                           && [0, 2 * 8].contains(where: { abs(container.width - $0 - snapshot.frame.width) < 2 })
+                   }) {
                     return true
                 }
                 if snapshot.elementType == .group {
