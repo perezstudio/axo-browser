@@ -99,7 +99,12 @@ struct PageLayerTests {
         // right after closing.
         model.showCommandBar()
         try await Self.waitUntil("the panel opens again") { !(window.childWindows ?? []).isEmpty }
-        window.childWindows?.first?.resignKey()
+        let reopened = try #require(window.childWindows?.first)
+        let origin = window.frame.origin, offset = reopened.frame.minX - origin.x
+        window.setFrameOrigin(CGPoint(x: origin.x + 30, y: origin.y))
+        #expect(reopened.frame.minX - window.frame.minX == offset, "It moves with the window")
+        window.setFrameOrigin(origin)
+        reopened.resignKey()
         #expect(!model.isCommandBarVisible)
     }
 

@@ -53,8 +53,7 @@ public struct BrowserCommands: Commands {
             Button("Close Tab") {
                 // With no tab open, ⌘W closes the window instead, since this item owns ⌘W.
                 guard let model, model.selectedTabID != nil else {
-                    let window = NSApp.keyWindow
-                    ((window as? CommandPanel)?.parent ?? window)?.performClose(nil)
+                    NSApp.keyWindowUnderCommandBar?.performClose(nil)
                     return
                 }
                 Task { await model.closeSelectedTab() }

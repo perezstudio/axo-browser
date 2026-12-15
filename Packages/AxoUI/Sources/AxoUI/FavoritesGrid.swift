@@ -188,7 +188,8 @@ private struct FavoriteTile: View {
             model.select(favorite.id)
         } label: {
             FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
-                             isSelected: isSelected, isHovering: isHovering, hasLeftHome: hasLeftHome)
+                             // While a new tab is being chosen, New Tab's row is the active one.
+                             isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering, hasLeftHome: hasLeftHome)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }

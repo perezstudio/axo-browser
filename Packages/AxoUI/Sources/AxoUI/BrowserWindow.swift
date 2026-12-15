@@ -129,7 +129,7 @@ public struct BrowserWindow: View {
             // The command bar, a panel of its own over the window (#87). An address edited in the
             // sidebar shows its results there instead.
             CommandPanelPresenter(model: model, isShown: model.isCommandBarVisible && !model.isAddressEditedInSidebar,
-                                  rows: model.commandResults.count)
+                                  rows: model.commandResults.count, openCount: model.commandBarOpenCount)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
             // A page filling the screen (element.requestFullscreen()) shows alone, in place of the

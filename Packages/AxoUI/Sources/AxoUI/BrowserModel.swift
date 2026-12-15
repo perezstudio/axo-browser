@@ -133,6 +133,8 @@ public final class BrowserModel {
     var isChoosingNewTab: Bool {
         isCommandBarVisible && commandBarEditedTabID == nil && pendingSplitAnchor == nil
     }
+    /// Counts the times the command bar was opened.
+    private(set) var commandBarOpenCount = 0
     /// What's typed in the command bar.
     public private(set) var commandQuery = ""
     /// The tab whose address the command bar is editing (``editAddress()``), or `nil` when it's
@@ -1017,6 +1019,7 @@ public final class BrowserModel {
     /// navigation bar in the sidebar, the window answers by opening the command bar to edit the
     /// address (``editAddress()``).
     public func focusAddressField() {
+        leaveCommandBar()
         addressFocusRequest += 1
     }
 
@@ -1581,7 +1584,7 @@ public final class BrowserModel {
             // The window's appearance, not the Space theme's the sidebar may have (#67).
             popover.appearance = window.effectiveAppearance
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        } else if let content = NSApp.keyWindow?.contentView {
+        } else if let content = NSApp.keyWindowUnderCommandBar?.contentView {
             let top = NSRect(x: content.bounds.maxX - 60, y: content.bounds.maxY - 1, width: 1, height: 1)
             popover.show(relativeTo: top, of: content, preferredEdge: .minY)
         }
@@ -1594,6 +1597,7 @@ public final class BrowserModel {
     public func showCommandBar() {
         refreshDefaultBrowserStatus()
         isCommandBarVisible = true
+        commandBarOpenCount += 1
         commandQuery = ""
         // Indexed on the first letter typed, not on every ⌘T or ⌘L.
         indexedMenuCommands = nil
@@ -1616,6 +1620,12 @@ public final class BrowserModel {
         isAddressEditedInSidebar = false
         closeCommandPanel?()
         if wasVisible, focusingPage { focusPage() }
+    }
+
+    /// Closes the command bar for a field in the window that's about to take the keyboard, which
+    /// the bar's panel would keep. An address being edited in the sidebar stays.
+    private func leaveCommandBar() {
+        if isCommandBarVisible, !isAddressEditedInSidebar { hideCommandBar(focusingPage: false) }
     }
 
     /// Updates the query and its results: typed-text, tab, and action rows right away, then
@@ -1831,6 +1841,7 @@ public final class BrowserModel {
     /// Shows the find bar (or focuses it if it's already showing).
     public func showFindBar() {
         guard selectedTabID != nil else { return }
+        leaveCommandBar()
         isFindBarVisible = true
         findFocusRequest += 1
     }

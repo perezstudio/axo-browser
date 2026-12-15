@@ -45,8 +45,9 @@ enum CommandPanelLayout {
 /// it's open, so typing, Esc, and the arrow keys reach its field whatever the page had focus on.
 /// The browser window stays the main one, so it keeps its look and menus act on it.
 final class CommandPanel: NSPanel {
-    /// Asked to close: Esc, or the person went elsewhere (a click outside, another app).
-    var onDismiss: () -> Void = {}
+    /// Asked to close; `focusingPage` is true for Esc, and false when the person went elsewhere
+    /// (a click outside, another app), where what they chose keeps the keyboard.
+    var onDismiss: (_ focusingPage: Bool) -> Void = { _ in }
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
@@ -65,11 +66,50 @@ final class CommandPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    override func cancelOperation(_ sender: Any?) { onDismiss() }
+    override func cancelOperation(_ sender: Any?) { onDismiss(true) }
 
     override func resignKey() {
         super.resignKey()
-        onDismiss()
+        onDismiss(false)
+    }
+
+    // MARK: The browser window's own commands
+
+    /// Window commands from the menu bar and their shortcuts, which the panel, being key, gets
+    /// first: they're for the browser window. (The command bar lists only enabled menu items, so
+    /// it couldn't offer them otherwise either.)
+    private static let windowCommands: Set<Selector> = [
+        #selector(performMiniaturize(_:)), #selector(performZoom(_:)), #selector(toggleFullScreen(_:)), #selector(performClose(_:)),
+    ]
+
+    override func performMiniaturize(_ sender: Any?) { forward { $0.performMiniaturize(sender) } }
+    override func performZoom(_ sender: Any?) { forward { $0.performZoom(sender) } }
+    override func toggleFullScreen(_ sender: Any?) { forward { $0.toggleFullScreen(sender) } }
+    override func performClose(_ sender: Any?) { forward { $0.performClose(sender) } }
+
+    /// Closes the panel, then runs `command` on the window it was over.
+    private func forward(_ command: (NSWindow) -> Void) {
+        guard let parent else { return }
+        onDismiss(false)
+        command(parent)
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let action = menuItem.action, Self.windowCommands.contains(action), let parent { return parent.validateMenuItem(menuItem) }
+        return super.validateMenuItem(menuItem)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if let action = item.action, Self.windowCommands.contains(action), let parent { return parent.validateUserInterfaceItem(item) }
+        return super.validateUserInterfaceItem(item)
+    }
+}
+
+extension NSApplication {
+    /// The key window, or the browser window under the command bar while the bar has the
+    /// keyboard: where sheets and popovers belong, since the bar closes as they take it.
+    var keyWindowUnderCommandBar: NSWindow? {
+        (keyWindow as? CommandPanel)?.parent ?? keyWindow
     }
 }
 
@@ -86,6 +126,9 @@ struct CommandPanelPresenter: NSViewRepresentable {
     let model: BrowserModel
     let isShown: Bool
     let rows: Int
+    /// Counts the bar's openings, so one right after closing reaches the view even when nothing
+    /// else differs.
+    let openCount: Int
 
     func makeNSView(context: Context) -> PresenterView { PresenterView(model: model) }
 
@@ -93,18 +136,21 @@ struct CommandPanelPresenter: NSViewRepresentable {
         view.update(isShown: isShown, rows: rows)
     }
 
-    static func dismantleNSView(_ view: PresenterView, coordinator: ()) { view.close() }
+    static func dismantleNSView(_ view: PresenterView, coordinator: ()) { view.windowWentAway() }
 
     final class PresenterView: NSView {
         private let model: BrowserModel
         private(set) var panel: CommandPanel?
         private var isShown = false
         private var rows = 0
-        private var resizeObserver: (any NSObjectProtocol)?
+        private var observers: [any NSObjectProtocol] = []
+        /// Every browser window's presenter. Windows share one model, so one of them shows it.
+        private static let all = NSHashTable<PresenterView>.weakObjects()
 
         init(model: BrowserModel) {
             self.model = model
             super.init(frame: .zero)
+            Self.all.add(self)
         }
         required init?(coder: NSCoder) { nil }
 
@@ -124,14 +170,29 @@ struct CommandPanelPresenter: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil { close() } else if isShown { DispatchQueue.main.async { [weak self] in self?.open() } }
+            if window == nil { windowWentAway() } else if isShown { DispatchQueue.main.async { [weak self] in self?.open() } }
+        }
+
+        /// Closes the bar with its window, for the model too, or it would stay open unseen.
+        func windowWentAway() {
+            if panel != nil { model.hideCommandBar(focusingPage: false) }
+        }
+
+        /// Whether this window, of those showing the model, is the one the bar opens over: the
+        /// main one, or one on screen.
+        private var isChosen: Bool {
+            let candidates = Self.all.allObjects.filter { $0.model === model && $0.window != nil }
+            let chosen = candidates.first { $0.window?.isMainWindow == true }
+                ?? candidates.first { $0.window?.isVisible == true } ?? candidates.first
+            return chosen === self
         }
 
         private func open() {
-            // It can have closed again meanwhile.
-            guard panel == nil, isShown, model.isCommandBarVisible, let window else { return }
+            // It can have closed again meanwhile, or be open over another window.
+            guard panel == nil, isShown, model.isCommandBarVisible, model.closeCommandPanel == nil, let window, isChosen else { return }
             let panel = CommandPanel()
-            panel.appearance = window.effectiveAppearance
+            // Its window's, also when that changes while it's open.
+            panel.appearanceSource = window
             let content = NSHostingView(rootView: CommandPanelView(model: model))
             // The panel's size is worked out here, not by SwiftUI.
             content.sizingOptions = []
@@ -139,16 +200,24 @@ struct CommandPanelPresenter: NSViewRepresentable {
             panel.contentView = content
             self.panel = panel
             place()
-            panel.onDismiss = { [weak self] in self?.model.hideCommandBar() }
+            panel.onDismiss = { [weak self] focusingPage in self?.model.hideCommandBar(focusingPage: focusingPage) }
             // Closed at once with the model, so what a result runs finds the browser window key.
             model.closeCommandPanel = { [weak self] in self?.close() }
+            CommandPanelFocus.shared.model = model
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.place() }
+                },
+                center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.windowWentAway() }
+                },
+            ]
             window.addChildWindow(panel, ordered: .above)
             panel.makeKeyAndOrderFront(nil)
+            // Another window taking the keyboard at once can have closed it already.
+            guard self.panel === panel else { return }
             focusField(of: panel)
-            CommandPanelFocus.shared.model = model
-            resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.place() }
-            }
         }
 
         /// Gives the field the keyboard, so typing works at once. SwiftUI's own focus request,
@@ -183,11 +252,11 @@ struct CommandPanelPresenter: NSViewRepresentable {
         func close() {
             guard let panel else { return }
             self.panel = nil
-            panel.onDismiss = {}
+            panel.onDismiss = { _ in }
             model.closeCommandPanel = nil
             if CommandPanelFocus.shared.model === model { CommandPanelFocus.shared.model = nil }
-            resizeObserver.map(NotificationCenter.default.removeObserver)
-            resizeObserver = nil
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
             let parent = panel.parent
             parent?.removeChildWindow(panel)
             // Back to the browser window, unless the person went somewhere else.
@@ -278,9 +347,12 @@ struct CommandPanelRow: View {
                 .background { if isSelected, hasFavicon { RoundedRectangle(cornerRadius: 5).fill(.white) } }
                 .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(result.title).lineLimit(1).layoutPriority(1)
-                if let detail {
-                    Text(detail).fontWeight(.regular).foregroundStyle(secondary).lineLimit(1)
+                Text(result.title).lineLimit(1)
+                // The title gives way first, and a long site is cut at its start: a page picks
+                // its title, which mustn't hide where the row leads.
+                if let site {
+                    Text(site).fontWeight(.regular).foregroundStyle(secondary)
+                        .lineLimit(1).truncationMode(.head).layoutPriority(1)
                 }
             }
             Spacer(minLength: 12)
@@ -303,6 +375,8 @@ struct CommandPanelRow: View {
         .contentShape(.rect)
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
+        // With the whole address or site, also where the row leaves it out.
+        .accessibilityLabel([result.title, result.detail, result.hint].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("commandResult")
     }
@@ -313,9 +387,22 @@ struct CommandPanelRow: View {
         if case .tab(let tab) = result { model.favicon(for: tab) != nil } else { false }
     }
 
-    /// A tab goes by its title alone, as in Arc; a page from history shows its address.
-    private var detail: String? {
-        if case .tab = result { nil } else { result.detail }
+    private var site: String? { Self.site(of: result, among: model.commandResults) }
+
+    /// What's shown after the title. A tab goes by its title alone, as in Arc, unless another
+    /// tab listed has the same one; a page from history shows its site.
+    static func site(of result: CommandResult, among results: [CommandResult]) -> String? {
+        switch result {
+        case .tab(let tab):
+            let hasTwin = results.contains { other in
+                if case .tab(let another) = other { another.id != tab.id && other.title == result.title } else { false }
+            }
+            return hasTwin ? result.detail : nil
+        case .history(let item):
+            return item.url.host() ?? item.url.absoluteString
+        case .open, .action, .menuCommand, .suggestion:
+            return result.detail
+        }
     }
 }
 
