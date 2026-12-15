@@ -2,9 +2,11 @@ import Foundation
 
 /// How surfaces stacked on the sidebar are filled (#137): the sidebar is level 0, a row on it
 /// level 1, a button on the row level 2, and states are parts of a level (hover a half, selected
-/// a whole). Each level is one even step in perceived lightness (OKLab's L) from the sidebar's
-/// backdrop, drawn as white (or, where a backdrop is too pale for white to show, black) at the
-/// opacity that reaches it.
+/// a whole). Levels rise in perceived lightness (OKLab's L) from the sidebar's backdrop along a
+/// curve (``curve``) that gives the first levels, hover and resting tiles, a larger share, so they
+/// show even where the text leaves little room, and reaches the same depth as even steps would:
+/// ``referenceDepth`` levels are `step × referenceDepth` from the backdrop. Each is drawn as white
+/// (or, where a backdrop is too pale for white to show, black) at the opacity that reaches it.
 ///
 /// The step is worked out for the backdrop, not chosen by eye:
 /// - It's at most ``largestStep``, and small enough that ``referenceDepth`` levels stay below the
@@ -47,6 +49,9 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     /// How many levels deep the sidebar's surfaces go, which the step leaves room for: a hovered
     /// button (a half) on a button (one) on a selected row (one).
     public static let referenceDepth = 2.5
+    /// The exponent of the levels' curve: below 1, early levels change the lightness more than
+    /// even steps would (half a level goes about 38% of the way to `referenceDepth`, not 20%).
+    public static let curve = 0.6
     /// The lightest a level goes, short of white.
     static let whitestLightness = 0.995
 
@@ -85,7 +90,8 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
     /// The lightness (OKLab's L) at `level` on the backdrop.
     public func lightness(at level: Double) -> Double {
         let start = RGB(backdrop).lightness
-        let change = step * max(0, level)
+        let depth = step * Self.referenceDepth
+        let change = depth * pow(max(0, level) / Self.referenceDepth, Self.curve)
         return direction == .lighter ? min(1, start + change) : max(0, start - change)
     }
 

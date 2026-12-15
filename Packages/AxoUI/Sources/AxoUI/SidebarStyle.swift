@@ -8,7 +8,7 @@ import AppKit
 // so only the Mac list's highlight remover is Mac only.
 
 /// How the sidebar's tiles and rows are filled, as in Arc: each is a surface a level above the
-/// sidebar (AxoCore's ``SurfaceTone``: even steps in lightness, white on most themes, sized for
+/// sidebar (AxoCore's ``SurfaceTone``: lightness along a curve that favors the first levels, white on most themes, sized for
 /// the theme behind them so they show on pale and dark ones alike and the text stays readable).
 /// States are parts of a level; a button on a row is a level above the row
 /// (``SurfaceFill``, ``EnvironmentValues/surfaceLevel``).

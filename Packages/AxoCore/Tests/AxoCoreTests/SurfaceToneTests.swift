@@ -33,14 +33,25 @@ struct SurfaceToneTests {
 
     static let levels = stride(from: 0.0, through: SurfaceTone.referenceDepth, by: 0.5).map { $0 }
 
-    @Test func everyLevelIsAnEvenStepFromTheOneBelow() {
+    /// Levels follow the curve: the deepest level is as far as even steps would take it, early
+    /// ones (hover, resting tiles) get more than an even share, and every level still changes
+    /// from the one below, by less each time. The fill reaches each level as worked out.
+    @Test func levelsFollowTheCurve() {
         for (name, tone, _, _) in Self.tones {
             #expect(tone.step >= 0.01, "\(name): step \(tone.step), too small to see")
+            let start = tone.lightness(at: 0)
+            let depth = abs(tone.lightness(at: SurfaceTone.referenceDepth) - start)
+            #expect(abs(depth - tone.step * SurfaceTone.referenceDepth) < 0.001, "\(name): reaches the same depth")
+            let hover = abs(tone.lightness(at: 0.5) - start)
+            #expect(hover > tone.step * 0.5 * 1.5, "\(name): half a level shows more than an even step (\(hover))")
+            var lastChange = Double.infinity
             for (below, level) in zip(Self.levels, Self.levels.dropFirst()) {
                 let change = abs(tone.lightness(at: level) - tone.lightness(at: below))
-                #expect(abs(change - tone.step * 0.5) < 0.001, "\(name): \(below) to \(level) changed \(change)")
-                let shown = abs(tone.shownLightness(at: level) - tone.shownLightness(at: below))
-                #expect(abs(shown - tone.step * 0.5) < 0.001, "\(name): the fill reaches each level (\(shown))")
+                #expect(change > 0 && change < lastChange, "\(name): \(below) to \(level) changed \(change)")
+                lastChange = change
+                let shown = abs(tone.shownLightness(at: level) - tone.lightness(at: 0))
+                let wanted = abs(tone.lightness(at: level) - tone.lightness(at: 0))
+                #expect(abs(shown - wanted) < 0.001, "\(name): the fill reaches level \(level) (\(shown))")
             }
         }
     }
