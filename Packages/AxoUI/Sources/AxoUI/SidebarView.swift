@@ -535,9 +535,7 @@ struct SplitRow: View {
                 } else {
                     ForEach(panes) { pane in
                         if let image = favicon(pane) {
-                            Image(platformImage: image).resizable().interpolation(.high)
-                                .frame(width: 14, height: 14)
-                                .clipShape(.rect(cornerRadius: 3))
+                            SiteIcon(image: image, side: 14)
                         } else {
                             Image(axoSymbol: "globe").font(.system(size: 11))
                         }
@@ -899,11 +897,7 @@ struct TabRow: View {
                 if isLoading {
                     TabRowSpinner()
                 } else if let favicon {
-                    Image(platformImage: favicon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 16, height: 16)
-                        .clipShape(.rect(cornerRadius: 3))
+                    SiteIcon(image: favicon)
                 } else {
                     Image(axoSymbol: "globe")
                 }

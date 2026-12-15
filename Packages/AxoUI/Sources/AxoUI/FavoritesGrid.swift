@@ -157,11 +157,7 @@ struct FavoriteTileFace: View {
     @ViewBuilder
     private var icon: some View {
         if let favicon {
-            Image(platformImage: favicon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 16, height: 16)
-                .clipShape(.rect(cornerRadius: 3))
+            SiteIcon(image: favicon)
                 .accessibilityHidden(true)
         } else {
             Image(axoSymbol: "globe")

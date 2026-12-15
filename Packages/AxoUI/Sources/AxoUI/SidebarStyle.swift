@@ -1,4 +1,5 @@
 import AxoCore
+import AxoWeb
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -144,6 +145,38 @@ extension EnvironmentValues {
     @Entry var sidebarIconColor: Color?
 }
 
+/// A site's icon in a row, tile, or tab. On a dark sidebar, one drawn in dark colors alone
+/// (GitHub's black mark) gets a light plate behind it, since it would all but vanish, most of all
+/// on the dark ``ActiveSurface``.
+struct SiteIcon: View {
+    let image: PlatformImage
+    var side: CGFloat = 16
+    var cornerRadius: CGFloat = 3
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var needsPlate: Bool {
+        #if os(macOS)
+        colorScheme == .dark && FaviconColor.isDark(image)
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
+        Image(platformImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: side, height: side)
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .background {
+                if needsPlate {
+                    // A little past the icon, which fills its square to the edge.
+                    RoundedRectangle(cornerRadius: cornerRadius + 1.5).fill(.white.opacity(0.88)).padding(-1.5)
+                }
+            }
+    }
+}
+
 /// Colors a Space's rows' icons with a bright version of the Space's color, adjusted to show on
 /// the sidebar (AxoCore's ``ThemeColor/brightIcon(on:isDark:minimumContrast:)``).
 struct SidebarIconColor: ViewModifier {
@@ -221,7 +254,7 @@ struct ActiveSurface<S: InsettableShape>: View {
 
     var body: some View {
         let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
-        let edge = contrast == .increased ? 0.5 : tone.isDark ? 0.14 : 0.1
+        let edge = contrast == .increased ? 0.5 : tone.activeEdgeOpacity
         shape.fill((tone.isDark ? Color.black : .white).opacity(tone.activeOpacity))
             .shadow(color: .black.opacity(tone.isDark ? 0 : 0.22), radius: 2, y: 1)
             .overlay { shape.strokeBorder((tone.isDark ? Color.white : .black).opacity(edge), lineWidth: 1) }
