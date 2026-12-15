@@ -32,10 +32,26 @@ public final class BrowserModel {
     }
     /// The Space's tabs in sidebar order, kept current as the database changes.
     public internal(set) var tabs: [AxoCore.Tab] = [] {
-        didSet { syncEngineWindow() }
+        didSet {
+            syncEngineWindow()
+            if let spaceID = tabs.first?.spaceID {
+                notePinned(Set(tabs.lazy.filter(\.isPinned).map(\.id)), in: spaceID, kind: \.pinnedTabsSeen)
+            }
+        }
     }
     /// The Space's folders, kept current as the database changes.
-    public private(set) var folders: [Folder] = []
+    public private(set) var folders: [Folder] = [] {
+        didSet {
+            if let spaceID = folders.first?.spaceID {
+                notePinned(Set(folders.map(\.id)), in: spaceID, kind: \.pinnedFoldersSeen)
+            }
+        }
+    }
+    /// The pinned tabs and folders each Space last had, so whatever is pinned later, by any
+    /// path (a menu, a drop, a favorite, iCloud), shows its Space's hidden pinned tabs again.
+    /// Only lists that name their Space count (an empty one, as between Spaces, doesn't).
+    @ObservationIgnored var pinnedTabsSeen: [Space.ID: Set<UUID>] = [:]
+    @ObservationIgnored var pinnedFoldersSeen: [Space.ID: Set<UUID>] = [:]
     /// The Space's split views, kept current as the database changes.
     public internal(set) var splits: [TabSplit] = []
     /// The page open in Peek, a temporary card over the current tab, if any.
@@ -79,6 +95,9 @@ public final class BrowserModel {
     /// The folder selected in the sidebar, if a folder row is selected instead of a tab. The
     /// selected tab keeps showing.
     public internal(set) var selectedFolderID: Folder.ID?
+    /// The Spaces whose pinned tabs are hidden under their name in the sidebar, as in Arc. Kept
+    /// while Axo runs, not across launches.
+    public internal(set) var pinnedCollapsedSpaceIDs: Set<Space.ID> = []
     /// A Space waiting to be renamed, which shows the Rename Space sheet.
     public var spaceToRename: Space?
     /// A Space waiting for the person to confirm deleting it.
@@ -888,6 +907,7 @@ public final class BrowserModel {
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
         hideTabPreview()
+        if let id, pinnedTabs.contains(where: { $0.id == id }) { revealPinnedTabs() }
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false
@@ -1193,6 +1213,7 @@ public final class BrowserModel {
     /// Pins or unpins a tab. Pinning makes its current page the tab's home page.
     public func setPinned(_ pinned: Bool, tabID: AxoCore.Tab.ID) async {
         guard let space else { return }
+        if pinned { revealPinnedTabs() }
         do {
             try await store.setPinned(pinned, tabID: tabID)
             tabs = try await store.tabs(in: space.id)
@@ -1268,6 +1289,52 @@ public final class BrowserModel {
             folders[index].isExpanded = expanded
         }
         await changeFolders("Axo couldn't update the folder.") { try await self.store.setFolderExpanded(expanded, id: id) }
+    }
+
+    /// Whether `spaceID`'s pinned tabs are hidden under its name in the sidebar.
+    public func isPinnedCollapsed(_ spaceID: Space.ID?) -> Bool {
+        spaceID.map(pinnedCollapsedSpaceIDs.contains) ?? false
+    }
+
+    /// Hides the shown Space's pinned tabs under its name, or shows them again, as a click on its
+    /// name in the sidebar does, and tells VoiceOver. A Space with nothing pinned has nothing to
+    /// hide, so it stays as it is (a tab pinned later would otherwise vanish).
+    public func togglePinnedCollapsed(_ spaceID: Space.ID) {
+        guard spaceID == space?.id else { return }
+        if pinnedCollapsedSpaceIDs.remove(spaceID) == nil {
+            guard !pinnedTree.isEmpty else { return }
+            pinnedCollapsedSpaceIDs.insert(spaceID)
+            announce("Pinned tabs hidden")
+        } else {
+            announce("Pinned tabs shown")
+        }
+    }
+
+    /// Shows the shown Space's pinned tabs again if they're hidden: pinning a tab, dropping one on
+    /// the Space's name, or selecting a hidden pinned tab (⌃Tab, a fallback after closing) does,
+    /// so a tab never goes out of sight that way.
+    func revealPinnedTabs() {
+        if let id = space?.id { pinnedCollapsedSpaceIDs.remove(id) }
+    }
+
+    /// Records a Space's pinned tabs or folders (`ids`), and shows its hidden pinned tabs again
+    /// when something new is pinned there, or nothing is left pinned (so a tab pinned after that
+    /// never starts hidden). Seeing a Space's rows for the first time reveals nothing.
+    func notePinned(_ ids: Set<UUID>, in spaceID: Space.ID, kind: ReferenceWritableKeyPath<BrowserModel, [Space.ID: Set<UUID>]>) {
+        let before = self[keyPath: kind][spaceID]
+        self[keyPath: kind][spaceID] = ids
+        guard pinnedCollapsedSpaceIDs.contains(spaceID) else { return }
+        if let before, !ids.isSubset(of: before) {
+            pinnedCollapsedSpaceIDs.remove(spaceID)
+        } else if spaceID == space?.id, pinnedTree.isEmpty {
+            pinnedCollapsedSpaceIDs.remove(spaceID)
+        }
+    }
+
+    /// Opens a closed folder or closes an open one, as a click anywhere on its row does.
+    public func toggleFolderExpanded(_ id: Folder.ID) async {
+        guard let folder = folders.first(where: { $0.id == id }) else { return }
+        await setFolderExpanded(!folder.isExpanded, id: id)
     }
 
     /// Moves a tab or folder to the end of a folder (or the top level when `folder` is `nil`).

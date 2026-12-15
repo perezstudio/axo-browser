@@ -17,6 +17,9 @@ struct SpaceThemeModifier: ViewModifier {
     /// Whether this is the floating sidebar's card (#67), drawn as the board's tinted glass over
     /// the page rather than the window's background.
     var isFloating = false
+    /// Whether it draws the theme, or only gives the content the theme's appearance, for a bar
+    /// over a background that already draws it (the tab bar over the page card's margin).
+    var drawsBackground = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -37,7 +40,9 @@ struct SpaceThemeModifier: ViewModifier {
             .environment(\.windowColorScheme, colorScheme)
             .background {
                 ZStack {
-                    if isFloating {
+                    if !drawsBackground {
+                        EmptyView()
+                    } else if isFloating {
                         FloatingThemeGlass(theme: resolved, reduceTransparency: reduceTransparency)
                             .id(spaceID)
                             .transition(.opacity)
@@ -161,9 +166,10 @@ private struct WithinWindowMaterial: NSViewRepresentable {
 }
 
 /// The system's sidebar material, blending with what's behind the window, in a light or dark
-/// appearance of its own. It dims with the window, as other Mac windows' sidebars do.
-private struct ThemeMaterial: NSViewRepresentable {
-    let isDark: Bool
+/// appearance of its own (or the window's, when `isDark` is nil). It dims with the window, as
+/// other Mac windows' sidebars do.
+struct ThemeMaterial: NSViewRepresentable {
+    let isDark: Bool?
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -174,7 +180,7 @@ private struct ThemeMaterial: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        view.appearance = isDark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
     }
 }
 

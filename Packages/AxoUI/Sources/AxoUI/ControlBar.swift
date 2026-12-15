@@ -34,8 +34,8 @@ struct ControlBar: View {
     /// Whether the address field has focus, for the focus ring around its capsule.
     @State private var isAddressFocused = false
 
-    /// As tall as the title bar's area it sits in, so its 36 pt buttons are centered with the
-    /// window's controls, 26 pt down.
+    /// As tall as the title bar's area. Inside the page card, which starts 8 pt down, its 36 pt
+    /// buttons are centered 34 pt down, 8 pt below the window's controls (kept as is, December 2026).
     static let height: CGFloat = SidebarTopRow.height
     /// The widest the address gets.
     static let addressMaxWidth: CGFloat = 640

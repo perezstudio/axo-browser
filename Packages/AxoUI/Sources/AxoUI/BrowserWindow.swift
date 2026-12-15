@@ -50,7 +50,7 @@ public struct BrowserWindow: View {
 
     /// Whether the window has no toolbar (#67): with the navigation bar in the sidebar and its
     /// address bar shown, outside full screen (where the title bar's area isn't there). The page
-    /// reaches the window's top edge and the page's tools are in the sidebar. With the sidebar's
+    /// card starts 8 pt below the window's top edge and the page's tools are in the sidebar. With the sidebar's
     /// address bar hidden, or in full screen, the toolbar comes back with the page's tools.
     /// Above the page (#170), the page's control bar stands in for the toolbar, always.
     private var hidesToolbar: Bool {
@@ -92,12 +92,6 @@ public struct BrowserWindow: View {
     /// the page fills the window.
     private var floatsSidebar: Bool {
         !tabsOnTop && hidesToolbar && isSidebarCollapsed
-    }
-
-    /// Whether the page is a card on the Space's theme: with the sidebar hidden (#67), or the
-    /// tab bar hidden (#136).
-    private var showsPageAsCard: Bool {
-        floatsSidebar || (tabsOnTop && isTabBarHidden && hidesToolbar)
     }
 
     /// Whether the tab bar sits above the control bar (#136).
@@ -345,11 +339,11 @@ public struct BrowserWindow: View {
                 // The footer's Downloads and the address bar's extensions and summary are the
                 // page's tools only while the toolbar is gone.
                 .environment(\.pageToolsInSidebar, sidebarReplacesToolbar && navigationBarPlacement == .sidebar)
-                // The page's edge, a layer above the sidebar (#67), in the theme's appearance,
-                // from the window's top while no toolbar runs across it.
-                .pageEdgeShadow(reachesTop: sidebarReplacesToolbar)
                 // The shown Space's theme behind the sidebar, its footer, and the toolbar above it.
                 .modifier(SpaceThemeModifier(model: model))
+                // Without a theme, the same plain material as the page card's margin, over the
+                // split view's glass sidebar, so the sidebar and the margin are one flat surface.
+                .background { UnthemedSidebarMaterial(model: model) }
                 .navigationSplitViewColumnWidth(
                     min: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 180,
                     ideal: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 240,
@@ -392,20 +386,23 @@ public struct BrowserWindow: View {
                     }
                 }
             }
-            // With tabs at the top, the tab bar above the control bar, on the Space's theme (#136).
+            // The page, with its control bar and translation bar, is a card on the Space's theme,
+            // inset on every side, as in Arc; the margin around it moves the window. After the
+            // bars' insets, so they're inside the card, at its top.
+            .modifier(PageCard())
+            // With tabs at the top, the tab bar above the card, on the Space's theme (#136). The
+            // margin behind draws the theme, so the bar only takes its appearance: a second copy
+            // of the theme's see-through layers would show darker than the margin around it.
             .safeAreaInset(edge: .top, spacing: 0) {
                 if showsTabBar {
                     TabBar(model: model)
-                        .modifier(SpaceThemeModifier(model: model))
+                        .modifier(SpaceThemeModifier(model: model, drawsBackground: false))
                 }
             }
-            // With no toolbar above it, the page reaches the window's top edge (#67). After
-            // the translation bar's inset, so the page sits below the bar rather than under it.
-            // With the sidebar hidden the page is a card on the Space's theme (#67), inset so
-            // the margin around it moves the window, as the board draws it.
-            .modifier(PageCard(isCard: showsPageAsCard))
+            // With no toolbar above it, the card (or the tab bar) starts at the window's top
+            // edge (#67).
             .ignoresSafeArea(.container, edges: hidesToolbar ? .top : [])
-            .modifier(PageCardMargin(model: model, isCard: showsPageAsCard))
+            .modifier(PageCardMargin(model: model))
             // The hidden sidebar floats in from the window's left edge (#67).
             .overlay(alignment: .leading) {
                 if floatsSidebar { floatingSidebar }
@@ -662,5 +659,20 @@ private struct LoadingBar: View {
 /// A weak reference to the window's split view controller, kept in state without redrawing.
 final class WeakSplitController {
     weak var controller: NSSplitViewController?
+}
+/// The plain material behind the sidebar while the shown Space has no theme. A view of its own,
+/// so only it reads the theme, which follows the editor's draft on every drag tick: read in the
+/// window's body, each tick re-evaluated the whole window.
+private struct UnthemedSidebarMaterial: View {
+    let model: BrowserModel
+
+    var body: some View {
+        if model.shownTheme == nil {
+            ThemeMaterial(isDark: nil)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 }
 #endif

@@ -3,8 +3,10 @@ import Testing
 @testable import AxoUI
 
 struct FavoritesLayoutTests {
-    @Test(arguments: [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 4), (12, 4)])
-    func columnsFollowTheCountUpToFour(count: Int, columns: Int) {
+    /// One column per favorite up to four, then the fewest rows, filled evenly, as in Arc: five
+    /// are rows of three and two, never four and a lone one.
+    @Test(arguments: [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 3), (6, 3), (7, 4), (8, 4), (9, 3), (10, 4), (12, 4), (13, 4)])
+    func columnsBalanceTheRows(count: Int, columns: Int) {
         #expect(FavoritesLayout.columns(count: count, width: 400) == columns)
     }
 
@@ -19,9 +21,10 @@ struct FavoritesLayoutTests {
     @Test func anUnmeasuredWidthDoesntCrash() {
         // A layout pass can measure with an unbounded width; converting it to a column count
         // trapped (#84's favorites strip).
-        #expect(FavoritesLayout.columns(count: 6, width: .infinity) == FavoritesLayout.maximumColumns)
+        #expect(FavoritesLayout.columns(count: 8, width: .infinity) == FavoritesLayout.maximumColumns)
+        #expect(FavoritesLayout.columns(count: 6, width: .infinity) == 3, "Balanced rows still")
         #expect(FavoritesLayout.columns(count: 2, width: .nan) == 2)
         #expect(FavoritesLayout.columns(count: 3, width: -10) == 1)
-        #expect(FavoritesLayout.columns(count: 5, width: .greatestFiniteMagnitude) == FavoritesLayout.maximumColumns)
+        #expect(FavoritesLayout.columns(count: 8, width: .greatestFiniteMagnitude) == FavoritesLayout.maximumColumns)
     }
 }

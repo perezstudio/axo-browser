@@ -44,30 +44,59 @@ struct PreviewFavoritesGrid: View {
                 spacing: FavoritesLayout.spacing
             ) {
                 ForEach(preview.favorites) { favorite in
-                    let isSelected = preview.selectedTabID == favorite.id
-                    Group {
-                        if let image = model.favicon(for: favorite.tab(in: preview.space.id)) {
-                            Image(platformImage: image).resizable().interpolation(.high)
-                                .frame(width: 18, height: 18)
-                                .clipShape(.rect(cornerRadius: 4))
-                        } else {
-                            Image(systemName: "globe").font(.system(size: 15)).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: FavoritesLayout.tileHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius)
-                            .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.6)))
-                    )
-                    .overlay {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius).strokeBorder(.tint, lineWidth: 1.5)
-                        }
-                    }
+                    FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
+                                     isSelected: preview.selectedTabID == favorite.id)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+}
+
+/// A favorite's tile as Arc draws it: its site's icon on a soft white tile over the Space's theme
+/// (``SidebarFill``), brighter under the pointer and brightest while it's showing, with a faint
+/// shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
+/// landing doesn't jump.
+struct FavoriteTileFace: View {
+    let favicon: PlatformImage?
+    let isSelected: Bool
+    var isHovering = false
+    var hasLeftHome = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        let kind: SidebarFill.Kind = isSelected ? .tileSelected : isHovering ? .tileHover : .tile
+        icon
+            .frame(maxWidth: .infinity)
+            .frame(height: FavoritesLayout.tileHeight)
+            .background {
+                RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
+                    .fill(SidebarFill.color(kind, isDark: isDark))
+                    .shadow(color: .black.opacity(isSelected && !isDark ? 0.10 : 0), radius: 2, y: 1)
+            }
+            .overlay(alignment: .topTrailing) {
+                if hasLeftHome {
+                    Circle().fill(.secondary).frame(width: 5, height: 5).padding(5)
+                }
+            }
+            .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let favicon {
+            Image(platformImage: favicon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 16, height: 16)
+                .clipShape(.rect(cornerRadius: 3))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "globe")
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -76,6 +105,7 @@ struct PreviewFavoritesGrid: View {
 private struct FavoriteTile: View {
     let model: BrowserModel
     let favorite: Favorite
+    @State private var isHovering = false
 
     private var isSelected: Bool { model.selectedTabID == favorite.id }
     private var title: String { BrowserModel.title(of: favorite) }
@@ -85,24 +115,11 @@ private struct FavoriteTile: View {
         Button {
             model.select(favorite.id)
         } label: {
-            icon
-                .frame(maxWidth: .infinity)
-                .frame(height: FavoritesLayout.tileHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius)
-                        .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.6)))
-                )
-                .overlay {
-                    if isSelected { RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius).strokeBorder(.tint, lineWidth: 1.5) }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if hasLeftHome {
-                        Circle().fill(.secondary).frame(width: 5, height: 5).padding(5)
-                    }
-                }
-                .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
+            FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
+                             isSelected: isSelected, isHovering: isHovering, hasLeftHome: hasLeftHome)
         }
         .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue(hasLeftHome ? "Away from favorite page" : "")
@@ -124,23 +141,6 @@ private struct FavoriteTile: View {
             guard let dragged = UUID(uuidString: text), dragged != favorite.id else { return false }
             Task { await drop(dragged) }
             return true
-        }
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        if let image = model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)) {
-            Image(platformImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 18, height: 18)
-                .clipShape(.rect(cornerRadius: 4))
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: "globe")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
         }
     }
 

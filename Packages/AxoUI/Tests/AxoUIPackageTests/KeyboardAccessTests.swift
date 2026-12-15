@@ -137,6 +137,102 @@ struct KeyboardAccessTests {
         _ = d
     }
 
+    /// The Space's name hides its pinned tabs and shows them again, telling VoiceOver; another
+    /// Space's are untouched. The tab order keeps them, so ⌃Tab and the tab chosen after closing
+    /// one still reach them.
+    @Test func hidingPinnedTabsKeepsThemInTheOrder() async throws {
+        let a = try await open("a"), b = try await open("b")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+
+        model.togglePinnedCollapsed(space.id)
+        #expect(model.isPinnedCollapsed(space.id))
+        #expect(announcements.messages.last == "Pinned tabs hidden")
+        #expect(!model.isPinnedCollapsed(UUID()), "Only that Space's are hidden")
+        #expect(model.visibleTabOrder.map(name) == ["a", "b"])
+
+        model.togglePinnedCollapsed(space.id)
+        #expect(!model.isPinnedCollapsed(space.id))
+        #expect(announcements.messages.last == "Pinned tabs shown")
+        _ = b
+    }
+
+    /// With nothing pinned there's nothing to hide, so a tab pinned later doesn't vanish.
+    @Test func aSpaceWithNothingPinnedHidesNothing() async throws {
+        let a = try await open("a")
+        let space = try #require(model.space)
+        model.togglePinnedCollapsed(space.id)
+        #expect(!model.isPinnedCollapsed(space.id))
+        #expect(announcements.messages.isEmpty || announcements.messages.last != "Pinned tabs hidden")
+        _ = a
+    }
+
+    /// Pinning a tab, or selecting a hidden pinned tab, shows the pinned tabs again, so the tab
+    /// never goes out of sight.
+    @Test func pinningOrSelectingAPinnedTabShowsThem() async throws {
+        let a = try await open("a"), b = try await open("b"), c = try await open("c")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+
+        model.togglePinnedCollapsed(space.id)
+        await model.setPinned(true, tabID: b.id)
+        #expect(!model.isPinnedCollapsed(space.id), "Pinning shows them")
+
+        model.select(c.id)
+        model.togglePinnedCollapsed(space.id)
+        model.select(a.id)
+        #expect(!model.isPinnedCollapsed(space.id), "Selecting a hidden one shows them")
+
+        model.togglePinnedCollapsed(space.id)
+        model.select(c.id)
+        #expect(model.isPinnedCollapsed(space.id), "Selecting another tab leaves them hidden")
+    }
+
+    /// Pinning by any other way (here Move to Folder, which pins an unpinned tab) shows hidden
+    /// pinned tabs too, since the model notices what's newly pinned rather than each path.
+    @Test func pinningByAnyPathShowsHiddenPinnedTabs() async throws {
+        let a = try await open("a"), b = try await open("b")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+        model.togglePinnedCollapsed(space.id)
+        await model.move(.tab(b.id), toFolder: nil)
+        try await waitUntil { model.tabs.first { $0.id == b.id }?.isPinned == true }
+        #expect(!model.isPinnedCollapsed(space.id), "The newly pinned tab isn't hidden")
+    }
+
+    /// Unpinning the last pinned tab of a hidden section leaves nothing hidden, so a tab pinned
+    /// later starts in sight.
+    @Test func unpinningTheLastPinnedTabEndsHiding() async throws {
+        let a = try await open("a"), b = try await open("b")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+        model.togglePinnedCollapsed(space.id)
+        await model.setPinned(false, tabID: a.id)
+        try await waitUntil { model.pinnedTree.isEmpty }
+        #expect(!model.isPinnedCollapsed(space.id))
+        _ = b
+    }
+
+    /// Switching Spaces and back keeps a Space's pinned tabs hidden: the other Space's rows
+    /// aren't something newly pinned.
+    @Test func hiddenPinnedTabsStayHiddenAcrossSpaceSwitches() async throws {
+        let a = try await open("a"), c = try await open("c")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+        // The Space comes back to an unpinned tab: selecting a hidden pinned one would show them.
+        model.select(c.id)
+        model.togglePinnedCollapsed(space.id)
+        await model.createSpace(name: "Other")
+        try await waitUntil { model.space?.id != space.id }
+        let other = try #require(model.space)
+        let b = try await open("b")
+        await model.setPinned(true, tabID: b.id)
+        await model.selectSpace(space.id)
+        try await waitUntil { model.space?.id == space.id && model.tabs.contains { $0.id == a.id } }
+        #expect(model.isPinnedCollapsed(space.id))
+        _ = other
+    }
+
     // MARK: Acting on the selection
 
     @Test func pinningTheSelectedTabToggles() async throws {

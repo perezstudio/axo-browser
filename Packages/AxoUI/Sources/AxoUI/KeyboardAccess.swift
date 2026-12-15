@@ -31,7 +31,8 @@ extension BrowserModel {
     }
 
     /// The tabs in sidebar order as they appear on screen: pinned tabs (skipping those inside
-    /// collapsed folders), then the others.
+    /// collapsed folders), then the others. Pinned tabs the Space's name hides count, since
+    /// selecting one shows them again (``revealPinnedTabs()``).
     public var visibleTabOrder: [AxoCore.Tab.ID] {
         // A split's row stands for all its panes, in pane order.
         func expanded(_ tab: AxoCore.Tab) -> [AxoCore.Tab.ID] {
