@@ -383,7 +383,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
         let bar = app.descendants(matching: .any)["sidebarAddressBar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        // As tall as a favorite's tile (`FavoritesLayout.tileHeight`), as in Arc.
+        // `FavoritesLayout.addressBarHeight`, shorter than a favorite's tile, as in Arc.
         XCTAssertEqual(bar.frame.height, 40, accuracy: 1)
         let commandField = app.textFields["commandField"]
 
@@ -486,7 +486,7 @@ final class AxoUITests: XCTestCase {
 
         // A pinned tab's button unloads it: it stays in the sidebar. (In the Pinned section, the
         // section's identifier replaces its rows' and their buttons', so they're found by label.)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5), "Docs is pinned")
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Docs is pinned")
         let pinned = sidebar.staticTexts["Docs"]
         XCTAssertTrue(pinned.waitForExistence(timeout: 5))
         pinned.hover()
@@ -1229,8 +1229,9 @@ final class AxoUITests: XCTestCase {
         let row = app.descendants(matching: .any)["sidebarTopRow"]
         XCTAssertTrue(row.exists, "The sidebar's top row, not a toolbar, is above the sidebar")
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No toolbar across the window")
+        // Right of Hide Sidebar, which sits after the window's controls, is the sidebar's empty top.
         let hide = app.buttons["hideSidebarButton"].frame
-        let sidebarTop = CGPoint(x: hide.minX - 30 - window.frame.minX, y: 8)
+        let sidebarTop = CGPoint(x: hide.maxX + 30 - window.frame.minX, y: 8)
         let sidebarColor = Self.color(at: sidebarTop, in: window)
         XCTAssertFalse(Self.isClose(sidebarColor, to: raspberry), "The sidebar's top isn't tinted: \(sidebarColor)")
         // The sidebar's list reaches 1 pt past its column, so the bar may start right at its end.
@@ -1302,6 +1303,10 @@ final class AxoUITests: XCTestCase {
             XCTAssertTrue(row.buttons[id].exists, "\(id) is in the sidebar's top row")
             XCTAssertLessThan(row.buttons[id].frame.maxX, sidebar.frame.maxX + 1, "\(id) sits over the sidebar")
         }
+        // Hide Sidebar comes first, right after the window's controls, as in Arc; back, forward,
+        // and reload sit at the row's end.
+        XCTAssertLessThan(row.buttons["hideSidebarButton"].frame.maxX, row.buttons["backButton"].frame.minX,
+                          "Hide Sidebar is left of the page's buttons")
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No window toolbar")
         // The window's controls, made for the row since they hide with the title bar.
         let close = window.buttons[XCUIIdentifierCloseWindow]
@@ -1506,13 +1511,13 @@ final class AxoUITests: XCTestCase {
         // The buttons at the top: reload (the sidebar's top row's, or above the page the control
         // bar's, #170) and Hide Sidebar, both 36 pt glass in line with the window's controls.
         let top = app.buttons["reloadButton"].frame
-        let trailing = app.buttons["hideSidebarButton"].frame
+        let toggle = app.buttons["hideSidebarButton"].frame
         let leading = app.buttons[inSidebar ? "downloadsButton" : "settingsButton"].frame
         let newSpace = app.buttons["newSpaceButton"].frame
         let dots = app.descendants(matching: .any)["spaceDots"].frame
         let context = "\(appearance), navigation bar \(placement)"
         XCTAssertEqual(top.height, 36, accuracy: 1, "Reload's glass, \(context)")
-        XCTAssertEqual(trailing.height, 36, accuracy: 1, "Hide Sidebar's glass, \(context)")
+        XCTAssertEqual(toggle.height, 36, accuracy: 1, "Hide Sidebar's glass, \(context)")
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow].frame
         XCTAssertEqual(close.midY, top.midY, accuracy: 1.5, "The top lines up with the window's controls, \(context)")
         for (name, frame) in [("The footer's leading button", leading), ("New Space", newSpace)] {
@@ -1526,7 +1531,7 @@ final class AxoUITests: XCTestCase {
         // top's buttons from its top, center to edge.
         let toolbarInset = top.midY - window.minY
         XCTAssertEqual(toolbarInset, 26, accuracy: 1, "The top's buttons are centered 26 pt down, \(context)")
-        XCTAssertEqual(trailing.midY - window.minY, toolbarInset, accuracy: 1, "The top's buttons line up, \(context)")
+        XCTAssertEqual(toggle.midY - window.minY, toolbarInset, accuracy: 1, "The top's buttons line up, \(context)")
         XCTAssertEqual(window.maxY - leading.midY, toolbarInset, accuracy: 1, "Bottom inset, \(context)")
         XCTAssertEqual(leading.midX - window.minX, toolbarInset, accuracy: 1, "Leading inset, \(context)")
 
@@ -1796,7 +1801,7 @@ final class AxoUITests: XCTestCase {
         sidebar.staticTexts["Mail"].rightClick()
         // Scoped to the window: the Tabs menu in the menu bar also has "Pin Tab".
         app.windows.firstMatch.menuItems["Pin Tab"].click()
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         // ⌘W on the unpinned tab archives it; ⇧⌘T brings it back.
         sidebar.staticTexts["Article"].click()
@@ -1808,7 +1813,7 @@ final class AxoUITests: XCTestCase {
         // ⌘W on the pinned tab unloads it but keeps it pinned.
         sidebar.staticTexts["Mail"].click()
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].exists)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].exists)
         XCTAssertTrue(sidebar.staticTexts["Mail"].waitForExistence(timeout: 5))
     }
 
@@ -1832,7 +1837,7 @@ final class AxoUITests: XCTestCase {
         let contextMenu = app.windows.firstMatch
         contextMenu.menuItems["Move to Folder"].hover()
         contextMenu.menuItems["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
         XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5))
 
         // Collapsing the folder hides the tab inside it.
@@ -2003,7 +2008,7 @@ final class AxoUITests: XCTestCase {
         AxoUITests.openPage("data:text/html,<title>Harbor</title><a href='http://127.0.0.1:9/far'>Far away</a>", in: app)
         XCTAssertTrue(sidebar.staticTexts["Harbor"].waitForExistence(timeout: 10))
         app.typeKey("p", modifierFlags: [.command, .control])
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         let link = app.webViews.firstMatch.links["Far away"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
@@ -2125,7 +2130,7 @@ final class AxoUITests: XCTestCase {
 
         // ⌃⌘P pins it.
         app.typeKey("p", modifierFlags: [.command, .control])
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         // Tabs › Move to Folder › New Folder… moves it into a new folder.
         app.menuBars.menuBarItems["Tabs"].click()
@@ -2137,8 +2142,13 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Alpha"].exists)
 
-        // Folder rows can be selected, so folder commands work from the menu bar.
+        // A click anywhere on a folder's row closes it (its tab goes out of view) and opens it.
         sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForNonExistence(timeout: 5), "A click closes the folder")
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Another opens it")
+
+        // Folder rows are selected by the click too, so folder commands work from the menu bar.
         app.menuBars.menuBarItems["Tabs"].click()
         let rename = app.menuBars.menuItems["Rename Folder…"]
         XCTAssertTrue(rename.isEnabled, "A selected folder enables its commands")

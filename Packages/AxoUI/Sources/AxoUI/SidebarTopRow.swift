@@ -54,17 +54,18 @@ struct SidebarTopRow: View {
                     .opacity(showsWindowControls ? 1 : 0)
                     .allowsHitTesting(showsWindowControls)
                     .accessibilityHidden(!showsWindowControls)
+                // Right after the window's controls, as in Arc, with the page's buttons at the end.
+                let title = isFloating ? "Keep Sidebar Shown" : "Hide Sidebar"
+                Button(title, systemImage: "sidebar.left", action: toggleSidebar)
+                    .modifier(SidebarGlassButtonStyle())
+                    .help(title)
+                    .accessibilityIdentifier(isFloating ? "keepSidebarShownButton" : "hideSidebarButton")
                 Spacer(minLength: 0)
                 if showsNavigation {
                     BackForwardCapsule(model: model)
                     ReloadButton(model: model)
                         .modifier(SidebarGlassButtonStyle())
                 }
-                let title = isFloating ? "Keep Sidebar Shown" : "Hide Sidebar"
-                Button(title, systemImage: "sidebar.left", action: toggleSidebar)
-                    .modifier(SidebarGlassButtonStyle())
-                    .help(title)
-                    .accessibilityIdentifier(isFloating ? "keepSidebarShownButton" : "hideSidebarButton")
             }
             .padding(.trailing, Self.trailingPadding)
         }

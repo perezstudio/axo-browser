@@ -103,6 +103,18 @@ struct FolderModelTests {
         #expect(describe(model.pinnedTree) == ["Inner[a]"])
     }
 
+    /// A click on a folder's row closes an open folder and opens a closed one.
+    @Test func togglingAFolderOpensAndClosesIt() async throws {
+        await model.createFolder(named: "Work")
+        let work = try folder(named: "Work")
+        #expect(work.isExpanded)
+
+        await model.toggleFolderExpanded(work.id)
+        #expect(try folder(named: "Work").isExpanded == false)
+        await model.toggleFolderExpanded(work.id)
+        #expect(try folder(named: "Work").isExpanded)
+    }
+
     @Test func folderMenusListFoldersByDepthAndExcludeAFoldersOwnSubtree() async throws {
         await model.createFolder(named: "Outer")
         let outer = try folder(named: "Outer")

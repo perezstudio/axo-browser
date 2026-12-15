@@ -137,6 +137,27 @@ struct KeyboardAccessTests {
         _ = d
     }
 
+    /// Hiding a Space's pinned tabs under its name takes them out of the keyboard's order, says
+    /// so to VoiceOver, and showing them puts them back; another Space's are untouched.
+    @Test func hidingPinnedTabsTakesThemOutOfTheOrder() async throws {
+        let a = try await open("a"), b = try await open("b")
+        await model.setPinned(true, tabID: a.id)
+        let space = try #require(model.space)
+        #expect(model.visibleTabOrder.map(name) == ["a", "b"])
+
+        model.togglePinnedCollapsed(space.id)
+        #expect(model.isPinnedCollapsed(space.id))
+        #expect(model.visibleTabOrder.map(name) == ["b"])
+        #expect(announcements.messages.last == "Pinned tabs hidden")
+        #expect(!model.isPinnedCollapsed(UUID()), "Only that Space's are hidden")
+
+        model.togglePinnedCollapsed(space.id)
+        #expect(!model.isPinnedCollapsed(space.id))
+        #expect(model.visibleTabOrder.map(name) == ["a", "b"])
+        #expect(announcements.messages.last == "Pinned tabs shown")
+        _ = b
+    }
+
     // MARK: Acting on the selection
 
     @Test func pinningTheSelectedTabToggles() async throws {

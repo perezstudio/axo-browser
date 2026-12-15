@@ -148,6 +148,48 @@ struct PageLayerTests {
         }
     }
 
+    /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
+    /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
+    /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row
+    /// follows the pinned tabs with only its hairline's room between them.
+    @Test func theSidebarListDrawsNoHighlightOfItsOwn() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+
+        func tables(in view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables(in:))
+        }
+        let before = model.selectedTabID
+        await model.openTab(url: URL(string: "data:text/html,<title>Highlight</title>")!)
+        let tabID = model.selectedTabID != before ? model.selectedTabID : nil
+        try await Self.waitUntil("the sidebar's list has no highlight of its own") {
+            let lists = tables(in: sidebar.viewController.view)
+            return !lists.isEmpty && lists.allSatisfy { $0.selectionHighlightStyle == .none }
+        }
+        // The new tab is the last row (new tabs go at the end of the tabs section).
+        let list = try #require(tables(in: sidebar.viewController.view).first)
+        try await Self.waitUntil("the new tab's row is 40 pt tall") {
+            list.numberOfRows > 0 && abs(list.rect(ofRow: list.numberOfRows - 1).height - 40) < 0.5
+        }
+        // Pinned, it leaves the tabs: the pinned rows and New Tab's row (with the hairline at its
+        // top, 16 pt) follow each other with no gap between sections, as in Arc.
+        if let tabID {
+            await model.setPinned(true, tabID: tabID)
+            try await Self.waitUntil("New Tab's row follows the pinned tab's with no gap") {
+                // Rows with no height are the list's section headers.
+                let rows = (0..<list.numberOfRows).map { list.rect(ofRow: $0) }.filter { $0.height > 0 }
+                // The Space's name, the pinned tab, then New Tab's taller row.
+                guard rows.count >= 3 else { return false }
+                return rows[2].minY == rows[1].maxY && abs(rows[2].height - (40 + 16)) < 0.5
+            }
+        }
+        if let tabID { await model.closeTab(tabID) }
+    }
+
     /// The sidebar's top row draws the window's own controls (its title bar is hidden); each is
     /// aimed at its window, so a click on a window in the background never closes, minimizes,
     /// or zooms the key one.

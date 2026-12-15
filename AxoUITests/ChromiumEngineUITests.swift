@@ -623,7 +623,7 @@ final class ChromiumEngineUITests: XCTestCase {
             titled: "Home", in: app
         )
         app.typeKey("p", modifierFlags: [.command, .control])
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         clickPage(in: app)
         let peek = app.descendants(matching: .any)["peek"]

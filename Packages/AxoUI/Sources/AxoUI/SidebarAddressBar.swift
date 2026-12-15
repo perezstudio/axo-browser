@@ -55,7 +55,7 @@ struct SidebarAddressBar: View {
                 HStack(spacing: 2) {
                     ExtensionToolbarButtons(model: model, limit: ExtensionToolbarButtons.addressBarLimit)
                         .buttonStyle(.borderless)
-                        .frame(width: Self.extensionButtonWidth, height: FavoritesLayout.tileHeight)
+                        .frame(width: Self.extensionButtonWidth, height: FavoritesLayout.addressBarHeight)
                         .contentShape(.rect)
                 }
                 .padding(.trailing, 6)
@@ -162,7 +162,7 @@ struct SidebarAddressBar: View {
                     .transition(swapTransition(from: .top))
             }
         }
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .clipped()
     }
 
@@ -187,7 +187,7 @@ struct SidebarAddressBar: View {
         }
         .font(.system(size: 14))
         .padding(.horizontal, 12)
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
     }
 
@@ -214,7 +214,7 @@ struct SidebarAddressBar: View {
         // passing under them.
         .padding(.trailing, (isHovering && model.shownPageURL != nil ? 74 : 12) + extensionsWidth)
         // As tall as a favorite's tile.
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
     }
 
@@ -292,7 +292,7 @@ private struct AddressBarField: View {
             .onKeyPress(.upArrow) { model.moveCommandSelection(by: -1); return .handled }
         }
         .padding(.horizontal, 12)
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .addressBarMaterial(raised: true)
         // The page's own loading bar gives way to this one in this mode, so it stays while editing.
         .overlay(alignment: .bottom) { LoadingLine(page: model.selectedPage) }

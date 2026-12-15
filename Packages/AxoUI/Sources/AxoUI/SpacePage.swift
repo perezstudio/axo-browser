@@ -42,6 +42,9 @@ struct SpacePage: View {
                 SidebarSections(model: model, data: data)
             }
         }
+        // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
+        // accent or gray highlight is turned off.
+        .background { ListHighlightRemover().accessibilityHidden(true) }
         // A right-click on the list's empty space (#81): New Tab and Reopen Closed Tab. A plain
         // menu, which rows' own menus override, since the innermost one wins; the list-wide
         // `contextMenu(forSelectionType:)` changed how the list handled clicks and drags (rows
@@ -75,7 +78,8 @@ struct SpacePage: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.bottom, 6)
+            // Arc's room between the favorites and the Space's name.
+            .padding(.bottom, 10)
             .offset(x: favorites.offset)
             .opacity(favorites.isHidden ? 0 : 1)
         }

@@ -79,6 +79,9 @@ public final class BrowserModel {
     /// The folder selected in the sidebar, if a folder row is selected instead of a tab. The
     /// selected tab keeps showing.
     public internal(set) var selectedFolderID: Folder.ID?
+    /// The Spaces whose pinned tabs are hidden under their name in the sidebar, as in Arc. Kept
+    /// while Axo runs, not across launches.
+    public internal(set) var pinnedCollapsedSpaceIDs: Set<Space.ID> = []
     /// A Space waiting to be renamed, which shows the Rename Space sheet.
     public var spaceToRename: Space?
     /// A Space waiting for the person to confirm deleting it.
@@ -1268,6 +1271,28 @@ public final class BrowserModel {
             folders[index].isExpanded = expanded
         }
         await changeFolders("Axo couldn't update the folder.") { try await self.store.setFolderExpanded(expanded, id: id) }
+    }
+
+    /// Whether `spaceID`'s pinned tabs are hidden under its name in the sidebar.
+    public func isPinnedCollapsed(_ spaceID: Space.ID?) -> Bool {
+        spaceID.map(pinnedCollapsedSpaceIDs.contains) ?? false
+    }
+
+    /// Hides `spaceID`'s pinned tabs under its name, or shows them again, as a click on its name
+    /// in the sidebar does, and tells VoiceOver.
+    public func togglePinnedCollapsed(_ spaceID: Space.ID) {
+        if pinnedCollapsedSpaceIDs.remove(spaceID) == nil {
+            pinnedCollapsedSpaceIDs.insert(spaceID)
+            announce("Pinned tabs hidden")
+        } else {
+            announce("Pinned tabs shown")
+        }
+    }
+
+    /// Opens a closed folder or closes an open one, as a click anywhere on its row does.
+    public func toggleFolderExpanded(_ id: Folder.ID) async {
+        guard let folder = folders.first(where: { $0.id == id }) else { return }
+        await setFolderExpanded(!folder.isExpanded, id: id)
     }
 
     /// Moves a tab or folder to the end of a folder (or the top level when `folder` is `nil`).
