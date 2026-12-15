@@ -112,8 +112,7 @@ private struct FavoritesGroup: View {
                 Button { model.select(favorite.id) } label: {
                     TabIcon(image: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)))
                         .frame(width: 28, height: 24)
-                        .background(isSelected ? AnyShapeStyle(.primary.opacity(0.14)) : AnyShapeStyle(.clear),
-                                    in: .rect(cornerRadius: 6))
+                        .background { if isSelected { ActiveSurface(shape: RoundedRectangle(cornerRadius: 6)) } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -542,8 +541,8 @@ private struct TopTab: View {
     private var background: some View {
         let shape = RoundedRectangle(cornerRadius: style == .regular ? 8 : 6)
         if isSelected {
-            // Raised, as the board's selected tab: the page's surface with a small shadow.
-            shape.fill(.background).shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+            // White or dark, as the sidebar's.
+            ActiveSurface(shape: shape)
         } else if style == .regular {
             shape.fill(.primary.opacity(0.1))
                 .overlay { shape.strokeBorder(.primary.opacity(0.26), lineWidth: 0.5) }

@@ -108,8 +108,8 @@ struct FavoritesRowsLayout: Layout {
 }
 
 /// A favorite's tile as Arc draws it: its site's icon on a soft tile a level above the Space's
-/// theme (``SidebarFill``, ``SurfaceFill``), fading brighter under the pointer, and brightest while it's
-/// showing, in a ring of the site's color (``FaviconColor``), with a faint shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
+/// theme (``SidebarFill``, ``SurfaceFill``), fading brighter under the pointer, and on
+/// ``ActiveSurface`` while it's showing, in a ring of the site's color (``FaviconColor``). The live grid and kept Spaces' previews both draw this, so a swipe's
 /// landing doesn't jump.
 struct FavoriteTileFace: View {
     let favicon: PlatformImage?
@@ -120,16 +120,17 @@ struct FavoriteTileFace: View {
     @Environment(\.surfaceTone) private var tone
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let kind: SidebarFill.Kind = isSelected ? .tileSelected : isHovering ? .tileHover : .tile
+        let shape = RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
         icon
             .frame(maxWidth: .infinity)
             .frame(height: FavoritesLayout.tileHeight)
             .background {
-                SurfaceFill(shape: RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous),
-                            level: SidebarFill.level(kind), over: 0)
-                    .animation(FavoritesMotion.hover, value: isHovering)
-                    .shadow(color: .black.opacity(isSelected && !isDark ? 0.10 : 0), radius: 2, y: 1)
+                if isSelected {
+                    ActiveSurface(shape: shape)
+                } else {
+                    SurfaceFill(shape: shape, level: SidebarFill.level(isHovering ? .tileHover : .tile), over: 0)
+                        .animation(FavoritesMotion.hover, value: isHovering)
+                }
             }
             .overlay {
                 if isSelected { ring }
@@ -143,11 +144,11 @@ struct FavoriteTileFace: View {
     }
 
     /// The ring around the favorite showing: its site's color, changed only a little where it
-    /// wouldn't show on the sidebar (the fill already tells the tile apart, so it needn't reach
+    /// wouldn't show on the sidebar or the tile (the fill already tells the tile apart, so it needn't reach
     /// 3:1, which turned orange brown on pale themes), or gray for an icon without one.
     private var ring: some View {
         let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
-        let color = favicon.flatMap(FaviconColor.main(of:)).map { Color(themeColor: $0.marker(on: tone.backdrops, minimumContrast: 1.8)).opacity(0.85) }
+        let color = favicon.flatMap(FaviconColor.main(of:)).map { Color(themeColor: $0.marker(on: tone.backdrops + tone.activeGrounds, minimumContrast: 1.8)).opacity(0.85) }
         return RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
             .strokeBorder(color ?? .primary.opacity(0.4), lineWidth: 2)
             .accessibilityHidden(true)
