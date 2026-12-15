@@ -195,6 +195,7 @@ struct SidebarSections: View {
             // (`testSpaceNameHidesPinnedTabsAndOpensItsMenu`). A drop below the rows lands at the end.
             ForEach([SidebarFooterRoom.id], id: \.self) { _ in
                 SidebarFooterRoom(height: footerHeight)
+                    .moveDisabled(true)
             }
             .sidebarDropTarget(model: model, collection: .tabs, items: [], isEnabled: isLive)
         }
@@ -621,7 +622,9 @@ private struct SidebarFooterRoom: View {
             Color.clear
                 // The list adds its own room around a row's content.
                 .frame(height: max(0, height - SidebarFill.listRowPadding))
+                #if os(macOS)
                 .background { SidebarCaretHider(isGone: true) }
+                #endif
                 .listRowBackground(Color.clear)
                 .selectionDisabled()
                 // SwiftUI gives an empty row an element even when it's hidden, so it says what it
@@ -662,6 +665,29 @@ struct KeptPinnedTabs: View {
     }
 }
 
+/// What the sidebar list's asking to open or close a folder means for the folder. A collapsed one
+/// that keeps tabs in sight (``KeptPinnedTabs``) is open as far as the list knows, so the list can
+/// only ask to close it.
+enum FolderDisclosure {
+    /// Whether the folder should be expanded, or nil to leave it: a click on the (see-through)
+    /// caret of a collapsed folder keeping tabs opens it, but the Left arrow, VoiceOver's collapse,
+    /// and an ⌥-click on a folder around it, which closes every folder inside, change nothing.
+    static func answer(to expanded: Bool, keepsTabs: Bool, isPlainClick: Bool) -> Bool? {
+        guard keepsTabs else { return expanded }
+        return !expanded && isPlainClick ? true : nil
+    }
+
+    static func answer(to expanded: Bool, keepsTabs: Bool) -> Bool? {
+        #if os(macOS)
+        let event = NSApp.currentEvent
+        let isPlainClick = SidebarClick.isClick(event?.type) && event?.modifierFlags.contains(.option) == false
+        #else
+        let isPlainClick = true
+        #endif
+        return answer(to: expanded, keepsTabs: keepsTabs, isPlainClick: isPlainClick)
+    }
+}
+
 /// One level of the pinned section: folders (expandable) and pinned tabs, reorderable.
 struct PinnedLevel: View {
     let model: BrowserModel
@@ -698,9 +724,9 @@ struct PinnedLevel: View {
                     in: children, model: model, splitPanes: splitPanes, selectedTabID: selectedTabID).isEmpty
                 DisclosureGroup(isExpanded: Binding(
                     get: { folder.isExpanded || keepsTabs },
-                    // The list can only ask to close a folder it has open, so then it's a toggle.
                     set: { expanded in
-                        Task { await model.setFolderExpanded(keepsTabs ? true : expanded, id: folder.id) }
+                        guard let expanded = FolderDisclosure.answer(to: expanded, keepsTabs: keepsTabs) else { return }
+                        Task { await model.setFolderExpanded(expanded, id: folder.id) }
                     }
                 )) {
                     if folder.isExpanded {
@@ -725,7 +751,10 @@ struct PinnedLevel: View {
                         .sidebarDraggable(.folder(folder.id), isEnabled: isLive)
                         // The name is the label, so the value can add the item count.
                         .accessibilityLabel(folder.name)
-                        .accessibilityValue(children.count == 1 ? "1 item" : "\(children.count) items")
+                        // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
+                        // as the list does, so its value says it isn't.
+                        .accessibilityValue((children.count == 1 ? "1 item" : "\(children.count) items")
+                            + (keepsTabs ? ", collapsed" : ""))
                         .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
                             Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
                         }

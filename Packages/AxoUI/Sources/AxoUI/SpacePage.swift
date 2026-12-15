@@ -74,6 +74,13 @@ struct SpacePage: View {
                 Button("Reopen Closed Tab") { Task { await model.reopenLastClosedTab() } }
             }
         }
+        // The Right arrow opens the selected folder, also a collapsed one keeping tabs in sight,
+        // which the list has open already (``FolderDisclosure``).
+        .onKeyPress(.rightArrow) {
+            guard isShown, let folder = model.selectedFolder, !folder.isExpanded else { return .ignored }
+            Task { await model.setFolderExpanded(true, id: folder.id) }
+            return .handled
+        }
         .focused(focusedList, equals: space.id)
         // No hover card (#76), nor its picture, while the rows move under the pointer.
         .onScrollPhaseChange { _, phase in

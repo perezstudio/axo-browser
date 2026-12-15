@@ -179,6 +179,27 @@ struct SpaceMarkerTests {
         }
     }
 
+    /// On the plain sidebar too, and on a hovered or selected row's fill, which moves toward the
+    /// icon's own color on some sidebars.
+    @Test func aBrightIconShowsOnHoveredAndSelectedRows() {
+        for hex in ["#2a6f97", "#f2d7c9", "#c0392b", "#a8e6cf", "#3b2a5c", "#f5d547", "#808080", "#ff9ec2"] {
+            let color = ThemeColor(hex: hex)!
+            for isDark in [false, true] {
+                let own = SpaceTheme(colors: [color], mode: isDark ? .dark : .light).resolved(systemIsDark: isDark)
+                for theme in [nil, own] {
+                    let tone = SurfaceTone(theme: theme, systemIsDark: isDark)
+                    let icon = color.brightIcon(on: tone.grounds(upTo: 1), isDark: isDark)
+                    for level in [0, 0.5, 1] {
+                        for ground in tone.grounds(upTo: level) {
+                            #expect(icon.contrast(with: ground) >= 2.9,
+                                    "\(hex), \(isDark ? "dark" : "light"), \(theme == nil ? "plain" : "own theme"), level \(level)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func aBrightIconIsBrighterAndKeepsItsHue() {
         let navy = ThemeColor(hex: "#1f3a5f")!
         let dark = SurfaceTone(theme: nil, systemIsDark: true).backdrops

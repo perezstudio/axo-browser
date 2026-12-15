@@ -136,6 +136,12 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
         RGB(backdrop).mixed(with: cover, amount: opacity(at: level)).themeColor
     }
 
+    /// What an icon may stand on: each of the sidebar's patches, bare and under a fill at `level`.
+    public func grounds(upTo level: Double) -> [ThemeColor] {
+        let opacity = opacity(at: level)
+        return backdrops + backdrops.map { RGB($0).mixed(with: cover, amount: opacity).themeColor }
+    }
+
     /// The lightness a surface at `level` shows on the backdrop, unrounded.
     func shownLightness(at level: Double) -> Double {
         RGB(backdrop).mixed(with: cover, amount: opacity(at: level)).lightness

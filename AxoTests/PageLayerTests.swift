@@ -307,6 +307,11 @@ struct PageLayerTests {
         let split = try #require(Self.splitController(in: window.contentView))
         let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
         if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outline(in view: NSView) -> NSOutlineView? {
+            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
+        }
+        let list = try #require(outline(in: sidebar.viewController.view))
+        let rows = list.numberOfRows - 1 // But for the section's own, with no height.
         let before = model.selectedTabID
         await model.openTab(url: URL(string: "data:text/html,<title>Kept</title>")!)
         let tabID = try #require(model.selectedTabID != before ? model.selectedTabID : nil)
@@ -314,10 +319,6 @@ struct PageLayerTests {
         let folder = try #require(model.folders.first { $0.name == "Ghost" })
         let space = try #require(model.space)
 
-        func outline(in view: NSView) -> NSOutlineView? {
-            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
-        }
-        let list = try #require(outline(in: sidebar.viewController.view))
         /// The rows drawn, top to bottom: none over another, each one the list knows, and as many
         /// as it has.
         func rowsAreSound(count: Int) -> Bool {
@@ -325,14 +326,13 @@ struct PageLayerTests {
                 .sorted { $0.frame.minY < $1.frame.minY }
             return rows.count == count && zip(rows, rows.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY + 0.5 }
         }
-        // The Space's name, the folder, its tab, New Tab, and the footer's room.
-        try await Self.waitUntil("the folder and its tab show") { rowsAreSound(count: 5) }
+        try await Self.waitUntil("the folder and its tab show") { rowsAreSound(count: rows + 2) }
         for _ in 0..<2 {
             model.togglePinnedCollapsed(space.id)
-            try await Self.waitUntil("only the tab is left of the pinned rows") { rowsAreSound(count: 4) }
+            try await Self.waitUntil("only the tab is left of the pinned rows") { rowsAreSound(count: rows + 1) }
             #expect(list.selectedRow == 2, "Its row is the selected one")
             model.togglePinnedCollapsed(space.id)
-            try await Self.waitUntil("the folder comes back") { rowsAreSound(count: 5) }
+            try await Self.waitUntil("the folder comes back") { rowsAreSound(count: rows + 2) }
         }
         await model.deleteFolder(folder.id)
         await model.setPinned(false, tabID: tabID)

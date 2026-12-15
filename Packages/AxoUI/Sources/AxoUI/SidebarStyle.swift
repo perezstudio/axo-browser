@@ -162,8 +162,9 @@ struct SidebarIconColor: ViewModifier {
     private var color: Color? {
         guard let base = model.sidebarColor(of: space, in: environment) else { return nil }
         let isDark = colorScheme == .dark
-        let backdrops = (tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)).backdrops
-        return Color(themeColor: base.brightIcon(on: backdrops, isDark: isDark))
+        // On the sidebar and on a selected row's fill; a hovered one's is between them.
+        let grounds = (tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)).grounds(upTo: SidebarFill.level(.rowSelected))
+        return Color(themeColor: base.brightIcon(on: grounds, isDark: isDark))
     }
 }
 
