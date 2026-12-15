@@ -287,6 +287,12 @@ struct SpaceMenuItems: View {
     let canDelete: Bool
 
     var body: some View {
+        // From the keyboard too (Full Keyboard Access), not only a click on the name.
+        if space.id == model.space?.id, !model.pinnedTree.isEmpty {
+            let isCollapsed = model.isPinnedCollapsed(space.id)
+            Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") { model.togglePinnedCollapsed(space.id) }
+            Divider()
+        }
         Button("Rename…") { model.spaceToRename = space }
         Button("Edit Theme…") { model.beginEditingTheme(for: space.id, in: .sidebar) }
         Button("Delete Space…", role: .destructive) { model.spaceToDelete = space }

@@ -174,7 +174,14 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertTrue(pinned.waitForNonExistence(timeout: 5), "A click hides the pinned tabs")
         name.click()
         XCTAssertTrue(pinned.waitForExistence(timeout: 5), "Another shows them")
+        // The name's context menu does the same, for the keyboard (Full Keyboard Access).
+        choose("Hide Pinned Tabs", on: name, in: app)
+        XCTAssertTrue(pinned.waitForNonExistence(timeout: 5), "Hide Pinned Tabs hides them")
+        choose("Show Pinned Tabs", on: name, in: app)
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5), "Show Pinned Tabs shows them")
 
+        // The ••• button is faded out, not removed, so this checks it opens the menu, not that
+        // hovering shows it (pixels would; checked by hand).
         name.hover()
         let options = sidebar.descendants(matching: .any)["spaceOptionsButton"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
