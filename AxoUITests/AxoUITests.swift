@@ -1508,8 +1508,9 @@ final class AxoUITests: XCTestCase {
     private func checkFooterMatchesToolbar(in app: XCUIApplication, appearance: String, placement: String) {
         let window = app.windows.firstMatch.frame
         let inSidebar = placement == "sidebar"
-        // The buttons at the top: reload (the sidebar's top row's, or above the page the control
-        // bar's, #170) and Hide Sidebar, both 36 pt glass in line with the window's controls.
+        // The buttons at the top: Hide Sidebar, 36 pt glass in line with the window's controls,
+        // and reload: the sidebar's top row's, in the same line, or above the page the control
+        // bar's (#170), which sits inside the page card, 8 pt lower (decided December 2026).
         let top = app.buttons["reloadButton"].frame
         let toggle = app.buttons["hideSidebarButton"].frame
         let leading = app.buttons[inSidebar ? "downloadsButton" : "settingsButton"].frame
@@ -1519,7 +1520,9 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(top.height, 36, accuracy: 1, "Reload's glass, \(context)")
         XCTAssertEqual(toggle.height, 36, accuracy: 1, "Hide Sidebar's glass, \(context)")
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow].frame
-        XCTAssertEqual(close.midY, top.midY, accuracy: 1.5, "The top lines up with the window's controls, \(context)")
+        XCTAssertEqual(close.midY, toggle.midY, accuracy: 1.5, "Hide Sidebar lines up with the window's controls, \(context)")
+        XCTAssertEqual(top.midY - toggle.midY, inSidebar ? 0 : 8, accuracy: 1,
+                       "Reload is in the top row's line, or 8 pt lower in the page card, \(context)")
         for (name, frame) in [("The footer's leading button", leading), ("New Space", newSpace)] {
             XCTAssertEqual(frame.height, 36, accuracy: 1, "\(name) is the toolbar's glass size, \(context)")
             XCTAssertEqual(frame.width, frame.height, accuracy: 1, "\(name) is round, \(context)")
@@ -1529,9 +1532,8 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(dots.midY, leading.midY, accuracy: 1, "The dots line up, \(context)")
         // The footer's buttons sit as far from the window's bottom and leading edges as the
         // top's buttons from its top, center to edge.
-        let toolbarInset = top.midY - window.minY
-        XCTAssertEqual(toolbarInset, 26, accuracy: 1, "The top's buttons are centered 26 pt down, \(context)")
-        XCTAssertEqual(toggle.midY - window.minY, toolbarInset, accuracy: 1, "The top's buttons line up, \(context)")
+        let toolbarInset = toggle.midY - window.minY
+        XCTAssertEqual(toolbarInset, 26, accuracy: 1, "The top row's buttons are centered 26 pt down, \(context)")
         XCTAssertEqual(window.maxY - leading.midY, toolbarInset, accuracy: 1, "Bottom inset, \(context)")
         XCTAssertEqual(leading.midX - window.minX, toolbarInset, accuracy: 1, "Leading inset, \(context)")
 
