@@ -192,8 +192,7 @@ struct ThemeModeButtons: View {
     private func button(_ value: SpaceTheme.Mode, title: String, symbol: String) -> some View {
         let isSelected = mode == value
         return Button { choose(value) } label: {
-            // A labeled icon, with its circle hidden from accessibility: the audit found an
-            // element with no role on the chosen button, where the circle shows.
+            // A labeled icon, with the circle behind the chosen one hidden from accessibility.
             Label(title, systemImage: symbol)
                 .labelStyle(.iconOnly)
                 .font(.system(size: 13, weight: .medium))
@@ -296,6 +295,10 @@ struct ThemeColorPad: View {
                 }
             }
             .accessibilityElement()
+            // A button that selects the color (its default action), so the dot has a role: with
+            // only adjust actions it had none, which the accessibility audit fails.
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selected = index }
             .accessibilityLabel("Theme color \(index + 1)")
             .accessibilityValue(color.spokenName)
             .accessibilityAdjustableAction { direction in
