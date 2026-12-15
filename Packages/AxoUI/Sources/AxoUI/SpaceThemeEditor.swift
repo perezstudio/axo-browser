@@ -192,10 +192,13 @@ struct ThemeModeButtons: View {
     private func button(_ value: SpaceTheme.Mode, title: String, symbol: String) -> some View {
         let isSelected = mode == value
         return Button { choose(value) } label: {
-            Image(systemName: symbol)
+            // A labeled icon, with its circle hidden from accessibility: the audit found an
+            // element with no role on the chosen button, where the circle shows.
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 28, height: 28)
-                .background { Circle().fill(.primary.opacity(isSelected ? 0.12 : 0)) }
+                .background { Circle().fill(.primary.opacity(isSelected ? 0.12 : 0)).accessibilityHidden(true) }
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
