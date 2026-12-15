@@ -149,10 +149,6 @@ struct PageLayerTests {
         }
     }
 
-    /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
-    /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
-    /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row
-    /// follows the pinned tabs with only its hairline's room between them.
     /// A theme's background is one surface: the sidebar and the page card's margin each draw it
     /// the window's size, placed where the window is, so its patches and grain run on across the
     /// sidebar's edge rather than starting again there.
@@ -171,6 +167,8 @@ struct PageLayerTests {
                 + view.subviews.flatMap(materials(in:))
         }
         let content = try #require(window.contentView)
+        // Put the theme back even if the check fails: later tests share this Space.
+        defer { Task { await model.setSpaceTheme(space.id, theme: original) } }
         try await Self.waitUntil("the sidebar's and the margin's backgrounds each cover the whole window") {
             let found = materials(in: content.superview ?? content).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
             guard found.count >= 2 else { return false }
@@ -180,9 +178,12 @@ struct PageLayerTests {
                     && abs(frame.height - content.bounds.height) < 1
             }
         }
-        await model.setSpaceTheme(space.id, theme: original)
     }
 
+    /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
+    /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
+    /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row
+    /// follows the pinned tabs with only its hairline's room between them.
     @Test func theSidebarListDrawsNoHighlightOfItsOwn() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
