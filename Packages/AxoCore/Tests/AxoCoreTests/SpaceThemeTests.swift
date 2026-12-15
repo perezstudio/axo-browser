@@ -135,4 +135,44 @@ struct SpaceThemeTests {
         #expect(inactive.colors[0].contrast(with: material) < active.colors[0].contrast(with: material))
         #expect(textContrast(inactive) >= 4.5)
     }
+
+    /// Hue, saturation, and brightness round-trip through the 8-bit color the theme stores.
+    @Test func colorsConvertToAndFromHueSaturationAndBrightness() {
+        for hex in ["#ff0000", "#00ff00", "#0000ff", "#2a6f97", "#a8432f", "#e1dcf2", "#808080", "#000000", "#ffffff"] {
+            let color = ThemeColor(hex: hex)!
+            let (hue, saturation, brightness) = color.hsb
+            #expect(ThemeColor(hue: hue, saturation: saturation, brightness: brightness) == color, "\(hex)")
+        }
+        #expect(ThemeColor(hue: 0, saturation: 1, brightness: 1).hex == "#ff0000")
+        #expect(ThemeColor(hue: 1.0 / 3, saturation: 1, brightness: 1).hex == "#00ff00")
+        #expect(ThemeColor(hue: 1, saturation: 1, brightness: 1).hex == "#ff0000", "Hue wraps around")
+        #expect(ThemeColor(hue: -1.0 / 3, saturation: 1, brightness: 1).hex == "#0000ff", "Below 0 too")
+        #expect(ThemeColor(hex: "#808080")!.hsb.saturation == 0, "Grays have no saturation")
+    }
+
+    /// The background's mesh: nine points, one theme color in each corner it takes, and every
+    /// point readable, in light and dark and at full transparency.
+    @Test func theMeshBlendsTheColorsAndStaysReadable() {
+        let red = ThemeColor(hex: "#e5484d")!, green = ThemeColor(hex: "#30a46c")!
+        for colors in [[blue], [blue, red], [blue, red, green]] {
+            for mode in [SpaceTheme.Mode.light, .dark] {
+                for transparency in [0.0, 1.0] {
+                    let resolved = SpaceTheme(colors: colors, mode: mode, transparency: transparency).resolved(systemIsDark: false)
+                    #expect(resolved.mesh.count == 9)
+                    let material = resolved.isDark ? SpaceTheme.darkMaterial : SpaceTheme.lightMaterial
+                    let text = resolved.isDark ? SpaceTheme.darkText : SpaceTheme.lightText
+                    for point in resolved.mesh {
+                        let contrast = text.contrast(with: material.mixed(with: point, amount: resolved.colorOpacity))
+                        #expect(contrast >= 4.5, "\(colors.map(\.hex)) \(mode) \(transparency): \(point.hex)")
+                    }
+                }
+            }
+        }
+        let layout = SpaceTheme.meshLayout([blue, red, green], isDark: false)
+        #expect(layout[0] == blue && layout[2] == red && layout[6] == green, "Top left, right, bottom left")
+        let two = SpaceTheme.meshLayout([blue, red], isDark: false)
+        #expect(two[0] == blue && two[8] == red && two[4] == blue.mixed(with: red, amount: 0.5))
+        let one = SpaceTheme.meshLayout([blue], isDark: false)
+        #expect(one[0].luminance > blue.luminance && one[8].luminance < blue.luminance, "Lighter top left, deeper bottom right")
+    }
 }

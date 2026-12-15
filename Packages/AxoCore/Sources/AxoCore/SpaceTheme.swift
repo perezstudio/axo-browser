@@ -139,6 +139,38 @@ nonisolated public struct ThemeColor: Hashable, Sendable {
                           blue: blue + (other.blue - blue) * amount)
     }
 
+    /// A color from hue, saturation, and brightness, each from 0 to 1 (hue wraps around).
+    public init(hue: Double, saturation: Double, brightness: Double) {
+        let hue = (hue - hue.rounded(.down)) * 6
+        let saturation = SpaceTheme.unit(saturation), brightness = SpaceTheme.unit(brightness)
+        let chroma = brightness * saturation
+        let x = chroma * (1 - abs(hue.truncatingRemainder(dividingBy: 2) - 1))
+        let (r, g, b): (Double, Double, Double) = switch Int(hue) % 6 {
+        case 0: (chroma, x, 0)
+        case 1: (x, chroma, 0)
+        case 2: (0, chroma, x)
+        case 3: (0, x, chroma)
+        case 4: (x, 0, chroma)
+        default: (chroma, 0, x)
+        }
+        let m = brightness - chroma
+        self.init(red: r + m, green: g + m, blue: b + m)
+    }
+
+    /// The color's hue, saturation, and brightness, each from 0 to 1. A gray's hue is 0.
+    public var hsb: (hue: Double, saturation: Double, brightness: Double) {
+        let high = max(red, green, blue), low = min(red, green, blue), chroma = high - low
+        guard chroma > 0 else { return (0, 0, high) }
+        var hue = switch high {
+        case red: ((green - blue) / chroma).truncatingRemainder(dividingBy: 6)
+        case green: (blue - red) / chroma + 2
+        default: (red - green) / chroma + 4
+        }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return (hue, chroma / high, high)
+    }
+
     /// White.
     public static let white = ThemeColor(red: 1, green: 1, blue: 1)
     /// Black.
@@ -174,6 +206,9 @@ nonisolated public struct ResolvedSpaceTheme: Hashable, Sendable {
     public var colorOpacity: Double
     /// The grain layer's opacity, from 0 to 1.
     public var grainOpacity: Double
+    /// The colors of a 3 × 3 mesh, row by row from the top left, that blends the theme's colors
+    /// as soft patches, as Arc's backgrounds do; each point is readable as ``colors`` are.
+    public var mesh: [ThemeColor] = []
 }
 
 extension SpaceTheme {
@@ -234,8 +269,37 @@ extension SpaceTheme {
             isDark: isDark,
             colors: drawn,
             colorOpacity: colorOpacity,
-            grainOpacity: grain * Self.mostGrainOpacity * (increaseContrast ? 0.5 : 1)
+            grainOpacity: grain * Self.mostGrainOpacity * (increaseContrast ? 0.5 : 1),
+            mesh: Self.meshLayout(stops, isDark: isDark).map(readable)
         )
+    }
+
+    /// The mesh's points for the theme's colors, before they're made readable: one color is
+    /// lighter at the top left and deeper at the bottom right; two meet along a diagonal; three
+    /// take the top left, the right, and the bottom left, blending in the middle.
+    static func meshLayout(_ colors: [ThemeColor], isDark: Bool) -> [ThemeColor] {
+        func mix(_ a: ThemeColor, _ b: ThemeColor) -> ThemeColor { a.mixed(with: b, amount: 0.5) }
+        switch colors.count {
+        case 0:
+            return []
+        case 1:
+            let base = colors[0]
+            let light = base.mixed(with: .white, amount: isDark ? 0.12 : 0.3)
+            let deep = base.mixed(with: .black, amount: isDark ? 0.2 : 0.08)
+            return [light, light, base,
+                    light, base, base,
+                    base, base, deep]
+        case 2:
+            let (a, b) = (colors[0], colors[1])
+            return [a, a, mix(a, b),
+                    a, mix(a, b), b,
+                    mix(a, b), b, b]
+        default:
+            let (a, b, c) = (colors[0], colors[1], colors[2])
+            return [a, a, b,
+                    a, mix(mix(a, b), c), b,
+                    c, c, b]
+        }
     }
 
     /// The color mixed toward `base` (white for a light theme, black for a dark one) only as

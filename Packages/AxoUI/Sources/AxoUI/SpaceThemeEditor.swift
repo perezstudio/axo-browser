@@ -2,39 +2,42 @@ import AxoCore
 import SwiftUI
 
 #if os(macOS)
-/// Edits the Space theme in ``BrowserModel/themeEditing`` (#137): presets (System, the
-/// system's material, first), up to three colors, the appearance, transparency, and grain. The
-/// window shows each change at once; Done keeps it and Cancel (or Esc) puts the old theme back.
+/// Edits the Space theme in ``BrowserModel/themeEditing`` (#137), as Arc's color picker does:
+/// the appearance (Automatic, Light, Dark) as three icons, a pad showing the theme where each
+/// color is a dot to drag (around the pad changes its hue, out from the middle its saturation),
+/// − and + for one to three colors, the presets in a row, a wavy grain slider whose waves grow
+/// with the grain, and a dial for transparency. The window shows each change at once; Done keeps
+/// it and Cancel (or Esc) puts the old theme back.
 struct SpaceThemeEditor: View {
     let model: BrowserModel
+    /// The dot last touched, which a click on the pad moves and − removes.
+    @State private var selectedColor = 0
+    @Environment(\.colorScheme) private var colorScheme
 
     private var draft: SpaceTheme? { model.themeEditing?.draft }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 14) {
             Text(title)
                 .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            ThemePresetGrid(selection: draft) { model.previewTheme($0) }
-            if let draft {
-                Divider()
-                colorControls(draft)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Appearance")
-                        .accessibilityHidden(true)
-                    Picker("Appearance", selection: Binding(get: { draft.mode }, set: { mode in update { $0.mode = mode } })) {
-                        Text("Automatic").tag(SpaceTheme.Mode.automatic)
-                        Text("Light").tag(SpaceTheme.Mode.light)
-                        Text("Dark").tag(SpaceTheme.Mode.dark)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityIdentifier("themeModePicker")
+            ThemeModeButtons(mode: draft?.mode, isEnabled: draft != nil) { mode in update { $0.mode = mode } }
+            ThemeColorPad(theme: draft, selected: $selectedColor, systemIsDark: colorScheme == .dark) { colors in
+                if var theme = draft {
+                    theme.setColors(colors)
+                    model.previewTheme(theme)
+                } else {
+                    model.previewTheme(SpaceTheme(colors: colors))
                 }
-                slider("Transparency", value: Binding(get: { draft.transparency }, set: { value in update { $0.transparency = value } }),
-                       identifier: "themeTransparencySlider", low: "Solid", high: "See-through")
-                slider("Grain", value: Binding(get: { draft.grain }, set: { value in update { $0.grain = value } }),
-                       identifier: "themeGrainSlider", low: "None", high: "Most")
+            }
+            colorCountButtons
+            ThemePresetRow(selection: draft) { model.previewTheme($0) }
+            if let draft {
+                HStack(spacing: 16) {
+                    WavyGrainSlider(value: Binding(get: { draft.grain }, set: { value in update { $0.grain = value } }))
+                    TransparencyDial(value: Binding(get: { draft.transparency }, set: { value in update { $0.transparency = value } }))
+                }
             }
             HStack {
                 Spacer()
@@ -47,7 +50,7 @@ struct SpaceThemeEditor: View {
             }
         }
         .padding(16)
-        .frame(width: 300)
+        .frame(width: 320)
         .onExitCommand { finish(save: false) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("spaceThemeEditor")
@@ -68,94 +71,239 @@ struct SpaceThemeEditor: View {
         model.closeThemeEditor(save: save)
     }
 
-    /// The colors, each with the system's color picker, and buttons to add and remove one.
-    private func colorControls(_ theme: SpaceTheme) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Colors")
-                .accessibilityHidden(true)
-            colorRow(theme)
-        }
-    }
-
-    private func colorRow(_ theme: SpaceTheme) -> some View {
-        HStack(spacing: 8) {
-            ForEach(Array(theme.colors.enumerated()), id: \.offset) { index, color in
-                ColorPicker("Theme color \(index + 1)", selection: Binding(
-                    get: { Color(themeColor: color) },
-                    set: { picked in
-                        update { theme in
-                            var colors = theme.colors
-                            colors[index] = ThemeColor(color: picked)
-                            theme.setColors(colors)
-                        }
-                    }
-                ), supportsOpacity: false)
-                .labelsHidden()
-                .accessibilityLabel("Theme color \(index + 1)")
-                .accessibilityValue(color.spokenName)
-                .accessibilityIdentifier("themeColor\(index + 1)")
-            }
-            Spacer()
+    /// − and +, centered under the pad, as Arc has them: + adds a color a third of the way
+    /// around the hue circle from the last (or the first color, for the system's material), and
+    /// − removes the dot last touched.
+    private var colorCountButtons: some View {
+        HStack(spacing: 24) {
             Button {
-                update { theme in theme.setColors(theme.colors + [theme.colors.last ?? .white]) }
+                guard let theme = draft, theme.colors.count > 1 else { return }
+                var colors = theme.colors
+                colors.remove(at: min(selectedColor, colors.count - 1))
+                selectedColor = min(selectedColor, colors.count - 1)
+                update { $0.setColors(colors) }
             } label: {
-                Image(systemName: "plus")
+                Image(systemName: "minus").frame(width: 24, height: 24).contentShape(.rect)
             }
-            .disabled(theme.colors.count >= SpaceTheme.maxColors)
-            .help("Add Color")
-            .accessibilityLabel("Add Color")
-            .accessibilityIdentifier("themeAddColorButton")
-            Button {
-                update { theme in theme.setColors(Array(theme.colors.dropLast())) }
-            } label: {
-                Image(systemName: "minus")
-            }
-            .disabled(theme.colors.count <= 1)
+            .disabled((draft?.colors.count ?? 0) <= 1)
             .help("Remove Color")
             .accessibilityLabel("Remove Color")
             .accessibilityIdentifier("themeRemoveColorButton")
-        }
-    }
-
-    /// A labeled slider from 0 to 1 that VoiceOver reads as a percentage.
-    private func slider(_ title: String, value: Binding<Double>, identifier: String, low: String, high: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .accessibilityHidden(true)
-            HStack(spacing: 6) {
-                // The ends' names are for sight; VoiceOver reads the value as a percentage.
-                Text(low).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-                // The slider's own label is its accessibility label (another would be read twice).
-                Slider(value: value, in: 0...1) { Text(title) }
-                    .labelsHidden()
-                    .accessibilityValue("\(Int((value.wrappedValue * 100).rounded())) percent")
-                    .accessibilityIdentifier(identifier)
-                Text(high).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            Button {
+                let colors = ThemePadGeometry.adding(to: draft?.colors ?? [])
+                selectedColor = colors.count - 1
+                if draft == nil { model.previewTheme(SpaceTheme(colors: colors)) } else { update { $0.setColors(colors) } }
+            } label: {
+                Image(systemName: "plus").frame(width: 24, height: 24).contentShape(.rect)
             }
+            .disabled((draft?.colors.count ?? 0) >= SpaceTheme.maxColors)
+            .help("Add Color")
+            .accessibilityLabel("Add Color")
+            .accessibilityIdentifier("themeAddColorButton")
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
     }
 }
 
-/// System and the presets as round swatches; the chosen one has a ring. Choosing a preset
-/// keeps the draft's transparency and grain.
-struct ThemePresetGrid: View {
+/// Where a theme color sits on the pad, and the color at a place on it: the hue goes around the
+/// pad's middle (red at the right, then counterclockwise, as the color wheel does) and the
+/// saturation out from it. A color's brightness doesn't change by dragging, so a dragged color
+/// keeps how light or deep it was.
+nonisolated enum ThemePadGeometry {
+    /// How far from the middle a fully saturated color sits, as a share of half the pad's side.
+    static let reach = 0.82
+    /// The brightness a color dragged out of gray takes, if it had too little to show a hue.
+    static let leastBrightness = 0.35
+
+    /// The dot's place for `color`, from 0 to 1 across and down the pad.
+    static func point(for color: ThemeColor) -> CGPoint {
+        let (hue, saturation, _) = color.hsb
+        let angle = hue * 2 * .pi, radius = saturation * reach / 2
+        return CGPoint(x: 0.5 + cos(angle) * radius, y: 0.5 - sin(angle) * radius)
+    }
+
+    /// The color at `point` (0 to 1 across and down), keeping `color`'s brightness.
+    static func color(at point: CGPoint, keeping color: ThemeColor) -> ThemeColor {
+        let dx = point.x - 0.5, dy = 0.5 - point.y
+        var hue = atan2(dy, dx) / (2 * .pi)
+        if hue < 0 { hue += 1 }
+        let saturation = min(1, (dx * dx + dy * dy).squareRoot() / (reach / 2))
+        let brightness = max(color.hsb.brightness, saturation > 0.05 ? leastBrightness : 0)
+        return ThemeColor(hue: hue, saturation: saturation, brightness: brightness)
+    }
+
+    /// The colors with one more: a third of the way around the hue circle from the last, as
+    /// saturated and bright; for none, a soft blue.
+    static func adding(to colors: [ThemeColor]) -> [ThemeColor] {
+        guard let last = colors.last else { return [ThemeColor(hex: "#7aa7e0")!] }
+        let (hue, saturation, brightness) = last.hsb
+        return colors + [ThemeColor(hue: hue + 1.0 / 3, saturation: max(saturation, 0.35), brightness: max(brightness, leastBrightness))]
+    }
+
+    /// The color with its hue turned by `steps` twenty-fourths of the circle, for the keyboard
+    /// and VoiceOver.
+    static func turningHue(_ color: ThemeColor, by steps: Int) -> ThemeColor {
+        let (hue, saturation, brightness) = color.hsb
+        return ThemeColor(hue: hue + Double(steps) / 24, saturation: max(saturation, 0.1), brightness: max(brightness, leastBrightness))
+    }
+
+    /// The color with its saturation changed by `steps` tenths, for the keyboard and VoiceOver.
+    static func changingSaturation(_ color: ThemeColor, by steps: Int) -> ThemeColor {
+        let (hue, saturation, brightness) = color.hsb
+        return ThemeColor(hue: hue, saturation: saturation + Double(steps) / 10, brightness: max(brightness, leastBrightness))
+    }
+}
+
+/// Automatic, Light, and Dark as three icons; the chosen one sits in a soft circle.
+struct ThemeModeButtons: View {
+    let mode: SpaceTheme.Mode?
+    let isEnabled: Bool
+    let choose: (SpaceTheme.Mode) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            button(.automatic, title: "Automatic", symbol: "sparkles")
+            button(.light, title: "Light", symbol: "sun.max")
+            button(.dark, title: "Dark", symbol: "moon")
+        }
+        .disabled(!isEnabled)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Appearance")
+        .accessibilityIdentifier("themeModePicker")
+    }
+
+    private func button(_ value: SpaceTheme.Mode, title: String, symbol: String) -> some View {
+        let isSelected = mode == value
+        return Button { choose(value) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
+                .background { Circle().fill(.primary.opacity(isSelected ? 0.12 : 0)) }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? .primary : .secondary)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("themeMode\(title)")
+    }
+}
+
+/// The pad: the theme itself, as the window draws it, with a dot for each color to drag. A click
+/// on the pad moves the dot last touched there; with the system's material, it starts a theme
+/// with the color clicked.
+struct ThemeColorPad: View {
+    let theme: SpaceTheme?
+    @Binding var selected: Int
+    let systemIsDark: Bool
+    let setColors: ([ThemeColor]) -> Void
+    /// The color a drag started from, so a drag keeps that color's brightness throughout.
+    @State private var dragOrigin: ThemeColor?
+
+    static let side: CGFloat = 288
+
+    var body: some View {
+        let resolved = theme?.resolved(systemIsDark: systemIsDark)
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                if let resolved {
+                    SpaceThemeBackground(theme: resolved)
+                } else {
+                    Rectangle().fill(.quaternary)
+                }
+                if let theme {
+                    ForEach(Array(theme.colors.enumerated()), id: \.offset) { index, color in
+                        dot(color, index: index, in: theme, size: size)
+                    }
+                }
+            }
+            .contentShape(.rect)
+            .gesture(SpatialTapGesture().onEnded { tap in
+                let point = CGPoint(x: tap.location.x / size.width, y: tap.location.y / size.height)
+                guard var colors = theme?.colors else {
+                    setColors([ThemePadGeometry.color(at: point, keeping: ThemeColor(hue: 0, saturation: 0, brightness: 0.85))])
+                    return
+                }
+                let index = min(selected, colors.count - 1)
+                colors[index] = ThemePadGeometry.color(at: point, keeping: colors[index])
+                setColors(colors)
+            })
+        }
+        .frame(width: Self.side, height: Self.side)
+        .clipShape(.rect(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.separator, lineWidth: 0.5) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Colors")
+        .accessibilityIdentifier("themeColorPad")
+    }
+
+    private func dot(_ color: ThemeColor, index: Int, in theme: SpaceTheme, size: CGSize) -> some View {
+        let place = ThemePadGeometry.point(for: color)
+        let isSelected = index == selected
+        func set(_ new: ThemeColor) {
+            var colors = theme.colors
+            colors[index] = new
+            setColors(colors)
+        }
+        return Circle()
+            .fill(Color(themeColor: color))
+            .frame(width: 26, height: 26)
+            .overlay { Circle().strokeBorder(.white, lineWidth: 3) }
+            .shadow(color: .black.opacity(isSelected ? 0.35 : 0.2), radius: isSelected ? 4 : 2, y: 1)
+            .scaleEffect(isSelected ? 1.1 : 1)
+            .position(x: place.x * size.width, y: place.y * size.height)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                selected = index
+                let origin = dragOrigin ?? color
+                dragOrigin = origin
+                let point = CGPoint(x: drag.location.x / size.width, y: drag.location.y / size.height)
+                set(ThemePadGeometry.color(at: point, keeping: origin))
+            }.onEnded { _ in dragOrigin = nil })
+            .focusable()
+            .onMoveCommand { direction in
+                selected = index
+                switch direction {
+                case .left: set(ThemePadGeometry.turningHue(color, by: -1))
+                case .right: set(ThemePadGeometry.turningHue(color, by: 1))
+                case .up: set(ThemePadGeometry.changingSaturation(color, by: 1))
+                case .down: set(ThemePadGeometry.changingSaturation(color, by: -1))
+                @unknown default: break
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Theme color \(index + 1)")
+            .accessibilityValue(color.spokenName)
+            .accessibilityAdjustableAction { direction in
+                selected = index
+                switch direction {
+                case .increment: set(ThemePadGeometry.turningHue(color, by: 1))
+                case .decrement: set(ThemePadGeometry.turningHue(color, by: -1))
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "More Saturated") { set(ThemePadGeometry.changingSaturation(color, by: 1)) }
+            .accessibilityAction(named: "Less Saturated") { set(ThemePadGeometry.changingSaturation(color, by: -1)) }
+            .accessibilityIdentifier("themeColor\(index + 1)")
+    }
+}
+
+/// System and the presets in one row of swatches; the chosen one has a ring. Choosing a preset
+/// keeps the draft's transparency, grain, and appearance.
+struct ThemePresetRow: View {
     let selection: SpaceTheme?
     let choose: (SpaceTheme?) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 8), count: 6), alignment: .leading, spacing: 8) {
-            swatch(title: "System", isSelected: selection == nil, fill: AnyShapeStyle(.quaternary)) { choose(nil) }
+        HStack(spacing: 4) {
+            ThemePresetSwatch(title: "System", isSelected: selection == nil, fill: AnyShapeStyle(.quaternary)) { choose(nil) }
                 .accessibilityIdentifier("themePresetSystem")
             ForEach(ThemePreset.allCases) { preset in
-                let theme = preset.theme
-                let isSelected = selection?.colors == theme.colors
-                swatch(title: preset.title, isSelected: isSelected, fill: fill(for: theme)) {
-                    var chosen = theme
-                    if let selection {
-                        chosen.transparency = selection.transparency
-                        chosen.grain = selection.grain
-                    }
-                    choose(chosen)
+                ThemePresetSwatch(title: preset.title, isSelected: selection?.colors == preset.theme.colors,
+                                  fill: ThemePresetSwatch.fill(for: preset.theme)) {
+                    choose(ThemePreset.chosen(preset, keeping: selection))
                 }
                 .accessibilityIdentifier("themePreset\(preset.title)")
             }
@@ -163,22 +311,167 @@ struct ThemePresetGrid: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Presets")
     }
+}
 
-    private func fill(for theme: SpaceTheme) -> AnyShapeStyle {
+/// Grain as a wavy line, as Arc draws it: the waves grow with the grain, and the part before the
+/// thumb is drawn stronger. VoiceOver and UI tests see a slider.
+struct WavyGrainSlider: View {
+    @Binding var value: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width, height = proxy.size.height
+            let thumbX = 4 + value * (width - 8)
+            ZStack(alignment: .leading) {
+                WaveShape(amplitude: 1 + value * 5)
+                    .stroke(.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                WaveShape(amplitude: 1 + value * 5)
+                    .stroke(.primary.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .mask(alignment: .leading) { Rectangle().frame(width: thumbX) }
+                Capsule()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .frame(width: 8, height: height)
+                    .position(x: thumbX, y: height / 2)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                value = min(1, max(0, (drag.location.x - 4) / (width - 8)))
+            })
+        }
+        .frame(height: 34)
+        .accessibilityRepresentation {
+            Slider(value: $value, in: 0...1) { Text("Grain") }
+                .accessibilityValue("\(Int((value * 100).rounded())) percent")
+        }
+        .accessibilityIdentifier("themeGrainSlider")
+        .help("Grain")
+    }
+}
+
+/// A sine wave across its rect, `amplitude` points high.
+nonisolated struct WaveShape: Shape {
+    var amplitude: Double
+
+    var animatableData: Double {
+        get { amplitude }
+        set { amplitude = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let wavelength = 18.0
+        let middle = rect.midY
+        path.move(to: CGPoint(x: rect.minX, y: middle))
+        var x = rect.minX
+        while x <= rect.maxX {
+            path.addLine(to: CGPoint(x: x, y: middle + sin((x - rect.minX) / wavelength * 2 * .pi) * amplitude))
+            x += 1
+        }
+        return path
+    }
+}
+
+/// Transparency as a dial, as Arc draws its knob: a ring of ticks and a marker that turns from
+/// the lower left (solid) round to the lower right (most see-through). Dragging up or right turns
+/// it up. VoiceOver and UI tests see a slider.
+struct TransparencyDial: View {
+    @Binding var value: Double
+    /// The value when a drag started.
+    @State private var dragStart: Double?
+
+    /// The marker's angle at 0 and 1, in degrees clockwise from the top.
+    static let range = -135.0...135.0
+
+    var body: some View {
+        let angle = Angle.degrees(Self.range.lowerBound + value * (Self.range.upperBound - Self.range.lowerBound))
+        ZStack {
+            Circle()
+                .stroke(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 6]))
+            Circle()
+                .fill(.secondary.opacity(0.35))
+                .padding(9)
+            Capsule()
+                .fill(.white)
+                .frame(width: 4, height: 9)
+                .offset(y: -22)
+                .rotationEffect(angle)
+        }
+        .frame(width: 52, height: 52)
+        .contentShape(.circle)
+        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+            let start = dragStart ?? value
+            dragStart = start
+            value = min(1, max(0, start + (drag.translation.width - drag.translation.height) / 160))
+        }.onEnded { _ in dragStart = nil })
+        .accessibilityRepresentation {
+            Slider(value: $value, in: 0...1) { Text("Transparency") }
+                .accessibilityValue("\(Int((value * 100).rounded())) percent")
+        }
+        .accessibilityIdentifier("themeTransparencySlider")
+        .help("Transparency")
+    }
+}
+
+/// System and the presets as round swatches in a grid (the New Space sheet); the chosen one has
+/// a ring. Choosing a preset keeps the draft's transparency and grain.
+struct ThemePresetGrid: View {
+    let selection: SpaceTheme?
+    let choose: (SpaceTheme?) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 8), count: 6), alignment: .leading, spacing: 8) {
+            ThemePresetSwatch(title: "System", isSelected: selection == nil, fill: AnyShapeStyle(.quaternary)) { choose(nil) }
+                .accessibilityIdentifier("themePresetSystem")
+            ForEach(ThemePreset.allCases) { preset in
+                ThemePresetSwatch(title: preset.title, isSelected: selection?.colors == preset.theme.colors,
+                                  fill: ThemePresetSwatch.fill(for: preset.theme)) {
+                    choose(ThemePreset.chosen(preset, keeping: selection))
+                }
+                .accessibilityIdentifier("themePreset\(preset.title)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Presets")
+    }
+}
+
+extension ThemePreset {
+    /// The preset's theme, keeping what the person set on the theme before it: transparency,
+    /// grain, and appearance.
+    static func chosen(_ preset: ThemePreset, keeping current: SpaceTheme?) -> SpaceTheme {
+        var chosen = preset.theme
+        if let current {
+            chosen.transparency = current.transparency
+            chosen.grain = current.grain
+            chosen.mode = current.mode
+        }
+        return chosen
+    }
+}
+
+/// A round swatch for a preset (or System), with a ring while it's chosen.
+struct ThemePresetSwatch: View {
+    let title: String
+    let isSelected: Bool
+    let fill: AnyShapeStyle
+    let action: () -> Void
+
+    static func fill(for theme: SpaceTheme) -> AnyShapeStyle {
         let colors = theme.colors.map(Color.init(themeColor:))
         return colors.count == 1 ? AnyShapeStyle(colors[0]) : AnyShapeStyle(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
     }
 
-    private func swatch(title: String, isSelected: Bool, fill: AnyShapeStyle, action: @escaping () -> Void) -> some View {
+    var body: some View {
         Button(action: action) {
             Circle()
                 .fill(fill)
                 .overlay { Circle().strokeBorder(.separator, lineWidth: 0.5) }
-                .frame(width: 22, height: 22)
+                .frame(width: 20, height: 20)
                 .overlay {
                     if isSelected { Circle().strokeBorder(.primary, lineWidth: 2).padding(-3) }
                 }
-                .frame(width: 30, height: 30)
+                .frame(width: 25, height: 28)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)

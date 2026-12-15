@@ -81,7 +81,7 @@ final class SpaceThemeUITests: XCTestCase {
         grain.adjust(toNormalizedSliderPosition: 0.5)
         XCTAssertEqual(grain.normalizedSliderPosition, 0.5, accuracy: 0.05)
         editor.buttons["themeAddColorButton"].click()
-        XCTAssertTrue(editor.colorWells["themeColor2"].waitForExistence(timeout: 5), "Up to three colors make a gradient")
+        XCTAssertTrue(editor.descendants(matching: .any)["themeColor2"].waitForExistence(timeout: 5), "Up to three colors, each a dot on the pad")
 
         // Cancel puts the old look back.
         editor.buttons["themeCancelButton"].click()

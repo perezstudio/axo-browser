@@ -90,15 +90,15 @@ extension View {
 }
 
 /// A resolved theme's layers: the system's behind-window material in the theme's appearance,
-/// the color (or gradient) over it as solid as the transparency allows, and a tiled grain
-/// texture, pre-rendered once, so it costs nothing while scrolling or resizing.
+/// the colors over it as soft patches (``ThemeMesh``) as solid as the transparency allows, and a
+/// tiled grain texture, pre-rendered once, so it costs nothing while scrolling or resizing.
 struct SpaceThemeBackground: View {
     let theme: ResolvedSpaceTheme
 
     var body: some View {
         ZStack {
             ThemeMaterial(isDark: theme.isDark)
-            fill.opacity(theme.colorOpacity)
+            ThemeMesh(theme: theme).opacity(theme.colorOpacity)
             if theme.grainOpacity > 0 {
                 Image(decorative: ThemeGrain.image, scale: 2)
                     .resizable(resizingMode: .tile)
@@ -108,14 +108,27 @@ struct SpaceThemeBackground: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var fill: some View {
-        let colors = theme.colors.map(Color.init(themeColor:))
-        if colors.count == 1 {
-            colors[0]
+/// A theme's colors blended as soft patches, as Arc's backgrounds are: a 3 × 3 mesh gradient of
+/// ``ResolvedSpaceTheme/mesh``, its inner points a little off the grid so the patches don't line
+/// up. A mesh is drawn once and scaled, like any gradient, so it costs nothing per frame.
+struct ThemeMesh: View {
+    let theme: ResolvedSpaceTheme
+
+    /// Where the mesh's points sit, row by row from the top left.
+    static let points: [SIMD2<Float>] = [
+        [0, 0], [0.55, 0], [1, 0],
+        [0, 0.42], [0.58, 0.46], [1, 0.55],
+        [0, 1], [0.45, 1], [1, 1],
+    ]
+
+    var body: some View {
+        let colors = theme.mesh.map(Color.init(themeColor:))
+        if colors.count == Self.points.count {
+            MeshGradient(width: 3, height: 3, points: Self.points, colors: colors, smoothsColors: true)
         } else {
-            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+            (colors.first ?? .clear)
         }
     }
 }
@@ -134,15 +147,8 @@ struct FloatingThemeGlass: View {
         ZStack {
             WithinWindowMaterial(isDark: theme?.isDark)
             if let theme {
-                let colors = theme.colors.map(Color.init(themeColor:))
-                Group {
-                    if colors.count == 1 {
-                        colors[0]
-                    } else {
-                        LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-                    }
-                }
-                .opacity(reduceTransparency ? 1 : Self.tintOpacity)
+                ThemeMesh(theme: theme)
+                    .opacity(reduceTransparency ? 1 : Self.tintOpacity)
             }
         }
     }
