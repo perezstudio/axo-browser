@@ -13,6 +13,8 @@ public struct BrowserCommands: Commands {
 
     /// The front window's model, or the one whose command bar has the keyboard (#87).
     private var model: BrowserModel? { focusedModel ?? CommandPanelFocus.shared.model }
+    /// Whether downloads show in the Library, for Show and Hide Downloads.
+    private var isLibraryOnDownloads: Bool { model?.library.isOpen == true && model?.library.section == .downloads }
 
     /// Creates the browser commands.
     public init() {}
@@ -102,12 +104,16 @@ public struct BrowserCommands: Commands {
                 guard let model else { return }
                 if model.library.isOpen { model.hideLibrary() } else { model.showLibrary() }
             }
-            .keyboardShortcut("l", modifiers: [.command, .shift])
+            // Not ⇧⌘L: Bitwarden's extension fills in passwords with it, and Axo's menus win.
+            .keyboardShortcut("l", modifiers: [.command, .control])
             .disabled(model == nil)
             Button("Show Archived Tabs") { model?.showLibrary(.archive) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model == nil)
-            Button(model?.isShowingDownloads == true ? "Hide Downloads" : "Show Downloads") { model?.isShowingDownloads.toggle() }
+            // In the Library with the navigation bar in the sidebar, or a list above the page.
+            Button(model?.isShowingDownloads == true || isLibraryOnDownloads ? "Hide Downloads" : "Show Downloads") {
+                if isLibraryOnDownloads { model?.hideLibrary() } else { model?.isShowingDownloads.toggle() }
+            }
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .disabled(model == nil)
             Button("Customize This Site…") { model?.customizeCurrentSite() }

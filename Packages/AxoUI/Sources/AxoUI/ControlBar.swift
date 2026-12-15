@@ -46,6 +46,8 @@ struct ControlBar: View {
                 if showsWindowControls || isSidebarHidden {
                     WindowControls()
                         .frame(width: WindowControls.size.width, height: WindowControls.size.height)
+                        // The Library draws its own at the window's edge while this bar is out of the way.
+                        .modifier(LibrarySidebarFade(library: model.library))
                         .padding(.leading, WindowControls.leading - Self.horizontalPadding)
                         .padding(.trailing, 6)
                 }

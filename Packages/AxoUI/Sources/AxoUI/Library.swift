@@ -42,7 +42,23 @@ public final class LibraryState {
     /// Whether it's open. A swipe counts once it lands.
     public private(set) var isOpen = false
     /// How far it's in, from 0 (away) to 1 (open), under the fingers during a swipe.
-    private(set) var progress: Double = 0
+    ///
+    /// Observation tells a view of a change before the new value is stored. With other updates
+    /// waiting, SwiftUI may draw them at that moment, reading the old value and watching for the
+    /// next change, so it missed this one: the Library stayed off screen. The count, raised once
+    /// the value is stored, has such a view read it again.
+    private(set) var progress: Double {
+        get {
+            _ = progressChanges
+            return storedProgress
+        }
+        set {
+            storedProgress = newValue
+            progressChanges &+= 1
+        }
+    }
+    private var storedProgress: Double = 0
+    private var progressChanges = 0
     /// Whether it's drawn: from the first movement in until it has slid away.
     private(set) var isPresented = false
 
@@ -168,12 +184,19 @@ nonisolated enum LibrarySearch {
 extension BrowserModel {
     /// Opens the Library, on `section` or the one used last.
     public func showLibrary(_ section: LibrarySection? = nil) {
+        // First run covers the window, and a page filling the screen has no room beside it.
+        guard firstRun == nil, fullscreenTabID == nil else { return }
         if let section { library.section = section }
         let wasOpen = library.isOpen
         library.settle(open: true)
         guard !wasOpen else { return }
         if peek != nil { closePeek() }
         hideTabPreview()
+        // Popovers hang from what it covers.
+        isShowingDownloads = false
+        isShowingSiteSettings = false
+        isShowingConnectionInfo = false
+        isShowingSummary = false
         // The pages beside it no longer get what's typed.
         shownPageIDs.forEach(resignPageFocus)
         announce("Library, \(library.section.title)")
@@ -181,7 +204,11 @@ extension BrowserModel {
 
     /// Closes the Library, giving the page focus unless something else is about to take it.
     public func hideLibrary(focusingPage: Bool = true) {
-        guard library.isOpen else { return }
+        guard library.isOpen else {
+            // Partway in, from a swipe nothing finished.
+            if library.progress > 0 { library.settle(open: false) }
+            return
+        }
         library.settle(open: false)
         if focusingPage { focusPage() }
     }
@@ -209,5 +236,7 @@ extension BrowserModel {
         }
         await restoreTab(tab.id)
         hideLibrary()
+        // Choosing the tab closed the Library already; its page takes what's typed next.
+        focusPage()
     }
 }

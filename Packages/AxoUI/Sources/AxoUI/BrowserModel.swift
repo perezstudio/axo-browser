@@ -800,7 +800,6 @@ public final class BrowserModel {
     /// filled, #84).
     private func show(_ target: Space, selectingTab: Bool = true) async throws {
         hideTabPreview()
-        hideLibrary(focusingPage: false)
         // The old Space's list may never say its scrolling stopped once it's hidden.
         isSidebarScrolling = false
         spaceBeingShown = target.id
@@ -918,7 +917,9 @@ public final class BrowserModel {
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
         hideTabPreview()
-        // The page chosen shows, not the Library beside it.
+        // The page chosen shows, not the Library beside it, and gets back the keyboard the
+        // Library took from it.
+        let leavesLibrary = library.isOpen
         hideLibrary(focusingPage: false)
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
@@ -947,6 +948,7 @@ public final class BrowserModel {
         if previous != id { onTabEvent?(.activated(id, previous: previous)) }
         rememberFocusedPane()
         activateSelectedTab()
+        if leavesLibrary { focusPage() }
     }
 
     /// Asks the pool for the selected tab's page, so its state is ready for the toolbar.

@@ -128,11 +128,17 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             idleTimer?.cancel()
+            // Taken away in the middle of a swipe (the tabs moved to the top, a page filled the
+            // screen): the Library never stays partway in. Not during SwiftUI's update.
+            guard let drag, !drag.didLift else { return }
+            self.drag = nil
+            let library = model.library
+            Task { library.settle(open: library.isOpen) }
         }
 
         /// Follows a swipe that begins over this view, consuming its events (and the momentum
         /// after the fingers lift); passes every other event on.
-        private func handle(_ event: NSEvent) -> NSEvent? {
+        func handle(_ event: NSEvent) -> NSEvent? {
             if var undecided = pending {
                 if event.phase.contains(.changed) {
                     undecided.distance += fingerDelta(event)
@@ -250,6 +256,8 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         private func begin(_ event: NSEvent) -> NSEvent? {
             guard let view, let window = view.window, event.window === window,
                   view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
+                  // First run covers the sidebar, but not its scroll events.
+                  model.firstRun == nil,
                   // The sidebar's is under the open Library, which has its own.
                   model.library.isOpen == (state == nil),
                   let swipe = startingSwipe,

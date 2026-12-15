@@ -113,7 +113,7 @@ The boards: Settings, Extensions window, iCloud sync.
 
 The boards: Downloads and empty states, History and mini windows, First run, New Space and profile, Import from another browser, Error pages and warnings, Page full screen, File panels, Screen Time limits, Picture in Picture.
 
-- [ ] **The Library.** The area before the first Space, as in Arc, with only Downloads, Spaces, and History/Archived Tabs (asked for December 2026). Decided: a swipe right past the first Space or ⇧⌘L opens it; it opens on the section used last; archived tabs come from every Space, with a filter, and go back to their own; the footer's Downloads button stays; the Archived Tabs sheet goes; no deleting history until #59. One PR per step:
+- [ ] **The Library.** The area before the first Space, as in Arc, with only Downloads, Spaces, and History/Archived Tabs (asked for December 2026). Decided: a swipe right past the first Space or ⌃⌘L opens it; it opens on the section used last; archived tabs come from every Space, with a filter, and go back to their own; a box in the footer opens it, in place of the footer's Downloads button; the Archived Tabs sheet goes; no deleting history until #59. One PR per step:
   - [x] The Library itself, with Downloads and Archived Tabs.
   - [ ] Spaces: a board of columns in each Space's colors; click a tab to go to it, drag columns to reorder, + for a new Space.
   - [ ] History beside the archive (the current profile's, each page once, by day, with search), and downloads remembered after quitting (local only).

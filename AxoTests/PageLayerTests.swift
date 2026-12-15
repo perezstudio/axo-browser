@@ -348,8 +348,8 @@ struct PageLayerTests {
     }
 
     /// The list runs under the floating footer, but what's at the footer's buttons is the buttons,
-    /// to VoiceOver and to the popovers that hang from them: while it was the list, the Downloads
-    /// list and the theme editor were on screen but not in the accessibility tree. The address
+    /// to VoiceOver and to the popovers that hang from them: while it was the list, the theme
+    /// editor was on screen but not in the accessibility tree. The address
     /// bar is still read first.
     @Test func theFootersButtonsAreFoundOverTheListUnderThem() async throws {
         let model = try #require(AppEnvironment.browserModel)
@@ -369,21 +369,12 @@ struct PageLayerTests {
             identifier(window.accessibilityHitTest(NSPoint(x: window.frame.minX + x, y: window.frame.minY + y)))
         }
         // The middle of the footer's first button, 8 pt from the window's edges and 36 pt across.
-        try await Self.waitUntil("the Downloads button is found") { identifier(x: 26, y: 26) == "downloadsButton" }
+        try await Self.waitUntil("the Library button is found") { identifier(x: 26, y: 26) == "libraryButton" }
 
         func popover() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && value("accessibilityRole", of: $0) as? String == NSAccessibility.Role.popover.rawValue }
         }
-        defer {
-            model.isShowingDownloads = false
-            model.closeThemeEditor(save: false)
-        }
-        model.isShowingDownloads = true
-        try await Self.waitUntil("the Downloads list hangs from its button") {
-            identifier(value("accessibilityParent", of: popover())) == "downloadsButton"
-        }
-        model.isShowingDownloads = false
-        try await Self.waitUntil("the Downloads list closes") { popover() == nil }
+        defer { model.closeThemeEditor(save: false) }
         model.beginEditingTheme(for: try #require(model.space).id, in: .sidebar)
         /// Whether `object`'s accessibility parents lead to the window, so it's in the tree.
         func isInTree(_ object: Any?) -> Bool {
@@ -527,7 +518,7 @@ struct PageLayerTests {
         await model.openTab(url: URL(string: "data:text/html,<title>Library%20page</title><body>page")!)
         let tabID = try #require(model.selectedTabID)
         // One to list, archived in this Space.
-        await model.openTab(url: URL(string: "https://archived.example/")!)
+        await model.openTab(url: URL(string: "data:text/html,<title>Archived</title>")!)
         await model.closeTab(try #require(model.selectedTabID))
         model.select(tabID)
         try await Self.waitUntil("the page is in the window") { Self.pageFrame(in: window) != nil }
@@ -553,12 +544,22 @@ struct PageLayerTests {
         let place = field.convert(field.bounds, to: nil)
         #expect(place.minX > 100 && place.maxX < aside.minX)
         #expect(window.frame.height - place.midY < 40)
+        try await Self.waitUntil("what's typed searches") { field.currentEditor() != nil }
 
         model.hideLibrary()
         try await Self.waitUntil("the page is back, and the Library gone") {
             Self.pageFrame(in: window) == before && !fields(in: content).contains { $0.placeholderString == "Search Archived Tabs" }
         }
         await model.closeTab(tabID)
+    }
+
+    /// With the navigation bar in the sidebar, Show Downloads opens the Library on them.
+    @Test func downloadsShowInTheLibrary() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        model.isShowingDownloads = true
+        try await Self.waitUntil("the Library shows downloads") { model.library.isOpen && model.library.section == .downloads }
+        #expect(!model.isShowingDownloads)
+        model.hideLibrary()
     }
 
     /// The shown page's frame in window coordinates.

@@ -107,6 +107,23 @@ struct PinningAndArchiveTests {
         #expect(try await found("50%") == ["50% blue"], "% is text, not a wildcard")
         #expect(try await found("_").isEmpty)
         #expect(try await found("\\").isEmpty)
+        let german = try await store.openTab(url: url("uns"), title: "Über uns", in: space.id)
+        try await store.archiveTab(id: german.id, at: Date(timeIntervalSince1970: 9))
+        #expect(try await found("ÜBER") == ["Über uns"])
+        #expect(try await found("uber") == ["Über uns"], "Accents don't matter either")
+    }
+
+    /// A tab archived or restored in any Space is a change.
+    @Test func theArchiveCanBeWatched() async throws {
+        let other = try await store.createSpace(name: "Other", profileID: space.profileID)
+        let tab = try await store.openTab(url: url("a"), title: "a", in: other.id)
+        var states = store.observeArchive().makeAsyncIterator()
+        #expect(try await states.next() == ArchiveState(count: 0, latest: nil))
+        let date = Date(timeIntervalSince1970: 100)
+        try await store.archiveTab(id: tab.id, at: date)
+        #expect(try await states.next() == ArchiveState(count: 1, latest: date))
+        try await store.restoreTab(id: tab.id)
+        #expect(try await states.next() == ArchiveState(count: 0, latest: nil))
     }
 
     @Test func archivedTabsLeaveTheSidebarAndRestoreAtTheEnd() async throws {

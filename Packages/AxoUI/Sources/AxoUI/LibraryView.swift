@@ -15,7 +15,8 @@ struct LibraryLayer: View {
     let sidebarWidth: CGFloat
     /// Whether it reaches the window's top, with no toolbar above it.
     let reachesTop: Bool
-    /// Whether it draws the window's controls: while it covers the sidebar's.
+    /// Whether it draws the window's controls: whenever there's no toolbar, and they'd be in
+    /// what it covers or moves aside.
     let showsWindowControls: Bool
     /// The section it opens on, kept across launches.
     @AppStorage("librarySection") private var lastSection = LibrarySection.archive
@@ -31,14 +32,43 @@ struct LibraryLayer: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        // Around the `if`, so it's there before the Library opens: made in the update that starts
-        // the slide, it read where the Library was and never moved.
         .modifier(LibrarySlide(library: library, width: width))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .ignoresSafeArea(.container, edges: reachesTop ? .vertical : .bottom)
         .allowsHitTesting(library.isPresented)
         .onAppear { library.section = lastSection }
         .onChange(of: library.section) { lastSection = library.section }
+    }
+}
+
+/// Opens the Library from the left of the sidebar's footer, with the navigation bar in the
+/// sidebar: a box in a glass circle like the footer's others, tinted while downloads run. The
+/// Library's back button takes its place.
+struct LibraryButton: View {
+    let model: BrowserModel
+
+    var body: some View {
+        let active = model.pool.downloads.activeCount
+        Button {
+            model.showLibrary()
+        } label: {
+            Label("Library", axoSymbol: "shippingbox")
+                .foregroundStyle(active > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        }
+        .modifier(SidebarGlassButtonStyle())
+        .help(active > 0 ? "Library (\(Self.value(activeDownloads: active)))" : "Library")
+        .accessibilityLabel("Library")
+        .accessibilityValue(Self.value(activeDownloads: active))
+        .accessibilityIdentifier("libraryButton")
+    }
+
+    /// What VoiceOver reads after "Library": how many downloads run.
+    static func value(activeDownloads count: Int) -> String {
+        switch count {
+        case 0: ""
+        case 1: "1 download in progress"
+        default: "\(count) downloads in progress"
+        }
     }
 }
 
@@ -55,7 +85,7 @@ private struct LibrarySlide: ViewModifier {
     }
 }
 
-/// Fades the sidebar's content, not its background, as the Library comes in over it, and takes it
+/// Fades the sidebar's content (or a bar's window controls), not its background, as the Library comes in over it, and takes it
 /// out of reach while the Library is open.
 struct LibrarySidebarFade: ViewModifier {
     let library: LibraryState
@@ -89,6 +119,17 @@ struct LibraryPageShift: ViewModifier {
                 }
             }
             .offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth))
+    }
+}
+
+/// Keeps a notice centered over the part of the page the Library leaves in view.
+struct LibraryNoticeShift: ViewModifier {
+    let library: LibraryState
+    let canvas: ThemeCanvas
+    let sidebarWidth: CGFloat
+
+    func body(content: Content) -> some View {
+        content.offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth) / 2)
     }
 }
 
@@ -189,8 +230,10 @@ private struct LibraryRailButton: View {
 /// A section's top row, a search field and what filters or clears the list, in line with the
 /// window's controls.
 private struct LibraryHeader<Accessory: View>: View {
+    let library: LibraryState
     let prompt: String
     @Binding var query: String
+    @FocusState private var isFocused: Bool
     @ViewBuilder let accessory: Accessory
 
     var body: some View {
@@ -199,6 +242,7 @@ private struct LibraryHeader<Accessory: View>: View {
                 Image(axoSymbol: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
+                    .focused($isFocused)
                     .accessibilityLabel(prompt)
                     .accessibilityIdentifier("librarySearchField")
             }
@@ -209,6 +253,8 @@ private struct LibraryHeader<Accessory: View>: View {
         }
         .padding(.trailing, SidebarFill.rowInset)
         .frame(height: SidebarTopRow.height)
+        // Once it's open (a swipe that goes back never takes the keyboard), what's typed searches.
+        .onChange(of: library.isOpen, initial: true) { if library.isOpen { isFocused = true } }
     }
 }
 
@@ -240,7 +286,7 @@ private struct LibraryDownloads: View {
         let downloads = model.pool.downloads
         let items = downloads.items.filter { Self.matches(query, filename: $0.filename, source: $0.sourceURL) }
         VStack(spacing: 0) {
-            LibraryHeader(prompt: "Search Downloads", query: $query) {
+            LibraryHeader(library: model.library, prompt: "Search Downloads", query: $query) {
                 Button("Clear") { downloads.clearInactive() }
                     .disabled(downloads.items.allSatisfy(\.isActive))
                     .help("Clear finished downloads from the list")
@@ -275,18 +321,19 @@ private struct LibraryArchive: View {
     /// The Space shown alone, or nil for all of them.
     @State private var spaceID: Space.ID?
     @State private var tabs: [AxoCore.Tab]?
+    /// What's in the archive now; a change reads the list again.
+    @State private var archive: ArchiveState?
 
     /// What the list depends on: read again when any of it changes.
     private struct Request: Equatable {
         let query: String
         let spaceID: Space.ID?
-        /// Closing or reopening a tab changes these.
-        let openTabs: [AxoCore.Tab.ID]
+        let archive: ArchiveState?
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            LibraryHeader(prompt: "Search Archived Tabs", query: $query) {
+            LibraryHeader(library: model.library, prompt: "Search Archived Tabs", query: $query) {
                 if model.spaces.count > 1 {
                     Picker("Space", selection: $spaceID) {
                         Text("All Spaces").tag(Space.ID?.none)
@@ -305,10 +352,18 @@ private struct LibraryArchive: View {
                 Spacer()
             }
         }
-        .task(id: Request(query: query, spaceID: spaceID, openTabs: model.tabs.map(\.id))) {
+        .task(id: Request(query: query, spaceID: spaceID, archive: archive)) {
             let found = await model.archivedTabs(matching: query, in: spaceID)
             // Only the newest request's answer counts.
             if !Task.isCancelled { tabs = found }
+        }
+        // Tabs closed, reopened, or archived for their age, in any Space.
+        .task {
+            do {
+                for try await state in model.store.observeArchive() { archive = state }
+            } catch {
+                // The list stays as it was read.
+            }
         }
         // Its Space was deleted.
         .onChange(of: model.spaces.map(\.id)) { _, ids in

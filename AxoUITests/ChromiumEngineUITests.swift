@@ -218,15 +218,10 @@ final class ChromiumEngineUITests: XCTestCase {
     /// cancelled, or still running (whose status reads "5 bytes of 5 bytes").
     @MainActor
     private func assertDownloadListed(_ filename: String, in app: XCUIApplication) {
-        let downloadsButton = app.buttons["downloadsButton"]
-        XCTAssertTrue(downloadsButton.waitForExistence(timeout: 15))
-        // The footer's Downloads is always there (#67); "None" changes once the download arrives.
-        expectation(for: NSPredicate(format: "value != 'None'"), evaluatedWith: downloadsButton)
-        waitForExpectations(timeout: 15)
-        downloadsButton.click()
+        app.typeKey("l", modifierFlags: [.command, .option])
         let rows = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'downloadRow' AND label CONTAINS %@", filename))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "The list names the file")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), "The list names the file")
         let finished = rows.matching(NSPredicate(
             format: "NOT (label CONTAINS 'Failed' OR label CONTAINS 'Cancelled' OR label CONTAINS ' of ')"
         )).firstMatch

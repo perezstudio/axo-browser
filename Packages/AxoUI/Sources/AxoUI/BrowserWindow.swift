@@ -161,7 +161,7 @@ public struct BrowserWindow: View {
             // field can take focus.
             if model.fullscreenTabID == nil {
                 LibraryLayer(model: model, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth,
-                             reachesTop: hidesToolbar, showsWindowControls: sidebarReplacesToolbar)
+                             reachesTop: hidesToolbar, showsWindowControls: hidesToolbar)
             }
             // A tab row's hover card (#76), over everything but first run, taking no clicks.
             TabPreviewLayer(model: model)
@@ -332,11 +332,14 @@ public struct BrowserWindow: View {
                     dismissFloatingSidebar()
                 }
             }
-            // Something the sidebar shows, opened from a menu (View › Show Downloads, Site
-            // Settings) while the sidebar is hidden, brings the card in to show it.
+            .onChange(of: model.isShowingDownloads) { showDownloadsInLibrary() }
+            // Something the sidebar shows, opened from a menu (Site Settings) while the sidebar
+            // is hidden, brings the card in to show it.
             .onChange(of: FloatingSidebar.isHolding(model)) {
+                showDownloadsInLibrary()
                 // Above the page, the control bar shows Downloads, Site Settings, and the summary
                 // itself; the card isn't brought in there.
+                if FloatingSidebar.isHolding(model) { model.hideLibrary(focusingPage: false) }
                 if FloatingSidebar.isHolding(model), floatsSidebar, navigationBarPlacement == .sidebar {
                     isSidebarFloating = true
                 } else {
@@ -344,6 +347,8 @@ public struct BrowserWindow: View {
                 }
             }
             .onChange(of: model.fullscreenTabID) { dismissFloatingSidebar() }
+            // The Library takes its place, and it never hears the pointer leave.
+            .onChange(of: model.library.isOpen) { if model.library.isOpen { dismissFloatingSidebar() } }
             .onChange(of: isSidebarFloating) { model.isFloatingSidebarShown = isSidebarFloating }
     }
 
@@ -461,7 +466,11 @@ public struct BrowserWindow: View {
                 }
             }
             // Notices for actions with no other visible result, at the page's bottom.
-            .overlay(alignment: .bottom) { NoticeView(model: model) }
+            .overlay(alignment: .bottom) {
+                // Over the part of the page the Library leaves in view.
+                NoticeView(model: model)
+                    .modifier(LibraryNoticeShift(library: model.library, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth))
+            }
             .modifier(PageTranslationTask(model: model))
             // Site Settings hangs from the sidebar's address bar; when that isn't on screen
             // (hidden, or the sidebar collapsed), from the top of the page instead.
@@ -558,6 +567,14 @@ public struct BrowserWindow: View {
     /// bar's menus and closed it.
     private static var isMenuOpen: Bool {
         RunLoop.main.currentMode == .eventTracking
+    }
+
+    /// With no downloads button above the page to hang the list from, downloads show in the
+    /// Library (View › Show Downloads, the command bar).
+    private func showDownloadsInLibrary() {
+        guard model.isShowingDownloads, hidesToolbar, navigationBarPlacement == .sidebar else { return }
+        model.isShowingDownloads = false
+        model.showLibrary(.downloads)
     }
 
     /// Takes the floating sidebar away at once, forgetting where the pointer was: a removed

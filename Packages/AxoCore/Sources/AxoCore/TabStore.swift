@@ -582,22 +582,39 @@ public final class TabStore: Sendable {
     }
 
     /// The most recently archived tabs of every Space, or of one, with every word of `query`
-    /// somewhere in their title or address, at most `limit`.
+    /// somewhere in their title or address, whatever its case and accents, at most `limit`.
     public func archivedTabs(matching query: String, in spaceID: Space.ID? = nil, limit: Int) async throws -> [Tab] {
-        try await database.writer.read { db in
+        let words = query.split(whereSeparator: \.isWhitespace)
+        return try await database.writer.read { db in
             var request = Tab.filter(Tab.Columns.archivedAt != nil)
             if let spaceID { request = request.filter(Tab.Columns.spaceID == spaceID) }
-            for word in query.split(whereSeparator: \.isWhitespace) {
-                // Typed % and _ are text, not wildcards.
-                let escaped = word.replacing("\\", with: "\\\\").replacing("%", with: "\\%").replacing("_", with: "\\_")
-                let pattern = "%\(escaped)%"
-                request = request.filter(Tab.Columns.title.like(pattern, escape: "\\") || Tab.Columns.url.like(pattern, escape: "\\"))
+            request = request.order(Tab.Columns.archivedAt.desc, Tab.Columns.id)
+            guard !words.isEmpty else { return try request.limit(limit).fetchAll(db) }
+            // Compared here, not with LIKE, which ignores case only in ASCII. One at a time, so
+            // it stops once it has enough.
+            var found: [Tab] = []
+            let tabs = try request.fetchCursor(db)
+            while found.count < limit, let tab = try tabs.next() {
+                let address = tab.url.absoluteString
+                if words.allSatisfy({ tab.title.localizedStandardContains($0) || address.localizedStandardContains($0) }) {
+                    found.append(tab)
+                }
             }
-            return try request
-                .order(Tab.Columns.archivedAt.desc, Tab.Columns.id)
-                .limit(limit)
-                .fetchAll(db)
+            return found
         }
+    }
+
+    /// Watches the archive of every Space: a new value whenever a tab joins or leaves it.
+    public func observeArchive() -> AsyncValueObservation<ArchiveState> {
+        ValueObservation
+            .tracking { db in
+                let archived = Tab.filter(Tab.Columns.archivedAt != nil)
+                return ArchiveState(
+                    count: try archived.fetchCount(db),
+                    latest: try archived.select(max(Tab.Columns.archivedAt), as: Date.self).fetchOne(db))
+            }
+            .removeDuplicates()
+            .values(in: database.writer)
     }
 
     /// Puts an archived tab back at the end of its section and marks it active.

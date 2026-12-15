@@ -83,6 +83,7 @@ nonisolated enum AxoSymbols {
         "puzzlepiece.extension": "extension",
         "rectangle.split.1x2": "split-horizontal",
         "rectangle.split.2x1": "split-view",
+        "shippingbox": "package-box",
         "sidebar.left": "sidebar",
         "slider.horizontal.3": "action-settings",
         "sparkles": "sparkles",
