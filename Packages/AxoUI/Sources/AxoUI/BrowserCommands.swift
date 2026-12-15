@@ -98,7 +98,13 @@ public struct BrowserCommands: Commands {
             Button("Show Extensions") { model?.isShowingExtensions = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(model?.extensionManagement == nil)
-            Button("Show Archived Tabs") { model?.isShowingArchive = true }
+            Button(model?.library.isOpen == true ? "Hide Library" : "Show Library") {
+                guard let model else { return }
+                if model.library.isOpen { model.hideLibrary() } else { model.showLibrary() }
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(model == nil)
+            Button("Show Archived Tabs") { model?.showLibrary(.archive) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model == nil)
             Button(model?.isShowingDownloads == true ? "Hide Downloads" : "Show Downloads") { model?.isShowingDownloads.toggle() }
@@ -246,9 +252,12 @@ public struct BrowserCommands: Commands {
             .disabled(model?.peek == nil)
             // A menu shortcut, so Esc works even while the page in Peek has keyboard focus.
             // Off while the command bar is open, so Esc still closes the bar first.
-            Button("Close Peek") { model?.closePeek() }
+            // The Library's too, in the same item: they're never open together.
+            Button(model?.library.isOpen == true ? "Close Library" : "Close Peek") {
+                if model?.library.isOpen == true { model?.hideLibrary() } else { model?.closePeek() }
+            }
                 .keyboardShortcut(.escape, modifiers: [])
-                .disabled(model?.peek == nil || model?.isCommandBarVisible == true)
+                .disabled((model?.peek == nil && model?.library.isOpen != true) || model?.isCommandBarVisible == true)
             Divider()
             Button("Add Split View") { model?.beginSplitWithNewTab() }
                 .keyboardShortcut("=", modifiers: [.control, .shift])

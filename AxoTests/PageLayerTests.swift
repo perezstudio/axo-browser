@@ -519,6 +519,48 @@ struct PageLayerTests {
         }
     }
 
+    /// The Library comes in over the sidebar and the page slides right for it, whole: it keeps
+    /// its size, so nothing on it lays out again. Closing puts both back.
+    @Test func theLibrarySlidesThePageAsideWithoutResizingIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: URL(string: "data:text/html,<title>Library%20page</title><body>page")!)
+        let tabID = try #require(model.selectedTabID)
+        // One to list, archived in this Space.
+        await model.openTab(url: URL(string: "https://archived.example/")!)
+        await model.closeTab(try #require(model.selectedTabID))
+        model.select(tabID)
+        try await Self.waitUntil("the page is in the window") { Self.pageFrame(in: window) != nil }
+        let before = try #require(Self.pageFrame(in: window))
+
+        model.showLibrary(.archive)
+        try await Self.waitUntil("the page slid aside") { (Self.pageFrame(in: window)?.minX ?? 0) > before.minX + 40 }
+        var last = CGRect.zero
+        try await Self.waitUntil("it stopped moving") {
+            defer { last = Self.pageFrame(in: window) ?? .zero }
+            return Self.pageFrame(in: window) == last
+        }
+        let aside = try #require(Self.pageFrame(in: window))
+        #expect(aside.size == before.size)
+        #expect(aside.minY == before.minY)
+        #expect(model.library.isOpen && model.arePagesCovered)
+        // Its search field is in the window, at the top beside the window's controls.
+        func fields(in view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
+        }
+        let content = try #require(window.contentView)
+        let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search Archived Tabs" })
+        let place = field.convert(field.bounds, to: nil)
+        #expect(place.minX > 100 && place.maxX < aside.minX)
+        #expect(window.frame.height - place.midY < 40)
+
+        model.hideLibrary()
+        try await Self.waitUntil("the page is back, and the Library gone") {
+            Self.pageFrame(in: window) == before && !fields(in: content).contains { $0.placeholderString == "Search Archived Tabs" }
+        }
+        await model.closeTab(tabID)
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {

@@ -1945,6 +1945,56 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Mail"].waitForExistence(timeout: 5))
     }
 
+    /// The Library (⇧⌘A, ⇧⌘L): finds a closed tab and puts it back, and Esc, its back button, and
+    /// a click on the page close it.
+    @MainActor
+    func testLibraryRestoresAnArchivedTab() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        for title in ["Kept", "Axolotl", "Pond"] {
+            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
+        }
+        for title in ["Pond", "Axolotl"] {
+            sidebar.staticTexts[title].click()
+            app.typeKey("w", modifierFlags: .command)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForNonExistence(timeout: 5))
+        }
+
+        app.typeKey("a", modifierFlags: [.command, .shift])
+        let pond = app.buttons["Restore Pond"], axolotl = app.buttons["Restore Axolotl"]
+        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        XCTAssertTrue(axolotl.exists)
+        let field = app.textFields["librarySearchField"]
+        field.click()
+        field.typeText("axo")
+        XCTAssertTrue(pond.waitForNonExistence(timeout: 5))
+        axolotl.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5))
+
+        // It opens again on the section used last, and Esc closes it, also from its field.
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        field.click()
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        let downloads = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(downloads.waitForExistence(timeout: 5))
+        downloads.click()
+        XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
+        app.buttons["closeLibraryButton"].click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
     /// Create a folder with ⌃⌘N, move a tab into it from the context menu, and collapse it.
     @MainActor
     func testFoldersHoldPinnedTabs() throws {

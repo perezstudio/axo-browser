@@ -152,6 +152,8 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
     public enum Columns {
         public static let id = Column(CodingKeys.id)
         public static let spaceID = Column(CodingKeys.spaceID)
+        public static let url = Column(CodingKeys.url)
+        public static let title = Column(CodingKeys.title)
         public static let sortKey = Column(CodingKeys.sortKey)
         public static let archivedAt = Column(CodingKeys.archivedAt)
         public static let isPinned = Column(CodingKeys.isPinned)

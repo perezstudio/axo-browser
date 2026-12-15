@@ -80,9 +80,6 @@ struct SidebarTopRowTests {
         model.isCreatingSpace = true
         #expect(FloatingSidebar.isHolding(model))
         model.isCreatingSpace = false
-        model.isShowingArchive = true
-        #expect(FloatingSidebar.isHolding(model))
-        model.isShowingArchive = false
         model.isShowingExtensions = true
         #expect(FloatingSidebar.isHolding(model))
         model.isShowingExtensions = false

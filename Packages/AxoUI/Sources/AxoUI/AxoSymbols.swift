@@ -24,6 +24,7 @@ nonisolated enum AxoSymbols {
         "arrow.clockwise": "reload",
         "arrow.down.circle": "download",
         "arrow.down.to.line": "scroll-to-bottom",
+        "arrow.left": "arrow-left",
         "arrow.triangle.branch": "fork-session",
         "arrow.up.forward.app": "open-in-conversation",
         "arrow.uturn.backward": "undo",

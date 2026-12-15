@@ -1,0 +1,213 @@
+import AxoCore
+import Foundation
+import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
+
+/// What the Library shows, from its rail, in order.
+public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
+    /// The downloads since Axo opened.
+    case downloads
+    /// Archived tabs, from every Space.
+    case archive
+
+    public var id: String { rawValue }
+
+    /// Its name in the rail.
+    public var title: String {
+        switch self {
+        case .downloads: "Downloads"
+        case .archive: "Archived Tabs"
+        }
+    }
+
+    /// Its icon in the rail (``AxoSymbols``).
+    var symbolName: String {
+        switch self {
+        case .downloads: "arrow.down.circle"
+        case .archive: "archivebox"
+        }
+    }
+}
+
+/// The Library: the area before the first Space, as in Arc. A swipe past the first Space slides
+/// it in over the sidebar, under the fingers, while the page slides right to make room; its rail
+/// switches between its sections. It opens on the section used last.
+@MainActor
+@Observable
+public final class LibraryState {
+    /// What it shows.
+    public var section = LibrarySection.archive
+    /// Whether it's open. A swipe counts once it lands.
+    public private(set) var isOpen = false
+    /// How far it's in, from 0 (away) to 1 (open), under the fingers during a swipe.
+    private(set) var progress: Double = 0
+    /// Whether it's drawn: from the first movement in until it has slid away.
+    private(set) var isPresented = false
+
+    /// Whether it moves; off with Reduce Motion.
+    @ObservationIgnored var animates: () -> Bool = {
+        #if os(macOS)
+        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #else
+        true
+        #endif
+    }
+
+    /// The slide's spring, the Spaces' pages' own.
+    private static let spring = Animation.spring(duration: 0.3, bounce: 0)
+
+    /// Moves it under the fingers.
+    func drag(to amount: Double) {
+        let amount = min(max(amount, 0), 1)
+        guard amount != progress else { return }
+        if amount > 0 { isPresented = true }
+        progress = amount
+        // A swipe that went back leaves nothing drawn over the sidebar.
+        if amount == 0, !isOpen { isPresented = false }
+    }
+
+    /// Opens or closes it, sliding the rest of the way.
+    func settle(open: Bool) {
+        isOpen = open
+        if open { isPresented = true }
+        let target: Double = open ? 1 : 0
+        guard progress != target else {
+            isPresented = open
+            return
+        }
+        guard animates() else {
+            progress = target
+            isPresented = open
+            return
+        }
+        withAnimation(Self.spring) {
+            progress = target
+        } completion: {
+            // Opened again, or dragged, while it slid away.
+            self.isPresented = self.isOpen || self.progress > 0
+        }
+    }
+}
+
+/// The Library's sizes.
+nonisolated enum LibraryLayout {
+    /// The rail of sections at its left, wide enough for "Archived Tabs".
+    static let railWidth: CGFloat = 100
+    /// The narrowest its content gets: an archived tab's title and site.
+    static let minimumContentWidth: CGFloat = 290
+    /// How much of the page stays in view, to click to go back.
+    static let visiblePage: CGFloat = 80
+    /// How much further right than the sidebar it reaches, at least, so the page moves.
+    static let reach: CGFloat = 48
+
+    /// How wide it is in a window `window` wide with a sidebar `sidebar` wide.
+    static func width(window: CGFloat, sidebar: CGFloat) -> CGFloat {
+        let wanted = max(railWidth + minimumContentWidth, sidebar + reach)
+        guard window > 0 else { return wanted }
+        return max(railWidth, min(wanted, max(sidebar, window - visiblePage)))
+    }
+
+    /// How far the page moves right to make room once it's open: from the sidebar's edge to the
+    /// Library's. The page only moves; it keeps its size, so nothing on it lays out again.
+    static func pageShift(window: CGFloat, sidebar: CGFloat) -> CGFloat {
+        max(0, width(window: window, sidebar: sidebar) - sidebar)
+    }
+}
+
+/// Archived tabs under headings by when they were archived, newest first.
+nonisolated struct ArchiveGroup: Identifiable, Equatable {
+    /// The heading: "Today", "Yesterday", "3 days ago", "2 months ago".
+    let title: String
+    var tabs: [AxoCore.Tab]
+
+    var id: String { title }
+
+    /// Groups `tabs`, newest first, by calendar day, then week, month, and year.
+    static func groups(of tabs: [AxoCore.Tab], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> [ArchiveGroup] {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .full
+        formatter.calendar = calendar
+        formatter.locale = locale
+        formatter.formattingContext = .beginningOfSentence
+        let today = calendar.startOfDay(for: now)
+        var groups: [ArchiveGroup] = []
+        for tab in tabs {
+            let day = calendar.startOfDay(for: tab.archivedAt ?? now)
+            let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+            let title = if days <= 0 {
+                // "Today", which the formatter only says for a day's own unit.
+                formatter.localizedString(from: DateComponents(day: 0))
+            } else if days < 7 {
+                formatter.localizedString(from: DateComponents(day: -days))
+            } else {
+                formatter.localizedString(for: day, relativeTo: today)
+            }
+            if groups.last?.title == title {
+                groups[groups.count - 1].tabs.append(tab)
+            } else {
+                groups.append(ArchiveGroup(title: title, tabs: [tab]))
+            }
+        }
+        return groups
+    }
+}
+
+/// The Library's search over lists held in memory.
+nonisolated enum LibrarySearch {
+    /// Whether every word of `query` is somewhere in `texts`, whatever its case and accents.
+    static func matches(_ query: String, in texts: [String]) -> Bool {
+        query.split(whereSeparator: \.isWhitespace).allSatisfy { word in
+            texts.contains { $0.localizedStandardContains(word) }
+        }
+    }
+}
+
+extension BrowserModel {
+    /// Opens the Library, on `section` or the one used last.
+    public func showLibrary(_ section: LibrarySection? = nil) {
+        if let section { library.section = section }
+        let wasOpen = library.isOpen
+        library.settle(open: true)
+        guard !wasOpen else { return }
+        if peek != nil { closePeek() }
+        hideTabPreview()
+        // The pages beside it no longer get what's typed.
+        shownPageIDs.forEach(resignPageFocus)
+        announce("Library, \(library.section.title)")
+    }
+
+    /// Closes the Library, giving the page focus unless something else is about to take it.
+    public func hideLibrary(focusingPage: Bool = true) {
+        guard library.isOpen else { return }
+        library.settle(open: false)
+        if focusingPage { focusPage() }
+    }
+
+    /// The tabs whose pages are on screen: the one showing, and its split's others.
+    private var shownPageIDs: [AxoCore.Tab.ID] {
+        guard let split = selectedSplit else { return [shownTab?.id].compactMap(\.self) }
+        return panes(of: split.id).map(\.id)
+    }
+
+    /// How many archived tabs the Library lists at most; searching reaches older ones.
+    static let archiveLimit = 500
+
+    /// Archived tabs from every Space, or one, whose title or address has `query` in it.
+    func archivedTabs(matching query: String, in spaceID: Space.ID?) async -> [AxoCore.Tab] {
+        (try? await store.archivedTabs(matching: query, in: spaceID, limit: Self.archiveLimit)) ?? []
+    }
+
+    /// Puts an archived tab back in its own Space, shows it there, and closes the Library.
+    func restoreFromLibrary(_ tab: AxoCore.Tab) async {
+        if tab.spaceID != space?.id {
+            await selectSpace(tab.spaceID)
+            // The Space couldn't be shown, or is gone with its tabs.
+            guard space?.id == tab.spaceID else { return }
+        }
+        await restoreTab(tab.id)
+        hideLibrary()
+    }
+}

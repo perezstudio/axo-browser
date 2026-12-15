@@ -581,6 +581,25 @@ public final class TabStore: Sendable {
         }
     }
 
+    /// The most recently archived tabs of every Space, or of one, with every word of `query`
+    /// somewhere in their title or address, at most `limit`.
+    public func archivedTabs(matching query: String, in spaceID: Space.ID? = nil, limit: Int) async throws -> [Tab] {
+        try await database.writer.read { db in
+            var request = Tab.filter(Tab.Columns.archivedAt != nil)
+            if let spaceID { request = request.filter(Tab.Columns.spaceID == spaceID) }
+            for word in query.split(whereSeparator: \.isWhitespace) {
+                // Typed % and _ are text, not wildcards.
+                let escaped = word.replacing("\\", with: "\\\\").replacing("%", with: "\\%").replacing("_", with: "\\_")
+                let pattern = "%\(escaped)%"
+                request = request.filter(Tab.Columns.title.like(pattern, escape: "\\") || Tab.Columns.url.like(pattern, escape: "\\"))
+            }
+            return try request
+                .order(Tab.Columns.archivedAt.desc, Tab.Columns.id)
+                .limit(limit)
+                .fetchAll(db)
+        }
+    }
+
     /// Puts an archived tab back at the end of its section and marks it active.
     ///
     /// - Returns: The restored tab.

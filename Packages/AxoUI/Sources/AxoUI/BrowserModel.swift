@@ -106,18 +106,18 @@ public final class BrowserModel {
     public internal(set) var themeEditing: ThemeEditing?
     /// The live state of the selected tab's web view.
     public private(set) var selectedPage: WebTabState?
-    /// Whether Peek or the command bar covers the window's pages. Their link status labels hide
+    /// Whether Peek, the Library, or the command bar covers the window's pages. Their link status labels hide
     /// then: the cover takes the pointer, so the engine never says it left the link. An address
     /// edited in the sidebar covers nothing.
-    public var arePagesCovered: Bool { peek != nil || isFloatingSidebarShown || (isCommandBarVisible && !isAddressEditedInSidebar) }
+    public var arePagesCovered: Bool { peek != nil || isFloatingSidebarShown || library.isOpen || (isCommandBarVisible && !isAddressEditedInSidebar) }
     /// Incremented to ask the address field to take focus.
     public private(set) var addressFocusRequest = 0
     /// A problem worth telling the user about, such as the database failing to open.
     public var alertMessage: String?
     /// Whether the downloads list is open.
     public var isShowingDownloads = false
-    /// Whether the archived tabs list is open.
-    public var isShowingArchive = false
+    /// The Library, the area before the first Space (downloads and archived tabs).
+    public let library = LibraryState()
     /// Whether the New Space sheet is open.
     public var isCreatingSpace = false
     /// Whether Axo is the default browser, as of the last check. `nil` when there's no way to
@@ -800,6 +800,7 @@ public final class BrowserModel {
     /// filled, #84).
     private func show(_ target: Space, selectingTab: Bool = true) async throws {
         hideTabPreview()
+        hideLibrary(focusingPage: false)
         // The old Space's list may never say its scrolling stopped once it's hidden.
         isSidebarScrolling = false
         spaceBeingShown = target.id
@@ -917,6 +918,8 @@ public final class BrowserModel {
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
         hideTabPreview()
+        // The page chosen shows, not the Library beside it.
+        hideLibrary(focusingPage: false)
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false
@@ -1019,6 +1022,7 @@ public final class BrowserModel {
     /// navigation bar in the sidebar, the window answers by opening the command bar to edit the
     /// address (``editAddress()``).
     public func focusAddressField() {
+        hideLibrary(focusingPage: false)
         leaveCommandBar()
         addressFocusRequest += 1
     }
@@ -1809,7 +1813,7 @@ public final class BrowserModel {
         case .newSpace: isCreatingSpace = true
         case .newFolder: beginNewFolder()
         case .reopenClosedTab: await reopenLastClosedTab()
-        case .showArchivedTabs: isShowingArchive = true
+        case .showArchivedTabs: showLibrary(.archive)
         case .showDownloads: isShowingDownloads = true
         case .pinTab: if let id = selectedTabID { await setPinned(true, tabID: id) }
         case .unpinTab: if let id = selectedTabID { await setPinned(false, tabID: id) }
@@ -1841,6 +1845,7 @@ public final class BrowserModel {
     /// Shows the find bar (or focuses it if it's already showing).
     public func showFindBar() {
         guard selectedTabID != nil else { return }
+        hideLibrary(focusingPage: false)
         leaveCommandBar()
         isFindBarVisible = true
         findFocusRequest += 1

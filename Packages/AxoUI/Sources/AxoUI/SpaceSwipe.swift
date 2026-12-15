@@ -37,11 +37,16 @@ nonisolated struct SpaceSwipe: Equatable {
     let index: Int
     /// How many Spaces there are.
     let count: Int
+    /// Whether going back past the first Space opens the Library (``LibraryState``).
+    var opensLibrary = false
+
+    /// The position ``target(endingAt:)`` gives for the Library, before the first Space.
+    static let library = -1
 
     /// Whether there's a Space after the shown one.
     var canGoNext: Bool { index >= 0 && index < count - 1 }
-    /// Whether there's a Space before the shown one.
-    var canGoPrevious: Bool { index > 0 && index < count }
+    /// Whether there's a Space before the shown one, or the Library before the first.
+    var canGoPrevious: Bool { (index > 0 && index < count) || (opensLibrary && index == 0) }
 
     /// The lowest amount the swipe reaches without resistance: -1 toward the next Space, or 0
     /// at the last one, where the sidebar rubber-bands instead.
@@ -71,7 +76,7 @@ nonisolated struct SpaceSwipe: Equatable {
     }
 
     /// Whether a scroll that's starting may become a swipe between Spaces: from a trackpad
-    /// (precise deltas, with phases), with more than one Space. Which way it goes is decided after
+    /// (precise deltas, with phases), with more than one Space (or the Library to go to). Which way it goes is decided after
     /// a few points (``SwipeAxisLock``); a mouse's scroll wheel is left alone.
     ///
     /// It doesn't follow System Settings' "Swipe between pages", which is for going back and
@@ -81,8 +86,8 @@ nonisolated struct SpaceSwipe: Equatable {
     ///
     /// Not while the last swipe is landing (`isLanding`): the pages already rest on a Space that
     /// isn't shown yet, so a swipe from the shown one would go to the wrong neighbor.
-    static func mayTrack(isBeginning: Bool, hasPreciseDeltas: Bool, spaceCount: Int, isLanding: Bool = false) -> Bool {
-        isBeginning && hasPreciseDeltas && spaceCount > 1 && !isLanding
+    static func mayTrack(isBeginning: Bool, hasPreciseDeltas: Bool, spaceCount: Int, opensLibrary: Bool = false, isLanding: Bool = false) -> Bool {
+        isBeginning && hasPreciseDeltas && (spaceCount > 1 || opensLibrary) && !isLanding
     }
 
     /// Where one page's favorites go while the pages move.

@@ -1,0 +1,419 @@
+import AxoCore
+import AxoWeb
+import SwiftUI
+
+// Mac only; iPhone and iPad have their own chrome.
+#if os(macOS)
+/// The Library over the browser window (``LibraryState``): drawn straight on the Space's theme,
+/// which the sidebar and the page card's margin already draw as one surface, so it has no
+/// background of its own. What it covers makes room: the sidebar's content fades
+/// (``LibrarySidebarFade``) and the page card slides right (``LibraryPageShift``).
+struct LibraryLayer: View {
+    let model: BrowserModel
+    let canvas: ThemeCanvas
+    /// The docked sidebar's width, 0 with none.
+    let sidebarWidth: CGFloat
+    /// Whether it reaches the window's top, with no toolbar above it.
+    let reachesTop: Bool
+    /// Whether it draws the window's controls: while it covers the sidebar's.
+    let showsWindowControls: Bool
+    /// The section it opens on, kept across launches.
+    @AppStorage("librarySection") private var lastSection = LibrarySection.archive
+
+    var body: some View {
+        let library = model.library
+        let width = LibraryLayout.width(window: canvas.frame.width, sidebar: sidebarWidth)
+        ZStack {
+            if library.isPresented {
+                LibraryView(model: model, showsWindowControls: showsWindowControls)
+                    .transition(.identity)
+            }
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        // Around the `if`, so it's there before the Library opens: made in the update that starts
+        // the slide, it read where the Library was and never moved.
+        .modifier(LibrarySlide(library: library, width: width))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .ignoresSafeArea(.container, edges: reachesTop ? .vertical : .bottom)
+        .allowsHitTesting(library.isPresented)
+        .onAppear { library.section = lastSection }
+        .onChange(of: library.section) { lastSection = library.section }
+    }
+}
+
+/// Slides the Library in from the window's left edge. A modifier of its own, so a swipe moves
+/// it without building its lists again.
+private struct LibrarySlide: ViewModifier {
+    let library: LibraryState
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: (library.progress - 1) * width)
+            .opacity(min(1, library.progress * 2))
+    }
+}
+
+/// Fades the sidebar's content, not its background, as the Library comes in over it, and takes it
+/// out of reach while the Library is open.
+struct LibrarySidebarFade: ViewModifier {
+    let library: LibraryState
+
+    func body(content: Content) -> some View {
+        content
+            // Gone by two thirds of the way, before the Library's own content covers it.
+            .opacity(1 - min(1, library.progress * 1.5))
+            .allowsHitTesting(!library.isOpen)
+            .accessibilityHidden(library.isOpen)
+    }
+}
+
+/// Slides the page card right to make room for the Library. It keeps its size, running off the
+/// window's edge, so the page never lays out again. A click on what's left of it goes back to it.
+struct LibraryPageShift: ViewModifier {
+    let model: BrowserModel
+    let canvas: ThemeCanvas
+    let sidebarWidth: CGFloat
+
+    func body(content: Content) -> some View {
+        let library = model.library
+        content
+            .overlay {
+                if library.isOpen {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture { model.hideLibrary() }
+                        // The back button does the same, by name.
+                        .accessibilityHidden(true)
+                }
+            }
+            .offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth))
+    }
+}
+
+/// The Library: a rail of sections, and the one chosen beside it.
+struct LibraryView: View {
+    let model: BrowserModel
+    let showsWindowControls: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            rail
+                .frame(width: LibraryLayout.railWidth)
+            Group {
+                switch model.library.section {
+                case .downloads: LibraryDownloads(model: model)
+                case .archive: LibraryArchive(model: model)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        // The theme's appearance, for the text and fills; the theme itself is drawn already.
+        .modifier(SpaceThemeModifier(model: model, drawsBackground: false))
+        .background { SidebarSwipeCatcher(model: model, state: nil) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Library")
+        // Everything else in the window is covered or out of reach.
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("library")
+    }
+
+    private var rail: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if showsWindowControls {
+                    WindowControls()
+                        .frame(width: WindowControls.size.width, height: WindowControls.size.height)
+                        .padding(.leading, WindowControls.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: SidebarTopRow.height)
+            .frame(maxWidth: .infinity)
+            // The title bar's place, which moves the window.
+            .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).accessibilityHidden(true) }
+            Spacer(minLength: 0)
+            VStack(spacing: 12) {
+                ForEach(LibrarySection.allCases) { section in
+                    LibraryRailButton(section: section, isSelected: model.library.section == section) {
+                        model.library.section = section
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Button { model.hideLibrary() } label: { Label("Back", axoSymbol: "arrow.left") }
+                    .modifier(SidebarGlassButtonStyle())
+                    .help("Back to your tabs")
+                    .accessibilityLabel("Close Library")
+                    .accessibilityIdentifier("closeLibraryButton")
+                Spacer(minLength: 0)
+            }
+            .padding(SidebarFill.rowInset)
+        }
+    }
+}
+
+/// A section in the Library's rail: its icon over its name.
+private struct LibraryRailButton: View {
+    let section: LibrarySection
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(axoSymbol: section.symbolName).font(.system(size: 20))
+                Text(section.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            }
+            .opacity(isSelected ? 1 : 0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 64)
+            .background {
+                SurfaceFill(shape: .rect(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous),
+                            level: isSelected ? SidebarFill.level(.tileHover) : isHovering ? SidebarFill.level(.rowHover) : 0, over: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 4)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(section.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("librarySection.\(section.rawValue)")
+    }
+}
+
+/// A section's top row, a search field and what filters or clears the list, in line with the
+/// window's controls.
+private struct LibraryHeader<Accessory: View>: View {
+    let prompt: String
+    @Binding var query: String
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(axoSymbol: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField(prompt, text: $query)
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel(prompt)
+                    .accessibilityIdentifier("librarySearchField")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background { SurfaceFill(shape: .capsule, level: SidebarFill.level(.tile), over: 0) }
+            accessory
+        }
+        .padding(.trailing, SidebarFill.rowInset)
+        .frame(height: SidebarTopRow.height)
+    }
+}
+
+/// What a section says with nothing to list.
+private struct LibraryEmpty: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(axoSymbol: symbol).font(.system(size: 28)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(title).font(.headline)
+            Text(detail).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("libraryEmpty")
+    }
+}
+
+/// Downloads, newest first, with a search over their names and sites.
+private struct LibraryDownloads: View {
+    let model: BrowserModel
+    @State private var query = ""
+
+    var body: some View {
+        let downloads = model.pool.downloads
+        let items = downloads.items.filter { Self.matches(query, filename: $0.filename, source: $0.sourceURL) }
+        VStack(spacing: 0) {
+            LibraryHeader(prompt: "Search Downloads", query: $query) {
+                Button("Clear") { downloads.clearInactive() }
+                    .disabled(downloads.items.allSatisfy(\.isActive))
+                    .help("Clear finished downloads from the list")
+                    .accessibilityIdentifier("clearDownloadsButton")
+            }
+            if items.isEmpty {
+                if downloads.items.isEmpty {
+                    LibraryEmpty(symbol: "arrow.down.circle", title: "No Downloads", detail: "Files you download show up here.")
+                } else {
+                    LibraryEmpty(symbol: "magnifyingglass", title: "No Results", detail: "No downloads match “\(query)”.")
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(items) { DownloadRow(item: $0, downloads: downloads) }
+                    }
+                    .padding(.bottom, SidebarFill.rowInset)
+                }
+            }
+        }
+    }
+
+    static func matches(_ query: String, filename: String, source: URL?) -> Bool {
+        LibrarySearch.matches(query, in: [filename, source?.host() ?? ""])
+    }
+}
+
+/// Archived tabs from every Space, or one, under headings by when they were archived.
+private struct LibraryArchive: View {
+    let model: BrowserModel
+    @State private var query = ""
+    /// The Space shown alone, or nil for all of them.
+    @State private var spaceID: Space.ID?
+    @State private var tabs: [AxoCore.Tab]?
+
+    /// What the list depends on: read again when any of it changes.
+    private struct Request: Equatable {
+        let query: String
+        let spaceID: Space.ID?
+        /// Closing or reopening a tab changes these.
+        let openTabs: [AxoCore.Tab.ID]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LibraryHeader(prompt: "Search Archived Tabs", query: $query) {
+                if model.spaces.count > 1 {
+                    Picker("Space", selection: $spaceID) {
+                        Text("All Spaces").tag(Space.ID?.none)
+                        Divider()
+                        ForEach(model.spaces) { Text($0.name).tag(Space.ID?.some($0.id)) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 110)
+                    .accessibilityLabel("Space")
+                    .accessibilityIdentifier("archiveSpaceFilter")
+                }
+            }
+            if let tabs {
+                if tabs.isEmpty { empty } else { list(tabs) }
+            } else {
+                Spacer()
+            }
+        }
+        .task(id: Request(query: query, spaceID: spaceID, openTabs: model.tabs.map(\.id))) {
+            let found = await model.archivedTabs(matching: query, in: spaceID)
+            // Only the newest request's answer counts.
+            if !Task.isCancelled { tabs = found }
+        }
+        // Its Space was deleted.
+        .onChange(of: model.spaces.map(\.id)) { _, ids in
+            if let spaceID, !ids.contains(spaceID) { self.spaceID = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var empty: some View {
+        if query.isEmpty {
+            LibraryEmpty(symbol: "archivebox", title: "No Archived Tabs",
+                         detail: "Tabs you close, and tabs you haven't looked at in a while, show up here.")
+        } else {
+            LibraryEmpty(symbol: "magnifyingglass", title: "No Results", detail: "No archived tabs match “\(query)”.")
+        }
+    }
+
+    private func list(_ tabs: [AxoCore.Tab]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(ArchiveGroup.groups(of: tabs, now: Date())) { group in
+                    Text(group.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.tabs) { tab in
+                        ArchivedTabRow(model: model, tab: tab, spaceName: spaceName(of: tab))
+                    }
+                }
+                if tabs.count == BrowserModel.archiveLimit {
+                    Text("Showing the latest \(tabs.count). Search to find older tabs.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(10)
+                }
+            }
+            .padding(.trailing, SidebarFill.rowInset)
+            .padding(.bottom, SidebarFill.rowInset)
+        }
+        .accessibilityIdentifier("archivedTabs")
+    }
+
+    /// The tab's Space, while tabs of several are listed.
+    private func spaceName(of tab: AxoCore.Tab) -> String? {
+        guard spaceID == nil, model.spaces.count > 1 else { return nil }
+        return model.spaces.first { $0.id == tab.spaceID }?.name
+    }
+}
+
+/// An archived tab: its title over its site and Space. A click puts it back in its Space.
+private struct ArchivedTabRow: View {
+    let model: BrowserModel
+    let tab: AxoCore.Tab
+    let spaceName: String?
+    @State private var isHovering = false
+
+    var body: some View {
+        let title = TabRow.displayTitle(for: tab)
+        let site = tab.url.host() ?? tab.url.absoluteString
+        Button {
+            Task { await model.restoreFromLibrary(tab) }
+        } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if let favicon = model.favicon(for: tab) {
+                        SiteIcon(image: favicon)
+                    } else {
+                        Image(axoSymbol: "globe").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 16, height: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).lineLimit(1)
+                    HStack(spacing: 4) {
+                        // Cut at its start, so its own domain stays in view.
+                        Text(site).truncationMode(.head)
+                        if let spaceName { Text("· \(spaceName)").layoutPriority(1) }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SidebarFill.rowPadding)
+            .frame(height: 46)
+            .background {
+                SurfaceFill(shape: .rect(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous),
+                            level: isHovering ? SidebarFill.level(.rowHover) : 0, over: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help("Restore this tab")
+        .contextMenu {
+            Button("Restore Tab") { Task { await model.restoreFromLibrary(tab) } }
+            Button("Copy Link") { model.copyLink(ofArchived: tab) }
+        }
+        .accessibilityLabel("Restore \(title)")
+        .accessibilityValue([site, spaceName].compactMap(\.self).joined(separator: ", "))
+        .accessibilityIdentifier("restoreTabButton")
+    }
+}
+#endif
