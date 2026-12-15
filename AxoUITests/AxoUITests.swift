@@ -2231,11 +2231,19 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Alpha"].exists)
 
-        // A click anywhere on a folder's row closes it (its tab goes out of view) and opens it.
-        sidebar.staticTexts["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForNonExistence(timeout: 5), "A click closes the folder")
-        sidebar.staticTexts["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Another opens it")
+        // A click anywhere on a folder's row closes it, keeping the tab showing in sight, as in
+        // Arc, and another opens it. Its value says which.
+        let folder = sidebar.staticTexts["Work"]
+        func expectFolder(_ value: String) {
+            expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: folder)
+            waitForExpectations(timeout: 5)
+        }
+        expectFolder("1 item")
+        folder.click()
+        expectFolder("1 item, collapsed")
+        XCTAssertTrue(sidebar.staticTexts["Alpha"].exists, "The tab showing stays in sight")
+        folder.click()
+        expectFolder("1 item")
 
         // Folder rows are selected by the click too, so folder commands work from the menu bar.
         app.menuBars.menuBarItems["Tabs"].click()
