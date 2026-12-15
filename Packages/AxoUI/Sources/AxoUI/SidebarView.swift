@@ -624,7 +624,11 @@ private struct SidebarFooterRoom: View {
                 .background { SidebarCaretHider(isGone: true) }
                 .listRowBackground(Color.clear)
                 .selectionDisabled()
-                .accessibilityHidden(true)
+                // SwiftUI gives an empty row an element even when it's hidden, so it says what it
+                // is. (Never silence the row's AppKit views instead: the list reuses them, and the
+                // next row to get them would be silent too.)
+                .accessibilityElement()
+                .accessibilityLabel("End of tabs")
         }
     }
 }

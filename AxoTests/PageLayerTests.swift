@@ -240,9 +240,11 @@ struct PageLayerTests {
         #expect(start() == 25)
     }
 
-    /// The list's empty last row (the room under the footer) has nothing for VoiceOver: SwiftUI gave
-    /// it an element with no description, hidden or not, which every accessibility audit failed.
-    @Test func theRoomUnderTheFooterHasNothingToRead() async throws {
+    /// Every sidebar row has something for VoiceOver to read, the empty last one (the room under
+    /// the footer) too: SwiftUI gave that one an element with no description, hidden or not, which
+    /// every accessibility audit failed. Still so after rows come and go, since the list reuses
+    /// its views.
+    @Test func everySidebarRowHasADescription() async throws {
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
         let split = try #require(Self.splitController(in: window.contentView))
         let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
@@ -265,14 +267,35 @@ struct PageLayerTests {
             guard element.responds(to: selector) else { return [] }
             return element.perform(selector, with: "AXChildren")?.takeUnretainedValue() as? [NSObject] ?? []
         }
-        /// SwiftUI's elements in each row, top to bottom.
-        func elements() -> [[NSObject]] {
+        /// What each row drawn says, top to bottom: its elements' labels or values.
+        func descriptions() -> [String] {
             func all(_ element: NSObject) -> [NSObject] { [element] + children(of: element).flatMap(all) }
-            return children(of: list).filter { String(describing: type(of: $0)) == "NSOutlineRow" }
-                .map { all($0).filter { String(describing: type(of: $0)) == "AccessibilityNode" } }
+            func text(_ element: NSObject, _ name: String) -> String? {
+                guard element.responds(to: NSSelectorFromString(name)) else { return nil }
+                return element.value(forKey: name) as? String
+            }
+            let rows = children(of: list).filter { String(describing: type(of: $0)) == "NSOutlineRow" }
+            // The first is the section's own, with no height.
+            return rows.dropFirst().map { row in
+                all(row).filter { String(describing: type(of: $0)) == "AccessibilityNode" }
+                    .compactMap { text($0, "accessibilityLabel") ?? text($0, "accessibilityValue") }.joined(separator: " ")
+            }
         }
-        try await Self.waitUntil("the other rows have theirs") { elements().dropLast().contains { !$0.isEmpty } }
-        try await Self.waitUntil("the last row has none") { elements().last?.isEmpty == true }
+        func allDescribed(_ count: Int) -> Bool {
+            let rows = descriptions()
+            return rows.count == count && rows.allSatisfy { !$0.isEmpty } && rows.last == "End of tabs"
+        }
+        let model = try #require(AppEnvironment.browserModel)
+        try await Self.waitUntil("every row says what it is") { allDescribed(list.numberOfRows - 1) }
+        let rows = descriptions().count
+        for _ in 0..<2 {
+            await model.createFolder(named: "Read me")
+            try await Self.waitUntil("so does a new folder's") {
+                allDescribed(rows + 1) && descriptions().contains { $0.contains("Read me") }
+            }
+            await model.deleteFolder(try #require(model.folders.first { $0.name == "Read me" }).id)
+            try await Self.waitUntil("and the rest once it's gone") { allDescribed(rows) }
+        }
     }
 
     /// Hiding a Space's pinned tabs keeps a loaded tab from inside a folder in sight as one row: the
