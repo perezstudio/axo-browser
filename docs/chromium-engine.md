@@ -130,13 +130,13 @@ Hard rules 2 (the pool owns pages), 4 (private WebKit API), and 6 (one data stor
 | **3** | Permissions, downloads, dialogs, DevTools, Widevine, notarization, helper apps, Sparkle, and publishing the framework as a versioned download. Measure launch, memory, and energy against the WebKit build. | Daily-driver parity with the WebKit Mac app. |
 | **4** | One full Chromium update through the process above, to prove it. Then Chromium becomes the Mac's engine, and WebKit, AxoExtensions, and AxoInspector leave the Mac. | The Mac ships on Chromium. |
 
+## Native messaging hosts that check the browser
+
+Axo finds hosts registered for Google Chrome (`ChromiumSupport.nativeMessagingHostFolders`, the fork's `patches/0005`), and Chromium starts them as Chrome does. Some hosts then decide for themselves whether to talk to Axo. 1Password's `1Password-BrowserSupport` checks the code signature of the browser that started it and refuses one it doesn't know: the host answers `BrowserVerificationFailed`, and the extension logs "Disconnected from Desktop app due to UnknownBrowser", stays unconnected to the desktop app, and its popup asks for the account password instead of unlocking with the app. Axo can't change that. The person adds Axo in 1Password › Settings › Browser › Add Browser, which [asks for](https://support.1password.com/additional-browsers/) a browser code signed by Apple in the Applications folder. We read that as an Apple-issued certificate, so a Developer ID Axo in /Applications should qualify, and a build left in DerivedData or the ad hoc engine shell shouldn't. Adding Axo there hasn't been tried yet. Checked by hand (December 2026, 1Password 8.12.48): the engine shell and a Debug Axo both reach the host and both get `UnknownBrowser`.
+
 ## Open questions
 
 - [ ] Name and hosting of the `axo-chromium` repository, and where CI builds the framework (Chromium needs a large Apple silicon machine)
 - [ ] When to apply for a Widevine license
 - [ ] Which Chrome UI popups to keep as Views and which to route to SwiftUI
 - [ ] Whether to tell people their website data won't carry over, or try importing cookies
-
-## Native messaging hosts that check the browser
-
-Axo finds hosts registered for Google Chrome (`ChromiumSupport.nativeMessagingHostFolders`, the fork's `patches/0005`), and Chromium starts them as Chrome does. Some hosts then decide for themselves whether to talk to Axo. 1Password's `1Password-BrowserSupport` checks the code signature of the browser that started it and refuses one it doesn't know: the extension logs `BrowserVerificationFailed` and "Disconnected from Desktop app due to UnknownBrowser", stays unconnected to the desktop app, and its popup asks for the account password instead of unlocking with the app. Axo can't change that. The person adds Axo in 1Password › Settings › Browser › Add Browser, which accepts a browser signed with an Apple-issued certificate in the Applications folder. A notarized Axo in /Applications qualifies; a Debug build in DerivedData and the ad hoc engine shell don't. Checked by hand (December 2026, 1Password 8.12.48): the engine shell and a Debug Axo both reach the host and both get `UnknownBrowser`.
