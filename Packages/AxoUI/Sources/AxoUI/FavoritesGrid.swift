@@ -13,13 +13,8 @@ struct FavoritesGrid: View {
     var body: some View {
         if !model.favorites.isEmpty {
             let columns = FavoritesLayout.columns(count: model.favorites.count, width: width)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FavoritesLayout.spacing), count: max(columns, 1)),
-                spacing: FavoritesLayout.spacing
-            ) {
-                ForEach(model.favorites) { favorite in
-                    FavoriteTile(model: model, favorite: favorite)
-                }
+            FavoritesRows(items: model.favorites, columns: columns) { favorite in
+                FavoriteTile(model: model, favorite: favorite)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityElement(children: .contain)
@@ -39,16 +34,29 @@ struct PreviewFavoritesGrid: View {
     var body: some View {
         if !preview.favorites.isEmpty {
             let columns = FavoritesLayout.columns(count: preview.favorites.count, width: width)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FavoritesLayout.spacing), count: max(columns, 1)),
-                spacing: FavoritesLayout.spacing
-            ) {
-                ForEach(preview.favorites) { favorite in
-                    FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
-                                     isSelected: preview.selectedTabID == favorite.id)
-                }
+            FavoritesRows(items: preview.favorites, columns: columns) { favorite in
+                FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
+                                 isSelected: preview.selectedTabID == favorite.id)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+}
+
+/// Favorites in rows of `columns`, each row's tiles sharing its whole width, so a shorter last
+/// row (five favorites are three and two) fills the width rather than leaving a gap, as in Arc.
+struct FavoritesRows<Item: Identifiable, Tile: View>: View {
+    let items: [Item]
+    let columns: Int
+    @ViewBuilder let tile: (Item) -> Tile
+
+    var body: some View {
+        VStack(spacing: FavoritesLayout.spacing) {
+            ForEach(FavoritesLayout.rows(of: items, columns: columns), id: \.first?.id) { row in
+                HStack(spacing: FavoritesLayout.spacing) {
+                    ForEach(row) { tile($0) }
+                }
+            }
         }
     }
 }

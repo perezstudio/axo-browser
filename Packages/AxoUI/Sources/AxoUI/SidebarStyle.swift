@@ -31,9 +31,9 @@ nonisolated enum SidebarFill {
     /// under the pointer; a tile a little above a row, since it's always filled.
     static func level(_ kind: Kind) -> Double {
         switch kind {
-        case .tile: 0.75
-        case .tileHover: 1.25
-        case .tileSelected: 1.75
+        case .tile: 1
+        case .tileHover: 1.5
+        case .tileSelected: 2
         case .rowHover: 0.5
         case .rowSelected: 1
         }

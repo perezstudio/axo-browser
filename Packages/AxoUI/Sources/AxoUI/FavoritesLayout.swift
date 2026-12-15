@@ -4,6 +4,12 @@ import CoreGraphics
 /// rows as four columns need, filled evenly (five favorites are rows of three and two, eight
 /// are two rows of four), with fewer columns when the sidebar is too narrow for them.
 nonisolated public enum FavoritesLayout {
+    /// Splits favorites into rows of `columns` (at least one), in order; the last row may be shorter.
+    public static func rows<Item>(of items: [Item], columns: Int) -> [[Item]] {
+        let size = max(columns, 1)
+        return stride(from: 0, to: items.count, by: size).map { Array(items[$0..<min($0 + size, items.count)]) }
+    }
+
     /// The most columns the grid uses.
     public static let maximumColumns = 4
     /// The narrowest a tile gets.

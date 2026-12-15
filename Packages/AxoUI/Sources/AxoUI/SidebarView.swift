@@ -653,7 +653,15 @@ struct FolderRowLabel: View {
     @State private var isHovering = false
 
     var body: some View {
-        Label(folder.name, systemImage: folder.isExpanded ? "folder" : "folder.fill")
+        // The icon is drawn explicitly: as a plain Label inside the disclosure group's label the
+        // list showed only the title.
+        Label {
+            Text(folder.name)
+        } icon: {
+            Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
+                .foregroundStyle(.secondary)
+        }
+            .labelStyle(.titleAndIcon)
             .fontWeight(.semibold)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)

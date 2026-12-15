@@ -20,8 +20,10 @@ struct SpacePage: View {
     /// Where the page's favorites go during a swipe: held still between two Spaces of one
     /// profile (drawn by one page only), otherwise sliding with the page.
     var favorites = SpaceSwipe.FavoritesPlacement()
-    /// The favorites grid's height, with the room below it: rows are hidden under it.
-    @State private var favoritesHeight: CGFloat = 0
+    /// Where the favorites grid and the room below it end, in global coordinates: rows are
+    /// hidden above it. Global, because the list's own frame starts higher, under the sidebar's
+    /// top row and address bar.
+    @State private var favoritesBottom: CGFloat = 0
     /// The floating footer's height (``SidebarView``): rows fade out under it.
     @Environment(\.sidebarFooterHeight) private var footerHeight
 
@@ -52,8 +54,10 @@ struct SpacePage: View {
         // sidebar): hidden under the see-through tiles, and fading over the room below them;
         // fading out under the footer's glass buttons.
         .mask {
-            SidebarListMask(top: favoritesHeight, bottom: footerHeight)
-                .ignoresSafeArea()
+            GeometryReader { proxy in
+                SidebarListMask(top: max(0, favoritesBottom - proxy.frame(in: .global).minY), bottom: footerHeight)
+            }
+            .ignoresSafeArea()
         }
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
@@ -93,7 +97,7 @@ struct SpacePage: View {
             .padding(.horizontal, 10)
             // Arc's room between the favorites and the Space's name.
             .padding(.bottom, 10)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { favoritesHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { favoritesBottom = $0 }
             .offset(x: favorites.offset)
             .opacity(favorites.isHidden ? 0 : 1)
         }
