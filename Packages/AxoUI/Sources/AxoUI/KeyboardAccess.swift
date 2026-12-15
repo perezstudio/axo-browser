@@ -31,7 +31,8 @@ extension BrowserModel {
     }
 
     /// The tabs in sidebar order as they appear on screen: pinned tabs (skipping those inside
-    /// collapsed folders, and all of them while the Space hides them), then the others.
+    /// collapsed folders), then the others. Pinned tabs the Space's name hides count, since
+    /// selecting one shows them again (``revealPinnedTabs()``).
     public var visibleTabOrder: [AxoCore.Tab.ID] {
         // A split's row stands for all its panes, in pane order.
         func expanded(_ tab: AxoCore.Tab) -> [AxoCore.Tab.ID] {
@@ -45,8 +46,7 @@ extension BrowserModel {
                 }
             }
         }
-        let pinned = isPinnedCollapsed(space?.id) ? [] : visible(pinnedTree)
-        return pinned + unpinnedTabs.filter { !isSplitFollower($0) }.flatMap(expanded)
+        return visible(pinnedTree) + unpinnedTabs.filter { !isSplitFollower($0) }.flatMap(expanded)
     }
 
     /// Selects the next (`1`) or previous (`-1`) visible tab, wrapping around.

@@ -63,6 +63,8 @@ struct SidebarRowBackground: View {
     let isHovering: Bool
     /// Room at the row's top the fill leaves out (New Tab's divider).
     var topInset: CGFloat = 0
+    /// Whether to outline the row: a selected folder, which leaves the fill to the tab showing.
+    var isOutlined = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -72,6 +74,12 @@ struct SidebarRowBackground: View {
                   : isHovering ? SidebarFill.color(.rowHover, isDark: isDark) : .clear)
             // A light theme's selected row lifts a little off it, as in Arc.
             .shadow(color: .black.opacity(isSelected && !isDark ? 0.08 : 0), radius: 1.5, y: 0.5)
+            .overlay {
+                if isOutlined {
+                    RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
+                        .strokeBorder(SidebarFill.color(.rowSelected, isDark: isDark), lineWidth: 1.5)
+                }
+            }
             .padding(.horizontal, SidebarFill.rowInset)
             .padding(.vertical, 1)
             .padding(.top, topInset)
@@ -81,8 +89,9 @@ struct SidebarRowBackground: View {
 
 extension View {
     /// Gives a sidebar list row ``SidebarRowBackground``.
-    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0) -> some View {
-        listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset))
+    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false) -> some View {
+        listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
+                                               isOutlined: isOutlined))
     }
 }
 

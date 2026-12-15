@@ -179,15 +179,19 @@ struct PageLayerTests {
         // top, 16 pt) follow each other with no gap between sections, as in Arc.
         if let tabID {
             await model.setPinned(true, tabID: tabID)
-            try await Self.waitUntil("New Tab's row follows the pinned tab's with no gap") {
-                // Rows with no height are the list's section headers.
+            try await Self.waitUntil("New Tab's row follows the last pinned tab's with no gap") {
+                // New Tab's is the one row 40 pt plus its divider's 16 pt tall; the row before it
+                // is the last pinned tab's (whatever else the host's model has pinned).
                 let rows = (0..<list.numberOfRows).map { list.rect(ofRow: $0) }.filter { $0.height > 0 }
-                // The Space's name, the pinned tab, then New Tab's taller row.
-                guard rows.count >= 3 else { return false }
-                return rows[2].minY == rows[1].maxY && abs(rows[2].height - (40 + 16)) < 0.5
+                guard let newTab = rows.firstIndex(where: { abs($0.height - (40 + 16)) < 0.5 }), newTab > 0 else {
+                    return false
+                }
+                return rows[newTab].minY == rows[newTab - 1].maxY
             }
+            // Closing a pinned tab only resets it, so unpin it first: the host's model is shared.
+            await model.setPinned(false, tabID: tabID)
+            await model.closeTab(tabID)
         }
-        if let tabID { await model.closeTab(tabID) }
     }
 
     /// The sidebar's top row draws the window's own controls (its title bar is hidden); each is
