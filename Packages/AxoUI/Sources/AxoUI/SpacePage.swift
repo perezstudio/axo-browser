@@ -20,6 +20,12 @@ struct SpacePage: View {
     /// Where the page's favorites go during a swipe: held still between two Spaces of one
     /// profile (drawn by one page only), otherwise sliding with the page.
     var favorites = SpaceSwipe.FavoritesPlacement()
+    /// Where the favorites grid and the room below it end, in global coordinates: rows are
+    /// hidden above it. Global, because the list's own frame starts higher, under the sidebar's
+    /// top row and address bar.
+    @State private var favoritesBottom: CGFloat = 0
+    /// The floating footer's height (``SidebarView``): rows fade out under it.
+    @Environment(\.sidebarFooterHeight) private var footerHeight
 
     /// The page's rows: the model's for the shown Space, the kept ones otherwise.
     private var data: SpaceSidebarPreview? { isShown ? model.shownSpaceRows : model.spacePreviews[space.id] }
@@ -42,9 +48,22 @@ struct SpacePage: View {
                 SidebarSections(model: model, data: data)
             }
         }
+        .modifier(SidebarIconColor(model: model, space: space))
+        // Scrolls, and bounces, only when its rows don't fit.
+        .scrollBounceBehavior(.basedOnSize)
+        // Rows go under the favorites and the floating footer, fading out at both (Arc's
+        // sidebar): hidden under the see-through tiles, and fading over the room below them;
+        // fading out under the footer's glass buttons.
+        .mask {
+            GeometryReader { proxy in
+                SidebarListMask(top: max(0, favoritesBottom - proxy.frame(in: .global).minY), bottom: footerHeight)
+            }
+            .ignoresSafeArea()
+        }
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
         .background { ListHighlightRemover().accessibilityHidden(true) }
+        .background { LeftoverRowRemover(data: data, isCollapsed: model.isPinnedCollapsed(space.id)).accessibilityHidden(true) }
         // A right-click on the list's empty space (#81): New Tab and Reopen Closed Tab. A plain
         // menu, which rows' own menus override, since the innermost one wins; the list-wide
         // `contextMenu(forSelectionType:)` changed how the list handled clicks and drags (rows
@@ -54,6 +73,13 @@ struct SpacePage: View {
                 Button("New Tab") { model.showCommandBar() }
                 Button("Reopen Closed Tab") { Task { await model.reopenLastClosedTab() } }
             }
+        }
+        // The Right arrow opens the selected folder, also a collapsed one keeping tabs in sight,
+        // which the list has open already (``FolderDisclosure``).
+        .onKeyPress(.rightArrow) {
+            guard isShown, let folder = model.selectedFolder, !folder.isExpanded else { return .ignored }
+            Task { await model.setFolderExpanded(true, id: folder.id) }
+            return .handled
         }
         .focused(focusedList, equals: space.id)
         // No hover card (#76), nor its picture, while the rows move under the pointer.
@@ -70,16 +96,23 @@ struct SpacePage: View {
         .accessibilityLabel("Sidebar")
         // Favorites sit above the pinned tabs, each Space's page showing all of its profile's.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Group {
-                if isShown {
-                    FavoritesGrid(model: model)
-                } else if let preview {
-                    PreviewFavoritesGrid(model: model, preview: preview)
+            // Measured through a stack that's always there: with no favorites the grid draws
+            // nothing, and a measurement on it alone would keep the last grid's bottom, hiding the
+            // top rows under a grid that's gone.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 0)
+                Group {
+                    if isShown {
+                        FavoritesGrid(model: model)
+                    } else if let preview {
+                        PreviewFavoritesGrid(model: model, preview: preview)
+                    }
                 }
+                .padding(.horizontal, 10)
+                // Arc's room between the favorites and the Space's name.
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 10)
-            // Arc's room between the favorites and the Space's name.
-            .padding(.bottom, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { favoritesBottom = $0 }
             .offset(x: favorites.offset)
             .opacity(favorites.isHidden ? 0 : 1)
         }
@@ -92,6 +125,32 @@ struct SpacePage: View {
         guard let preview, let selected = preview.selectedTabID else { return nil }
         let leader = preview.splitPanes.first { $0.value.contains { $0.id == selected } }?.key
         return .tab(leader ?? selected)
+    }
+}
+
+/// Where a Space's list shows: hidden under the favorites (`top`, the grid and the room below
+/// it), fading in over the bottom of that room, and fading out under the floating footer
+/// (`bottom`). Drawn over the list's whole frame, which reaches under both.
+struct SidebarListMask: View {
+    let top: CGFloat
+    let bottom: CGFloat
+
+    /// How far the fade at each edge runs.
+    static let fade: CGFloat = 12
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if top > 0 {
+                Color.clear.frame(height: max(0, top - Self.fade))
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: min(top, Self.fade))
+            }
+            Color.black
+            if bottom > 0 {
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bottom)
+            }
+        }
     }
 }
 

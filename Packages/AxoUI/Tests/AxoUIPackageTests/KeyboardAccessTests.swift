@@ -125,6 +125,9 @@ struct KeyboardAccessTests {
         await model.createFolder(named: "Closed", moving: .tab(b.id))
         let closed = try #require(model.folders.first)
         await model.setFolderExpanded(false, id: closed.id)
+        model.select(d.id)
+        #expect(model.visibleTabOrder.map(name) == ["a", "b", "c", "d"], "A loaded tab stays in sight")
+        await model.closeTab(b.id) // Pinned, so it unloads.
         #expect(model.visibleTabOrder.map(name) == ["a", "c", "d"])
 
         model.select(c.id)
@@ -167,9 +170,28 @@ struct KeyboardAccessTests {
         _ = a
     }
 
-    /// Pinning a tab, or selecting a hidden pinned tab, shows the pinned tabs again, so the tab
-    /// never goes out of sight.
-    @Test func pinningOrSelectingAPinnedTabShowsThem() async throws {
+    /// A collapsed folder, or a Space hiding its pinned tabs, keeps the tab showing and the ones
+    /// with a loaded page in sight, in order and whatever folder they're in, as in Arc.
+    @Test func activeAndLoadedTabsStayInSightWhenCollapsed() async throws {
+        let a = try await open("a"), b = try await open("b"), c = try await open("c")
+        await model.setPinned(true, tabID: a.id)
+        await model.createFolder(named: "Box", moving: .tab(b.id))
+        await model.move(.tab(c.id), toFolder: try #require(model.folders.first).id)
+        try await waitUntil { model.pinnedTabs.count == 3 }
+        func kept(selected: AxoCore.Tab.ID?) -> [String] {
+            KeptPinnedTabs.tabs(in: model.pinnedTree, model: model, splitPanes: [:], selectedTabID: selected)
+                .compactMap { name($0.id) }
+        }
+        #expect(kept(selected: c.id) == ["a", "b", "c"], "All are loaded")
+        await model.closeTab(a.id)
+        await model.closeTab(b.id)
+        #expect(kept(selected: c.id) == ["c"], "Unloaded ones go")
+        #expect(kept(selected: a.id) == ["a", "c"], "The tab showing stays, loaded or not")
+    }
+
+    /// Pinning a tab shows the pinned tabs again, so the tab never goes out of sight. Selecting a
+    /// hidden one leaves the rest hidden: its own row comes back.
+    @Test func pinningATabShowsThemAndSelectingOneDoesNot() async throws {
         let a = try await open("a"), b = try await open("b"), c = try await open("c")
         await model.setPinned(true, tabID: a.id)
         let space = try #require(model.space)
@@ -181,9 +203,10 @@ struct KeyboardAccessTests {
         model.select(c.id)
         model.togglePinnedCollapsed(space.id)
         model.select(a.id)
-        #expect(!model.isPinnedCollapsed(space.id), "Selecting a hidden one shows them")
+        #expect(model.isPinnedCollapsed(space.id), "Selecting a hidden one doesn't show the rest")
+        let tab = try #require(model.tabs.first { $0.id == a.id })
+        #expect(model.staysWhenCollapsed(tab, panes: nil, selected: model.selectedTabID), "Its own row shows")
 
-        model.togglePinnedCollapsed(space.id)
         model.select(c.id)
         #expect(model.isPinnedCollapsed(space.id), "Selecting another tab leaves them hidden")
     }

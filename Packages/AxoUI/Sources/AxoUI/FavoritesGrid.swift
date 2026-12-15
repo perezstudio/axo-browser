@@ -13,13 +13,8 @@ struct FavoritesGrid: View {
     var body: some View {
         if !model.favorites.isEmpty {
             let columns = FavoritesLayout.columns(count: model.favorites.count, width: width)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FavoritesLayout.spacing), count: max(columns, 1)),
-                spacing: FavoritesLayout.spacing
-            ) {
-                ForEach(model.favorites) { favorite in
-                    FavoriteTile(model: model, favorite: favorite)
-                }
+            FavoritesRows(items: model.favorites, columns: columns) { favorite in
+                FavoriteTile(model: model, favorite: favorite)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityElement(children: .contain)
@@ -39,22 +34,72 @@ struct PreviewFavoritesGrid: View {
     var body: some View {
         if !preview.favorites.isEmpty {
             let columns = FavoritesLayout.columns(count: preview.favorites.count, width: width)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FavoritesLayout.spacing), count: max(columns, 1)),
-                spacing: FavoritesLayout.spacing
-            ) {
-                ForEach(preview.favorites) { favorite in
-                    FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
-                                     isSelected: preview.selectedTabID == favorite.id)
-                }
+            FavoritesRows(items: preview.favorites, columns: columns) { favorite in
+                FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: preview.space.id)),
+                                 isSelected: preview.selectedTabID == favorite.id)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
     }
 }
 
-/// A favorite's tile as Arc draws it: its site's icon on a soft white tile over the Space's theme
-/// (``SidebarFill``), brighter under the pointer and brightest while it's showing, with a faint
+/// Favorites in rows of `columns`, each row's tiles sharing its whole width, so a shorter last
+/// row (five favorites are three and two) fills the width rather than leaving a gap, as in Arc.
+/// One flat list laid out in rows (``FavoritesRowsLayout``), so a tile keeps its identity, and
+/// its hover state, when favorites are added, removed, or moved between rows.
+struct FavoritesRows<Item: Identifiable, Tile: View>: View {
+    let items: [Item]
+    let columns: Int
+    @ViewBuilder let tile: (Item) -> Tile
+
+    var body: some View {
+        FavoritesRowsLayout(columns: columns, spacing: FavoritesLayout.spacing) {
+            ForEach(items) { tile($0) }
+        }
+    }
+}
+
+/// Lays tiles out in rows of `columns` (``FavoritesLayout/rows(of:columns:)``), each row's tiles
+/// sharing its width, rows as tall as their tallest tile.
+struct FavoritesRowsLayout: Layout {
+    let columns: Int
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 200
+        let rows = FavoritesLayout.rows(of: Array(subviews.indices), columns: columns)
+        let height = rows.reduce(CGFloat(0)) { total, row in
+            total + rowHeight(row, width: width, subviews: subviews)
+        } + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in FavoritesLayout.rows(of: Array(subviews.indices), columns: columns) {
+            let tileWidth = Self.tileWidth(in: bounds.width, count: row.count, spacing: spacing)
+            let height = rowHeight(row, width: bounds.width, subviews: subviews)
+            for (place, index) in row.enumerated() {
+                let x = bounds.minX + CGFloat(place) * (tileWidth + spacing)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: tileWidth, height: height))
+            }
+            y += height + spacing
+        }
+    }
+
+    /// Each tile's width in a row of `count` tiles across `width`.
+    static func tileWidth(in width: CGFloat, count: Int, spacing: CGFloat) -> CGFloat {
+        max(0, (width - spacing * CGFloat(max(0, count - 1))) / CGFloat(max(1, count)))
+    }
+
+    private func rowHeight(_ row: [Int], width: CGFloat, subviews: Subviews) -> CGFloat {
+        let tileWidth = Self.tileWidth(in: width, count: row.count, spacing: spacing)
+        return row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: tileWidth, height: nil)).height }.max() ?? 0
+    }
+}
+
+/// A favorite's tile as Arc draws it: its site's icon on a soft tile a level above the Space's
+/// theme (``SidebarFill``, ``SurfaceFill``), brighter under the pointer and brightest while it's showing, with a faint
 /// shadow on a light theme. The live grid and kept Spaces' previews both draw this, so a swipe's
 /// landing doesn't jump.
 struct FavoriteTileFace: View {
@@ -71,8 +116,8 @@ struct FavoriteTileFace: View {
             .frame(maxWidth: .infinity)
             .frame(height: FavoritesLayout.tileHeight)
             .background {
-                RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous)
-                    .fill(SidebarFill.color(kind, isDark: isDark))
+                SurfaceFill(shape: RoundedRectangle(cornerRadius: FavoritesLayout.tileCornerRadius, style: .continuous),
+                            level: SidebarFill.level(kind), over: 0)
                     .shadow(color: .black.opacity(isSelected && !isDark ? 0.10 : 0), radius: 2, y: 1)
             }
             .overlay(alignment: .topTrailing) {

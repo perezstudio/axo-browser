@@ -83,6 +83,15 @@ struct SpaceSwipeTests {
         #expect(lock.add(deltaX: 0, deltaY: 30) == .horizontal, "Decided: vertical movement doesn't undo it")
     }
 
+    /// Until a gesture's direction is decided, sideways movement waits so a swipe between Spaces
+    /// never nudges the list, while up-and-down movement scrolls at once.
+    @Test func sidewaysMovementWaitsForTheDecision() {
+        #expect(SwipeAxisLock.holdsWhileUndecided(deltaX: -4, deltaY: 1), "Sideways waits")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 1, deltaY: 4), "Up and down scrolls")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 3, deltaY: 3), "Diagonal scrolls, as it's decided")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 0, deltaY: 0))
+    }
+
     @Test func aDiagonalGestureIsAScroll() {
         var lock = SwipeAxisLock()
         #expect(lock.add(deltaX: 6, deltaY: 4) == .vertical, "Not twice as sideways as up or down")

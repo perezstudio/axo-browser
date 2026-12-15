@@ -15,10 +15,9 @@ import XCTest
 /// put the fill past.
 enum SidebarHighlightProbe {
     static let fromTrailingEdge: [CGFloat] = [22, 30, 38]
-    /// How much lighter the selected row reads: about one and a half steps of 255, so the
-    /// highlight's faintest case (white on the system's pale sidebar, about 3/255) passes and
-    /// rows without one, which read the same, don't.
-    static let minimumDifference = 0.006
+    /// How much darker the selected row reads on the system's light sidebar: 8 steps of 255, well
+    /// short of its gray fill, so one too faint to see fails.
+    static let minimumDifference = 0.03
 }
 
 final class AxoUITests: XCTestCase {
@@ -750,13 +749,49 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Shown in Work")
     }
 
+    /// The sidebar's rows show their icons with the pointer elsewhere. The list's fade (a mask)
+    /// left New Tab's and the Space's icons out until hovered, and drew a tab's pale.
+    @MainActor
+    func testSidebarRowsShowTheirIcons() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage(page("First"), in: app)
+        XCTAssertTrue(sidebar.staticTexts["First"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
+
+        // Every row's icon is in the same column, at the start of the rows (New Tab's button runs
+        // the row's width), left of the titles.
+        let rowMinX = sidebar.buttons["sidebarNewTabRow"].frame.minX
+        func icon(beside row: XCUIElement) -> CGRect {
+            CGRect(x: rowMinX, y: row.frame.midY - 7, width: 16, height: 14)
+        }
+        let rows = [("The Space", sidebar.staticTexts["spaceNameRow"]),
+                    ("New Tab", sidebar.buttons["sidebarNewTabRow"]),
+                    ("First", sidebar.staticTexts["First"])]
+        for (name, row) in rows {
+            XCTAssertTrue(row.exists, name)
+            let deadline = Date().addingTimeInterval(5)
+            while AxoUITests.shadeRange(in: icon(beside: row), of: window) < 0.3, Date() < deadline { usleep(200_000) }
+            XCTAssertGreaterThan(AxoUITests.shadeRange(in: icon(beside: row), of: window), 0.3, "\(name)'s icon shows")
+        }
+        let shot = XCTAttachment(screenshot: window.screenshot())
+        shot.name = "Sidebar icons"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Dragging rows between sections (#77): a tab into Pinned and back out, into a folder, and
     /// a favorite out of Favorites into the tabs section and into Pinned.
     /// The selected row is highlighted, and the highlight follows a click: SwiftUI 27's
     /// reorderable rows (tried for #77) stopped the sidebar list drawing its selection.
     @MainActor
     func testTheSelectedRowIsHighlighted() throws {
-        let app = launchApp()
+        let app = Self.makeApp()
+        app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = "light"
+        app.launch()
+        Self.bringToFront(app)
         let sidebar = app.descendants(matching: .any)["sidebar"]
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
         AxoUITests.openPage(page("First"), in: app)
@@ -781,18 +816,18 @@ final class AxoUITests: XCTestCase {
         first.name = "Second selected"
         first.lifetime = .keepAlways
         add(first)
-        // A white fill, so the selected row is lighter. On the system's pale sidebar it can only
-        // brighten a little (about 3/255); without a fill the two rows read exactly the same.
+        // A gray fill, so the selected row is darker (white didn't show on the system's nearly
+        // white sidebar); without a fill the two rows read exactly the same.
         let deadline = Date().addingTimeInterval(5)
-        while shade(of: "Second") - shade(of: "First") < SidebarHighlightProbe.minimumDifference, Date() < deadline { usleep(200_000) }
-        XCTAssertGreaterThan(shade(of: "Second") - shade(of: "First"), SidebarHighlightProbe.minimumDifference,
+        while shade(of: "First") - shade(of: "Second") < SidebarHighlightProbe.minimumDifference, Date() < deadline { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "First") - shade(of: "Second"), SidebarHighlightProbe.minimumDifference,
                              "The selected row, Second, is highlighted")
 
         sidebar.staticTexts["First"].click()
         app.descendants(matching: .any)["sidebarAddressBar"].hover()
         let moved = Date().addingTimeInterval(5)
-        while shade(of: "First") - shade(of: "Second") < SidebarHighlightProbe.minimumDifference, Date() < moved { usleep(200_000) }
-        XCTAssertGreaterThan(shade(of: "First") - shade(of: "Second"), SidebarHighlightProbe.minimumDifference,
+        while shade(of: "Second") - shade(of: "First") < SidebarHighlightProbe.minimumDifference, Date() < moved { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "Second") - shade(of: "First"), SidebarHighlightProbe.minimumDifference,
                              "The highlight follows the click")
 
         let shot = XCTAttachment(screenshot: window.screenshot())
@@ -1459,6 +1494,27 @@ final class AxoUITests: XCTestCase {
         return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
     }
 
+    /// How much a part of `window` varies in shade, from 0 (one flat color, nothing drawn there) to
+    /// 1, read from one screenshot. `area` is in screen points, as elements' frames are.
+    @MainActor
+    static func shadeRange(in area: CGRect, of window: XCUIElement) -> Double {
+        let frame = window.frame
+        let image = window.screenshot().image
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        let scale = Double(cgImage.width) / image.size.width
+        let crop = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale,
+                          width: area.width * scale, height: area.height * scale).integral
+        guard let part = cgImage.cropping(to: crop) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width, space: CGColorSpaceCreateDeviceGray(),
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        return Double((pixels.max() ?? 0) - (pixels.min() ?? 0)) / 255
+    }
+
     static func isClose(_ color: (red: Double, green: Double, blue: Double), to other: (red: Double, green: Double, blue: Double)) -> Bool {
         abs(color.red - other.red) < 0.08 && abs(color.green - other.green) < 0.08 && abs(color.blue - other.blue) < 0.08
     }
@@ -1864,9 +1920,18 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
         XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5))
 
-        // Collapsing the folder hides the tab inside it.
-        sidebar.disclosureTriangles.firstMatch.click()
-        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5))
+        // Collapsing the folder (a click on its row) keeps the tab showing, and one still loaded,
+        // in sight; once unloaded, it's hidden.
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "The tab showing stays")
+        AxoUITests.openPage("data:text/html,<title>Other</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Other"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sidebar.staticTexts["Docs"].exists, "A loaded tab stays")
+        sidebar.staticTexts["Docs"].rightClick()
+        contextMenu.menuItems["Unload Tab"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5), "An unloaded one is hidden")
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Opening the folder shows it again")
     }
 
     /// ⌘T opens the command bar: typed addresses open in a new tab, and matching tabs can be
@@ -2166,11 +2231,19 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Alpha"].exists)
 
-        // A click anywhere on a folder's row closes it (its tab goes out of view) and opens it.
-        sidebar.staticTexts["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForNonExistence(timeout: 5), "A click closes the folder")
-        sidebar.staticTexts["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Another opens it")
+        // A click anywhere on a folder's row closes it, keeping the tab showing in sight, as in
+        // Arc, and another opens it. Its value says which.
+        let folder = sidebar.staticTexts["Work"]
+        func expectFolder(_ value: String) {
+            expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: folder)
+            waitForExpectations(timeout: 5)
+        }
+        expectFolder("1 item")
+        folder.click()
+        expectFolder("1 item, collapsed")
+        XCTAssertTrue(sidebar.staticTexts["Alpha"].exists, "The tab showing stays in sight")
+        folder.click()
+        expectFolder("1 item")
 
         // Folder rows are selected by the click too, so folder commands work from the menu bar.
         app.menuBars.menuBarItems["Tabs"].click()

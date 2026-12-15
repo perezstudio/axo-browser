@@ -108,8 +108,8 @@ extension ThemeColor {
 
 extension Space {
     /// The color that marks the Space in lists (Settings › Spaces): its palette color, or its
-    /// theme's first color when it has a theme and no palette color. The Space dots use the
-    /// palette color only, since they sit on the shown Space's theme.
+    /// theme's first color when it has a theme and no palette color. The sidebar's Space dots
+    /// go by the theme first, adjusted to show on the sidebar (``SpaceDots``).
     var markerColor: Color? {
         spaceColor?.color ?? theme.map { Color(themeColor: $0.colors[0]) }
     }

@@ -1,24 +1,46 @@
 #if os(macOS)
 import AppKit
+import AxoCore
 import Testing
 @testable import AxoUI
 
 /// The sidebar's Arc-style fills and the list highlight they replace.
 struct SidebarStyleTests {
-    /// Each state reads stronger than the one before it, on dark and light themes alike, and a
-    /// light theme gets more white than a dark one, where faint white wouldn't show.
-    @Test(arguments: [true, false])
-    func fillsGrowWithEachState(isDark: Bool) {
-        let tile = SidebarFill.opacity(.tile, isDark: isDark)
-        let tileHover = SidebarFill.opacity(.tileHover, isDark: isDark)
-        let tileSelected = SidebarFill.opacity(.tileSelected, isDark: isDark)
-        #expect(tile < tileHover && tileHover < tileSelected)
-        #expect(SidebarFill.opacity(.rowHover, isDark: isDark) < SidebarFill.opacity(.rowSelected, isDark: isDark))
+    /// Each state sits a level higher than the one before it, so it reads stronger on any theme.
+    @Test func eachStateSitsHigher() {
+        #expect(SidebarFill.level(.tile) < SidebarFill.level(.tileHover))
+        #expect(SidebarFill.level(.tileHover) < SidebarFill.level(.tileSelected))
+        #expect(SidebarFill.level(.rowHover) < SidebarFill.level(.rowSelected))
+        #expect(SidebarFill.buttonStep(isHovering: false) < SidebarFill.buttonStep(isHovering: true))
     }
 
-    @Test(arguments: [SidebarFill.Kind.tile, .tileHover, .tileSelected, .rowHover, .rowSelected])
-    func lightThemesGetMoreWhite(kind: SidebarFill.Kind) {
-        #expect(SidebarFill.opacity(kind, isDark: false) > SidebarFill.opacity(kind, isDark: true))
+    /// The deepest stack, a hovered close button on a selected row, stays within the depth the
+    /// tone leaves room for, so it shows and the text on it reads.
+    @Test func theDeepestStackFitsTheTone() {
+        let deepest = SidebarRowBackground.level(isSelected: true, isHovering: true) + SidebarFill.buttonStep(isHovering: true)
+        #expect(deepest <= SurfaceTone.referenceDepth)
+        #expect(SidebarFill.level(.tileSelected) <= SurfaceTone.referenceDepth)
+    }
+
+    /// Without a theme, fills are gray on the light sidebar, which is nearly white, and white on
+    /// the dark one.
+    @Test func plainSidebarsFillAwayFromTheirOwnColor() {
+        let light = SurfaceTone(theme: nil, systemIsDark: false), dark = SurfaceTone(theme: nil, systemIsDark: true)
+        #expect(light.direction == .darker && dark.direction == .lighter)
+        for tone in [light, dark] {
+            for kind in [SidebarFill.Kind.tile, .tileHover, .tileSelected, .rowHover, .rowSelected] {
+                #expect(tone.opacity(at: SidebarFill.level(kind)) > 0.04, "\(kind) shows")
+            }
+        }
+    }
+
+    /// A row's buttons stand on the row: the button's fill is only the step from the row's level.
+    @Test func aButtonOnARowDrawsOnlyItsOwnStep() {
+        let tone = SurfaceTone(theme: nil, systemIsDark: true)
+        let row = SidebarRowBackground.level(isSelected: true, isHovering: false)
+        let button = row + SidebarFill.buttonStep(isHovering: false)
+        #expect(tone.opacity(at: button, over: row) < tone.opacity(at: button), "Less than drawing it from the sidebar")
+        #expect(tone.opacity(at: button, over: row) > 0)
     }
 
     /// The remover turns off the highlight of the list it sits beside, and only that list: a

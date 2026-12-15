@@ -1,3 +1,4 @@
+import AxoCore
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -6,9 +7,11 @@ import AppKit
 // The rows that use these styles live in the part of `SidebarView.swift` every platform builds,
 // so only the Mac list's highlight remover is Mac only.
 
-/// How the sidebar's tiles and rows are filled, as in Arc: soft white over the Space's theme,
-/// stronger on a light theme (where a faint white wouldn't show) than on a dark one. The
-/// sidebar's color scheme is the theme's (``SpaceThemeModifier``), so `isDark` comes from it.
+/// How the sidebar's tiles and rows are filled, as in Arc: each is a surface a level above the
+/// sidebar (AxoCore's ``SurfaceTone``: lightness along a curve that favors the first levels, white on most themes, sized for
+/// the theme behind them so they show on pale and dark ones alike and the text stays readable).
+/// States are parts of a level; a button on a row is a level above the row
+/// (``SurfaceFill``, ``EnvironmentValues/surfaceLevel``).
 nonisolated enum SidebarFill {
     /// What's being filled.
     enum Kind {
@@ -24,21 +27,21 @@ nonisolated enum SidebarFill {
         case rowSelected
     }
 
-    /// The white's opacity for `kind` on a dark or light sidebar.
-    static func opacity(_ kind: Kind, isDark: Bool) -> Double {
+    /// The level `kind` sits at above the sidebar: a row a whole level while selected and half
+    /// under the pointer; a tile a little above a row, since it's always filled.
+    static func level(_ kind: Kind) -> Double {
         switch kind {
-        case .tile: isDark ? 0.10 : 0.35
-        case .tileHover: isDark ? 0.16 : 0.50
-        case .tileSelected: isDark ? 0.28 : 0.85
-        case .rowHover: isDark ? 0.08 : 0.30
-        case .rowSelected: isDark ? 0.20 : 0.75
+        case .tile: 1
+        case .tileHover: 1.5
+        case .tileSelected: 2
+        case .rowHover: 0.5
+        case .rowSelected: 1
         }
     }
 
-    /// The fill for `kind` on a dark or light sidebar.
-    static func color(_ kind: Kind, isDark: Bool) -> Color {
-        .white.opacity(opacity(kind, isDark: isDark))
-    }
+    /// How far a button on a surface sits above it: half a level at rest, a whole one under the
+    /// pointer (the row's close button).
+    static func buttonStep(isHovering: Bool) -> Double { isHovering ? 1 : 0.5 }
 
     /// A row's corner radius, round enough for the rows' height, as in Dia.
     static let rowCornerRadius: CGFloat = 10
@@ -65,37 +68,226 @@ struct SidebarRowBackground: View {
     var topInset: CGFloat = 0
     /// Whether to outline the row: a selected folder, which leaves the fill to the tab showing.
     var isOutlined = false
+    /// What a click on the background does, for a row whose content starts left of its cell (in
+    /// the caret's column), where only the background takes clicks.
+    var onTap: (() -> Void)?
     @Environment(\.colorScheme) private var colorScheme
+
+    /// The level the row's fill reaches, which its content (the close button) stands on.
+    nonisolated static func level(isSelected: Bool, isHovering: Bool) -> Double {
+        isSelected ? SidebarFill.level(.rowSelected) : isHovering ? SidebarFill.level(.rowHover) : 0
+    }
 
     var body: some View {
         let isDark = colorScheme == .dark
-        RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-            .fill(isSelected ? SidebarFill.color(.rowSelected, isDark: isDark)
-                  : isHovering ? SidebarFill.color(.rowHover, isDark: isDark) : .clear)
+        let shape = RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
+        SurfaceFill(shape: shape, level: Self.level(isSelected: isSelected, isHovering: isHovering), over: 0)
             // A light theme's selected row lifts a little off it, as in Arc.
             .shadow(color: .black.opacity(isSelected && !isDark ? 0.08 : 0), radius: 1.5, y: 0.5)
             .overlay {
                 if isOutlined {
-                    RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-                        .strokeBorder(SidebarFill.color(.rowSelected, isDark: isDark), lineWidth: 1.5)
+                    SurfaceOutline(shape: shape, level: SidebarFill.level(.rowSelected))
                 }
             }
             .padding(.horizontal, SidebarFill.rowInset)
             .padding(.vertical, 1)
             .padding(.top, topInset)
+            .contentShape(.rect)
+            .onTapGesture { onTap?() }
+            .allowsHitTesting(onTap != nil)
             .accessibilityHidden(true)
     }
 }
 
 extension View {
     /// Gives a sidebar list row ``SidebarRowBackground``.
-    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false) -> some View {
+    func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false,
+                              onTap: (() -> Void)? = nil) -> some View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
-                                               isOutlined: isOutlined))
+                                               isOutlined: isOutlined, onTap: onTap))
+            // The row's buttons stand on its fill.
+            .environment(\.surfaceLevel, SidebarRowBackground.level(isSelected: isSelected, isHovering: isHovering))
     }
 }
 
+/// A sidebar row's icon and title, laid out as the system's sidebar label lays them out. The
+/// rows draw their icons this way because the sidebar list gives a plain label's icon a blending
+/// effect that doesn't survive the list's fade (the mask in ``SpacePage``): icons came out pale,
+/// and New Tab's and the Space's didn't show at all until hovered.
+struct SidebarRowLabelStyle: LabelStyle {
+    /// The icon's column, a favicon's width (a split's two icons take more), and the room before
+    /// the title.
+    static let iconWidth: CGFloat = 16
+    static let spacing: CGFloat = 9
+
+    @Environment(\.sidebarIconColor) private var iconColor
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Self.spacing) {
+            // The Space's color, brightened; an icon with its own style keeps it.
+            configuration.icon
+                .foregroundStyle(iconColor ?? .accentColor)
+                .frame(minWidth: Self.iconWidth)
+            configuration.title
+        }
+        // The icon goes where the list would draw a folder's caret.
+        .padding(.leading, -SidebarCaret.shift)
+    }
+}
+
+extension EnvironmentValues {
+    /// The sidebar's tone (AxoCore's ``SurfaceTone``) for its theme, which ``SpaceThemeModifier``
+    /// sets; without one, the system sidebar's for the color scheme.
+    @Entry var surfaceTone: SurfaceTone?
+    /// The level of the surface a view stands on: 0 on the sidebar, a row's level inside it.
+    @Entry var surfaceLevel: Double = 0
+    /// The color of the rows' icons: a bright version of their Space's (``SidebarIconColor``),
+    /// or nil for the accent color, for a Space without a color.
+    @Entry var sidebarIconColor: Color?
+}
+
+/// Colors a Space's rows' icons with a bright version of the Space's color, adjusted to show on
+/// the sidebar (AxoCore's ``ThemeColor/brightIcon(on:isDark:minimumContrast:)``).
+struct SidebarIconColor: ViewModifier {
+    let model: BrowserModel
+    let space: Space
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.self) private var environment
+
+    func body(content: Content) -> some View {
+        content.environment(\.sidebarIconColor, color)
+    }
+
+    private var color: Color? {
+        guard let base = model.sidebarColor(of: space, in: environment) else { return nil }
+        let isDark = colorScheme == .dark
+        // On the sidebar and on a selected row's fill; a hovered one's is between them.
+        let grounds = (tone ?? SurfaceTone(theme: nil, systemIsDark: isDark)).grounds(upTo: SidebarFill.level(.rowSelected))
+        return Color(themeColor: base.brightIcon(on: grounds, isDark: isDark))
+    }
+}
+
+extension BrowserModel {
+    /// The theme whose first color a Space goes by in the sidebar: the editor's draft while it's
+    /// being edited, so what's drawn with it changes as the person edits.
+    func sidebarTheme(of space: Space) -> SpaceTheme? {
+        space.id == self.space?.id ? shownTheme : space.theme
+    }
+
+    /// The color a Space goes by in the sidebar: its theme's first (``sidebarTheme(of:)``), or
+    /// its palette color, if it has either.
+    func sidebarColor(of space: Space, in environment: EnvironmentValues) -> ThemeColor? {
+        if let first = sidebarTheme(of: space)?.colors.first { return first }
+        guard let resolved = space.spaceColor?.color.resolve(in: environment) else { return nil }
+        return ThemeColor(red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue))
+    }
+}
+
+/// A surface's fill: `shape` in white (or black, on a backdrop too pale for white) at the opacity
+/// that takes the surface it stands on, at `parent`, to `level` (``SurfaceTone/opacity(at:over:)``),
+/// so stacked surfaces come to exactly their own level.
+struct SurfaceFill<S: Shape>: View {
+    let shape: S
+    let level: Double
+    let parent: Double
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(shape: S, level: Double, over parent: Double) {
+        self.shape = shape
+        self.level = level
+        self.parent = parent
+    }
+
+    var body: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        shape.fill(Self.color(for: tone).opacity(tone.opacity(at: level, over: parent)))
+    }
+
+    static func color(for tone: SurfaceTone) -> Color {
+        tone.direction == .lighter ? .white : .black
+    }
+}
+
+/// A surface's outline, in the color of a fill at `level` on the sidebar: a selected folder's.
+struct SurfaceOutline<S: InsettableShape>: View {
+    let shape: S
+    let level: Double
+    var lineWidth: CGFloat = 1.5
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let tone = tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)
+        shape.strokeBorder(SurfaceFill<S>.color(for: tone).opacity(tone.opacity(at: level)), lineWidth: lineWidth)
+    }
+}
+
+/// The column the Mac's sidebar list makes for folders' carets. Axo's rows put their icons there
+/// instead; a folder's icon (open or closed) and a click on its row do the caret's job. The list
+/// makes the column when it first has a folder, moving every row over, and keeps it once the
+/// folder is gone, so its last row (``SidebarFooterRoom``) is an empty group that keeps the column
+/// there always, and rows never move.
+enum SidebarCaret {
+    /// How far the list moves its rows for the column, which `PageLayerTests` measures.
+    #if os(macOS)
+    static let shift: CGFloat = 9
+    #else
+    static let shift: CGFloat = 0
+    #endif
+}
+
 #if os(macOS)
+/// Hides the caret of the folder row it's in: the disclosure button the list's `NSOutlineView`
+/// adds to the row, found by AppKit's public identifier. See-through rather than hidden, so a
+/// click there still opens and closes the folder; `isGone` takes it away altogether, for the
+/// list's empty last row.
+struct SidebarCaretHider: NSViewRepresentable {
+    var isGone = false
+
+    func makeNSView(context: Context) -> HiderView {
+        let view = HiderView()
+        view.isGone = isGone
+        return view
+    }
+    func updateNSView(_ view: HiderView, context: Context) { view.hideCaretSoon() }
+
+    final class HiderView: NSView {
+        var isGone = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            hideCaretSoon()
+        }
+
+        override func layout() {
+            super.layout()
+            hideCaretSoon()
+        }
+
+        /// Now, and again once the list has finished the row: it adds the caret after the content.
+        func hideCaretSoon() {
+            hideCaret()
+            DispatchQueue.main.async { [weak self] in self?.hideCaret() }
+        }
+
+        /// Makes the caret of the row around this view see-through; whether there was one.
+        @discardableResult
+        func hideCaret() -> Bool {
+            var next = superview
+            while let view = next, !(view is NSTableRowView) { next = view.superview }
+            guard let caret = next?.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }) else { return false }
+            caret.alphaValue = 0
+            // Set both ways: the list reuses its row views, so a folder can get this one next.
+            caret.isHidden = isGone
+            return true
+        }
+    }
+}
+
 /// Turns off the sidebar list's own selection highlight, so ``SidebarRowBackground`` is the only
 /// one. SwiftUI's sidebar list on the Mac is an `NSTableView` that draws an accent-colored
 /// highlight while it has focus and a gray one otherwise, and SwiftUI offers no way to restyle
@@ -153,6 +345,38 @@ struct ListHighlightRemover: NSViewRepresentable {
     }
 }
 
+/// Takes away row views the sidebar's list left behind. When the selected row moves in or out of a
+/// folder (its folder or Space collapses while it stays in sight, or it's moved by a menu), the
+/// list keeps its old view where it was, over the rows now there, though it's no row of the
+/// table's any more. Runs after every change to what the list shows: `data` and `isCollapsed` are
+/// here so SwiftUI updates it then.
+struct LeftoverRowRemover: NSViewRepresentable {
+    let data: SpaceSidebarPreview?
+    let isCollapsed: Bool
+
+    func makeNSView(context: Context) -> RemoverView { RemoverView() }
+    func updateNSView(_ view: RemoverView, context: Context) { view.removeLeftoversSoon() }
+
+    final class RemoverView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Once the list has made its change, the selected row's old view, the one it leaves; other
+        /// rows may still be fading out, so any left over goes after the list's animations.
+        func removeLeftoversSoon() {
+            DispatchQueue.main.async { [weak self] in self?.removeLeftovers(onlySelected: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.removeLeftovers(onlySelected: false) }
+        }
+
+        private func removeLeftovers(onlySelected: Bool) {
+            for table in ListHighlightRemover.RemoverView.nearestTables(from: self) {
+                for case let row as NSTableRowView in table.subviews where table.row(for: row) == -1 && (row.isSelected || !onlySelected) {
+                    row.removeFromSuperview()
+                }
+            }
+        }
+    }
+}
+
 #endif
 
 /// "New Tab" at the top of the Space's tabs, as in Arc, under the hairline that sets the tabs
@@ -167,6 +391,7 @@ struct SidebarNewTabRow: View {
             SidebarGroupDivider()
             Button { model.beginNewTab() } label: {
                 Label("New Tab", axoSymbol: "plus")
+                    .labelStyle(SidebarRowLabelStyle())
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
                     .contentShape(.rect)
@@ -174,7 +399,8 @@ struct SidebarNewTabRow: View {
             .buttonStyle(.plain)
             .onHover { isHovering = $0 }
         }
-        .sidebarRowBackground(isSelected: false, isHovering: isHovering, topInset: SidebarGroupDivider.height)
+        .sidebarRowBackground(isSelected: false, isHovering: isHovering, topInset: SidebarGroupDivider.height,
+                              onTap: { model.beginNewTab() })
         .selectionDisabled()
         .accessibilityIdentifier("sidebarNewTabRow")
     }

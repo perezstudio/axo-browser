@@ -10,6 +10,24 @@ struct FavoritesLayoutTests {
         #expect(FavoritesLayout.columns(count: count, width: 400) == columns)
     }
 
+    /// Rows keep the favorites' order, and only the last is shorter, so its tiles fill its width.
+    @Test func favoritesSplitIntoRowsInOrder() {
+        #expect(FavoritesLayout.rows(of: [1, 2, 3, 4, 5], columns: 3) == [[1, 2, 3], [4, 5]])
+        #expect(FavoritesLayout.rows(of: [1, 2, 3, 4], columns: 4) == [[1, 2, 3, 4]])
+        #expect(FavoritesLayout.rows(of: [Int](), columns: 3).isEmpty)
+        #expect(FavoritesLayout.rows(of: [1, 2], columns: 0) == [[1], [2]], "At least one column")
+    }
+
+    // The favorites' Layout is part of the Mac's chrome.
+    #if os(macOS)
+    /// A row's tiles share its width after the spaces between them.
+    @Test func tilesShareTheirRowsWidth() {
+        #expect(FavoritesRowsLayout.tileWidth(in: 216, count: 3, spacing: 8) == 66.66666666666667)
+        #expect(FavoritesRowsLayout.tileWidth(in: 216, count: 2, spacing: 8) == 104)
+        #expect(FavoritesRowsLayout.tileWidth(in: 10, count: 3, spacing: 8) == 0, "Never negative")
+    }
+    #endif
+
     @Test func narrowSidebarsGetFewerColumns() {
         // 44 pt tiles with 6 pt between them: 3 fit in 144 pt, 2 in 100 pt, and always at least 1.
         #expect(FavoritesLayout.columns(count: 8, width: 144) == 3)

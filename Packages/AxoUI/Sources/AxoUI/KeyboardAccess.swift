@@ -30,9 +30,9 @@ extension BrowserModel {
         selectedFolderID.flatMap { id in folders.first { $0.id == id } }
     }
 
-    /// The tabs in sidebar order as they appear on screen: pinned tabs (skipping those inside
-    /// collapsed folders), then the others. Pinned tabs the Space's name hides count, since
-    /// selecting one shows them again (``revealPinnedTabs()``).
+    /// The tabs in sidebar order as they appear on screen: pinned tabs (of those inside collapsed
+    /// folders, only the ones still in sight, ``staysWhenCollapsed(_:panes:selected:)``), then the
+    /// others. Pinned tabs the Space's name hides count, since selecting one brings its row back.
     public var visibleTabOrder: [AxoCore.Tab.ID] {
         // A split's row stands for all its panes, in pane order.
         func expanded(_ tab: AxoCore.Tab) -> [AxoCore.Tab.ID] {
@@ -42,7 +42,10 @@ extension BrowserModel {
             nodes.flatMap { node -> [AxoCore.Tab.ID] in
                 switch node {
                 case .tab(let tab): expanded(tab)
-                case .folder(let folder, let children): folder.isExpanded ? visible(children) : []
+                case .folder(let folder, let children):
+                    folder.isExpanded ? visible(children) : PinnedNode.keptTabs(in: children) { tab in
+                        staysWhenCollapsed(tab, panes: split(of: tab.id).map { panes(of: $0.id) }, selected: selectedTabID)
+                    }.flatMap(expanded)
                 }
             }
         }

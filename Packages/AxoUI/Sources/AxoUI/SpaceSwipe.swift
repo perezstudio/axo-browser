@@ -135,6 +135,15 @@ nonisolated struct SwipeAxisLock {
     private(set) var x: CGFloat = 0
     private(set) var y: CGFloat = 0
 
+    /// Whether an event of a gesture not yet decided (never its first, `.began` one, which the
+    /// list needs to start scrolling) is held back from the sidebar's list: one
+    /// that moves more sideways than up or down, which would otherwise scroll the list a little
+    /// as a swipe between Spaces starts. Up-and-down movement reaches the list at once, so
+    /// scrolling never waits.
+    static func holdsWhileUndecided(deltaX: CGFloat, deltaY: CGFloat) -> Bool {
+        abs(deltaX) > abs(deltaY)
+    }
+
     /// Adds movement; returns the gesture's axis, decided once the fingers have gone far enough.
     mutating func add(deltaX: CGFloat, deltaY: CGFloat) -> Axis {
         guard axis == .undecided else { return axis }

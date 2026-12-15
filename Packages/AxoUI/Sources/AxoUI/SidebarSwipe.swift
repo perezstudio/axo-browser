@@ -130,7 +130,10 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
                     switch undecided.lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY) {
                     case .undecided:
                         pending = undecided
-                        return event
+                        // Sideways movement waits for the decision, so a swipe between Spaces
+                        // never nudges the list up or down; up-and-down goes on at once.
+                        return SwipeAxisLock.holdsWhileUndecided(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
+                            ? nil : event
                     case .vertical:
                         pending = nil
                         return event
@@ -228,6 +231,9 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             var lock = SwipeAxisLock()
             _ = lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
             pending = (lock, SpaceSwipe(index: index, count: model.spaces.count), view.bounds.width, fingerDelta(event))
+            // The gesture's first event always reaches the list, which needs it to start
+            // scrolling (its bounce and momentum follow from it); only later sideways movement
+            // waits for the decision.
             return event
         }
 

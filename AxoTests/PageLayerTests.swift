@@ -180,6 +180,227 @@ struct PageLayerTests {
         }
     }
 
+    /// The sidebar's footer floats over the Space's list, which reaches the sidebar's bottom and
+    /// scrolls under the footer; before, the footer took its space and the list stopped above it.
+    @Test func theListGoesUnderTheFloatingFooter() async throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { $0.documentView is NSTableView ? [$0] : [] } ?? [])
+                + view.subviews.flatMap(scrollViews(in:))
+        }
+        try await Self.waitUntil("the shown Space's list reaches the sidebar's bottom, under the footer") {
+            let column = sidebar.viewController.view
+            let lists = scrollViews(in: column).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+            return lists.contains { list in
+                // What the list shows, in the window's coordinates (origin at the bottom left):
+                // it runs to the window's bottom edge, under the footer, which it leaves room
+                // for at its end. Before, the footer's inset stopped it 52 pt above.
+                let shown = list.convert(list.visibleRect, to: nil)
+                // That room is an empty last row, as tall as the footer, not an inset.
+                guard let table = list.documentView as? NSTableView, table.numberOfRows > 0 else { return false }
+                let room = table.rect(ofRow: table.numberOfRows - 1).height
+                return shown.minY < 2 && list.contentInsets.bottom == 0 && room > 40 && room < 80
+            }
+        }
+    }
+
+    /// A folder's caret is see-through, and the list makes its column (which the rows take back,
+    /// `SidebarCaret.shift`: 9 pt from the 16 pt rows start at without one) with or without
+    /// folders, so rows never move when the first folder comes or the last one goes.
+    @Test func foldersDrawNoCaretAndRowsKeepTheirPlace() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outlines(in view: NSView) -> [NSOutlineView] {
+            (view as? NSOutlineView).map { [$0] } ?? view.subviews.flatMap(outlines(in:))
+        }
+        /// Where the top-level rows' content starts, and the carets in the list.
+        func start() -> CGFloat? {
+            outlines(in: sidebar.viewController.view).first.flatMap { $0.numberOfRows > 1 ? $0.frameOfCell(atColumn: 0, row: 1).minX : nil }
+        }
+        func carets() -> [NSView] {
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            return outlines(in: sidebar.viewController.view).flatMap(all).filter { $0.identifier == NSOutlineView.disclosureButtonIdentifier }
+        }
+        try await Self.waitUntil("rows start past the caret's column without folders") { start() == 25 }
+        await model.createFolder(named: "Caret")
+        let folder = try #require(model.folders.first { $0.name == "Caret" })
+        try await Self.waitUntil("its caret is there, see-through, and so is the last row's") {
+            carets().count > 1 && carets().allSatisfy { $0.alphaValue == 0 }
+        }
+        #expect(start() == 25, "Rows stay where they were")
+        await model.deleteFolder(folder.id)
+        try await Self.waitUntil("the folder's caret goes with it") { carets().count == 1 }
+        #expect(start() == 25)
+    }
+
+    /// Every sidebar row has something for VoiceOver to read, the empty last one (the room under
+    /// the footer) too: SwiftUI gave that one an element with no description, hidden or not, which
+    /// every accessibility audit failed. Still so after rows come and go, since the list reuses
+    /// its views.
+    @Test func everySidebarRowHasADescription() async throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outline(in view: NSView) -> NSOutlineView? {
+            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
+        }
+        let list = try #require(outline(in: sidebar.viewController.view))
+
+        // SwiftUI makes its elements only once an assistive app asks, which this stands in for.
+        func setAssisted(_ on: Bool) {
+            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                              with: NSNumber(value: on), with: "AXEnhancedUserInterface")
+        }
+        setAssisted(true)
+        defer { setAssisted(false) }
+
+        func children(of element: NSObject) -> [NSObject] {
+            let selector = NSSelectorFromString("accessibilityAttributeValue:")
+            guard element.responds(to: selector) else { return [] }
+            return element.perform(selector, with: "AXChildren")?.takeUnretainedValue() as? [NSObject] ?? []
+        }
+        /// What each row drawn says, top to bottom: its elements' labels or values.
+        func descriptions() -> [String] {
+            func all(_ element: NSObject) -> [NSObject] { [element] + children(of: element).flatMap(all) }
+            func text(_ element: NSObject, _ name: String) -> String? {
+                guard element.responds(to: NSSelectorFromString(name)) else { return nil }
+                return element.value(forKey: name) as? String
+            }
+            let rows = children(of: list).filter { String(describing: type(of: $0)) == "NSOutlineRow" }
+            // The first is the section's own, with no height.
+            return rows.dropFirst().map { row in
+                all(row).filter { String(describing: type(of: $0)) == "AccessibilityNode" }
+                    .compactMap { text($0, "accessibilityLabel") ?? text($0, "accessibilityValue") }.joined(separator: " ")
+            }
+        }
+        func allDescribed(_ count: Int) -> Bool {
+            let rows = descriptions()
+            return rows.count == count && rows.allSatisfy { !$0.isEmpty } && rows.last == "End of tabs"
+        }
+        let model = try #require(AppEnvironment.browserModel)
+        try await Self.waitUntil("every row says what it is") { allDescribed(list.numberOfRows - 1) }
+        let rows = descriptions().count
+        for _ in 0..<2 {
+            await model.createFolder(named: "Read me")
+            try await Self.waitUntil("so does a new folder's") {
+                allDescribed(rows + 1) && descriptions().contains { $0.contains("Read me") }
+            }
+            await model.deleteFolder(try #require(model.folders.first { $0.name == "Read me" }).id)
+            try await Self.waitUntil("and the rest once it's gone") { allDescribed(rows) }
+        }
+    }
+
+    /// The list runs under the floating footer, but what's at the footer's buttons is the buttons,
+    /// to VoiceOver and to the popovers that hang from them: while it was the list, the Downloads
+    /// list and the theme editor were on screen but not in the accessibility tree. The address
+    /// bar is still read first.
+    @Test func theFootersButtonsAreFoundOverTheListUnderThem() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        // SwiftUI makes its accessibility elements only once something asks for them.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        func identifier(_ object: Any?) -> String? { value("accessibilityIdentifier", of: object) as? String }
+        func identifier(x: CGFloat, y: CGFloat) -> String? {
+            identifier(window.accessibilityHitTest(NSPoint(x: window.frame.minX + x, y: window.frame.minY + y)))
+        }
+        // The middle of the footer's first button, 8 pt from the window's edges and 36 pt across.
+        try await Self.waitUntil("the Downloads button is found") { identifier(x: 26, y: 26) == "downloadsButton" }
+
+        func popover() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && value("accessibilityRole", of: $0) as? String == NSAccessibility.Role.popover.rawValue }
+        }
+        defer {
+            model.isShowingDownloads = false
+            model.closeThemeEditor(save: false)
+        }
+        model.isShowingDownloads = true
+        try await Self.waitUntil("the Downloads list hangs from its button") {
+            identifier(value("accessibilityParent", of: popover())) == "downloadsButton"
+        }
+        model.isShowingDownloads = false
+        try await Self.waitUntil("the Downloads list closes") { popover() == nil }
+        model.beginEditingTheme(for: try #require(model.space).id, in: .sidebar)
+        /// Whether `object`'s accessibility parents lead to the window, so it's in the tree.
+        func isInTree(_ object: Any?) -> Bool {
+            var parent = value("accessibilityParent", of: object)
+            for _ in 0..<30 where parent != nil {
+                if parent as? NSWindow === window { return true }
+                parent = value("accessibilityParent", of: parent)
+            }
+            return false
+        }
+        try await Self.waitUntil("the theme editor is in the window's tree") { isInTree(popover()) }
+        model.closeThemeEditor(save: false)
+
+        func identifiers(in object: Any?, depth: Int = 0) -> [String] {
+            guard depth < 30 else { return [] }
+            let children = value("accessibilityChildren", of: object) as? [Any] ?? []
+            return [identifier(object) ?? ""] + children.flatMap { identifiers(in: $0, depth: depth + 1) }
+        }
+        let order = identifiers(in: sidebar.viewController.view)
+        let top = try #require(order.firstIndex(of: "sidebarTopRow"))
+        let address = try #require(order.firstIndex(of: "sidebarAddressBar"))
+        let footer = try #require(order.firstIndex(of: "spaceSwitcher"))
+        #expect(top < address && address < footer)
+    }
+
+    /// Hiding a Space's pinned tabs keeps a loaded tab from inside a folder in sight as one row: the
+    /// list left its old row behind, highlighted and over New Tab, when the row moved out of its
+    /// folder as the folder went.
+    @Test func hidingPinnedTabsLeavesNoRowBehind() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        func outline(in view: NSView) -> NSOutlineView? {
+            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
+        }
+        let list = try #require(outline(in: sidebar.viewController.view))
+        let rows = list.numberOfRows - 1 // But for the section's own, with no height.
+        let before = model.selectedTabID
+        await model.openTab(url: URL(string: "data:text/html,<title>Kept</title>")!)
+        let tabID = try #require(model.selectedTabID != before ? model.selectedTabID : nil)
+        await model.createFolder(named: "Ghost", moving: .tab(tabID))
+        let folder = try #require(model.folders.first { $0.name == "Ghost" })
+        let space = try #require(model.space)
+
+        /// The rows drawn, top to bottom: none over another, each one the list knows, and as many
+        /// as it has.
+        func rowsAreSound(count: Int) -> Bool {
+            let rows = list.subviews.filter { $0 is NSTableRowView && !$0.isHidden && $0.frame.height > 0 }
+                .sorted { $0.frame.minY < $1.frame.minY }
+            return rows.count == count && zip(rows, rows.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY + 0.5 }
+        }
+        try await Self.waitUntil("the folder and its tab show") { rowsAreSound(count: rows + 2) }
+        for _ in 0..<2 {
+            model.togglePinnedCollapsed(space.id)
+            try await Self.waitUntil("only the tab is left of the pinned rows") { rowsAreSound(count: rows + 1) }
+            #expect(list.selectedRow == 2, "Its row is the selected one")
+            model.togglePinnedCollapsed(space.id)
+            try await Self.waitUntil("the folder comes back") { rowsAreSound(count: rows + 2) }
+        }
+        await model.deleteFolder(folder.id)
+        await model.setPinned(false, tabID: tabID)
+        await model.closeTab(tabID)
+    }
+
     /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
     /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
     /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row
@@ -202,10 +423,11 @@ struct PageLayerTests {
             let lists = tables(in: sidebar.viewController.view)
             return !lists.isEmpty && lists.allSatisfy { $0.selectionHighlightStyle == .none }
         }
-        // The new tab is the last row (new tabs go at the end of the tabs section).
+        // The new tab is the last row (new tabs go at the end of the tabs section) but for the
+        // empty one that leaves room for the footer.
         let list = try #require(tables(in: sidebar.viewController.view).first)
         try await Self.waitUntil("the new tab's row is 40 pt tall") {
-            list.numberOfRows > 0 && abs(list.rect(ofRow: list.numberOfRows - 1).height - 40) < 0.5
+            list.numberOfRows > 1 && abs(list.rect(ofRow: list.numberOfRows - 2).height - 40) < 0.5
         }
         // Pinned, it leaves the tabs: the pinned rows and New Tab's row (with the hairline at its
         // top, 16 pt) follow each other with no gap between sections, as in Arc.
