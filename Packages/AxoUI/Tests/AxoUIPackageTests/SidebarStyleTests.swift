@@ -22,13 +22,15 @@ struct SidebarStyleTests {
         #expect(SidebarFill.level(.tileSelected) <= SurfaceTone.referenceDepth)
     }
 
-    /// On the system's light sidebar a fill needs more white than on the dark one, where a little
-    /// shows plainly, as Arc's fills do.
-    @Test func lightSidebarsGetMoreWhite() {
+    /// Without a theme, fills are gray on the light sidebar, which is nearly white, and white on
+    /// the dark one.
+    @Test func plainSidebarsFillAwayFromTheirOwnColor() {
         let light = SurfaceTone(theme: nil, systemIsDark: false), dark = SurfaceTone(theme: nil, systemIsDark: true)
-        #expect(light.direction == .lighter && dark.direction == .lighter)
-        for kind in [SidebarFill.Kind.tile, .tileHover, .tileSelected, .rowHover, .rowSelected] {
-            #expect(light.opacity(at: SidebarFill.level(kind)) > dark.opacity(at: SidebarFill.level(kind)))
+        #expect(light.direction == .darker && dark.direction == .lighter)
+        for tone in [light, dark] {
+            for kind in [SidebarFill.Kind.tile, .tileHover, .tileSelected, .rowHover, .rowSelected] {
+                #expect(tone.opacity(at: SidebarFill.level(kind)) > 0.04, "\(kind) shows")
+            }
         }
     }
 

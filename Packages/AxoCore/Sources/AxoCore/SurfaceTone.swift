@@ -13,7 +13,8 @@ import Foundation
 ///   sidebar's text readable (4.5:1, or 7:1 with Increase Contrast) on every patch of the theme,
 ///   and stay below white.
 /// - Where that leaves less than ``smallestStep`` going lighter (a pale theme), the levels go
-///   darker instead, as far as the text allows.
+///   darker instead, as far as the text allows. So do the plain light sidebar's, always: macOS
+///   draws it nearly white, paler than the material color used here, so white barely shows.
 /// - A theme's colors vary across the sidebar, so each level's opacity is worked out on the patch
 ///   where it shows least (the lightest one going lighter, the darkest going darker): elsewhere
 ///   it shows a little more, never less.
@@ -80,7 +81,11 @@ nonisolated public struct SurfaceTone: Hashable, Sendable {
                                  text: text, minimumContrast: minimumContrast)
         let upStep = min(Self.largestStep, roomUp / Self.referenceDepth)
         let downStep = min(Self.largestDarkeningStep, roomDown / Self.referenceDepth)
-        if upStep >= Self.smallestStep || upStep >= downStep {
+        // Fainter than any theme gets, a theme is one fading to or from a plain sidebar (a swipe
+        // between Spaces), so the fills have turned gray by the time it lands.
+        let isPlain = (theme?.colorOpacity ?? 0) < SpaceTheme.leastColorOpacity - 0.001
+        let goesDarker = isPlain && !isDark && downStep >= Self.smallestStep
+        if !goesDarker, upStep >= Self.smallestStep || upStep >= downStep {
             direction = .lighter
             step = max(0, upStep)
             backdrop = lightest

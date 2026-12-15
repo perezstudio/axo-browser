@@ -78,9 +78,25 @@ struct SurfaceToneTests {
 
     @Test func darkSidebarsGoLighterAndPaleOnesDarker() {
         #expect(SurfaceTone(theme: nil, systemIsDark: true).direction == .lighter)
-        #expect(SurfaceTone(theme: nil, systemIsDark: false).direction == .lighter, "The system's light gray still takes white")
+        let plain = SurfaceTone(theme: nil, systemIsDark: false)
+        #expect(plain.direction == .darker, "macOS's light sidebar is nearly white")
+        #expect(plain.lightness(at: 0) - plain.lightness(at: 1) > 0.05, "A selected row shows plainly")
+        #expect(SurfaceTone(theme: nil, systemIsDark: false, increaseContrast: true).direction == .darker)
         let paper = SpaceTheme(colors: [ThemeColor(hex: "#ffffff")!], mode: .light).resolved(systemIsDark: false)
         #expect(SurfaceTone(theme: paper, systemIsDark: false).direction == .darker, "No room for white on white")
+    }
+
+    /// A light theme keeps its white fills, however see-through, and one fading to a plain sidebar
+    /// takes the plain one's gray before it's gone, so nothing changes as a swipe lands.
+    @Test func onlyAPlainLightSidebarTurnsGray() throws {
+        let clear = SpaceTheme(colors: [ThemeColor(hex: "#2a6f97")!], mode: .light, transparency: 1).resolved(systemIsDark: false)
+        #expect(SurfaceTone(theme: clear, systemIsDark: false).direction == .lighter)
+        func direction(at progress: Double) throws -> SurfaceTone.Direction {
+            let theme = try #require(ResolvedSpaceTheme.blended(from: clear, to: nil, progress: progress, systemIsDark: false))
+            return SurfaceTone(theme: theme, systemIsDark: false).direction
+        }
+        #expect(try direction(at: 0) == .lighter)
+        #expect(try direction(at: 0.99) == .darker)
     }
 
     @Test func aStackedSurfaceComesToItsOwnLevel() {
