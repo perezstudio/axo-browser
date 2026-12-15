@@ -56,6 +56,10 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SpaceSwitcher(model: model)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+                // Accessibility finds what's at a point by this order, not by what's drawn on top:
+                // without it the footer's buttons were the list under them, and the Downloads
+                // list and theme editor, which hang from them, left the accessibility tree.
+                .accessibilitySortPriority(1)
         }
         .environment(\.sidebarFooterHeight, footerHeight)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -69,6 +73,8 @@ struct SidebarView: View {
             }
             // Arc's room between the address bar and the favorites.
             .padding(.bottom, 8)
+            // Still read before the footer.
+            .accessibilitySortPriority(2)
         }
         // An address edited in the sidebar: its suggestions hang below the bar, over the
         // favorites and tabs, as in Dia.

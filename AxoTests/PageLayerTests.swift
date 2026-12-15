@@ -298,6 +298,68 @@ struct PageLayerTests {
         }
     }
 
+    /// The list runs under the floating footer, but what's at the footer's buttons is the buttons,
+    /// to VoiceOver and to the popovers that hang from them: while it was the list, the Downloads
+    /// list and the theme editor were on screen but not in the accessibility tree. The address
+    /// bar is still read first.
+    @Test func theFootersButtonsAreFoundOverTheListUnderThem() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        // SwiftUI makes its accessibility elements only once something asks for them.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        func identifier(_ object: Any?) -> String? { value("accessibilityIdentifier", of: object) as? String }
+        func identifier(x: CGFloat, y: CGFloat) -> String? {
+            identifier(window.accessibilityHitTest(NSPoint(x: window.frame.minX + x, y: window.frame.minY + y)))
+        }
+        // The middle of the footer's first button, 8 pt from the window's edges and 36 pt across.
+        try await Self.waitUntil("the Downloads button is found") { identifier(x: 26, y: 26) == "downloadsButton" }
+
+        func popover() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && value("accessibilityRole", of: $0) as? String == NSAccessibility.Role.popover.rawValue }
+        }
+        defer {
+            model.isShowingDownloads = false
+            model.closeThemeEditor(save: false)
+        }
+        model.isShowingDownloads = true
+        try await Self.waitUntil("the Downloads list hangs from its button") {
+            identifier(value("accessibilityParent", of: popover())) == "downloadsButton"
+        }
+        model.isShowingDownloads = false
+        try await Self.waitUntil("the Downloads list closes") { popover() == nil }
+        model.beginEditingTheme(for: try #require(model.space).id, in: .sidebar)
+        /// Whether `object`'s accessibility parents lead to the window, so it's in the tree.
+        func isInTree(_ object: Any?) -> Bool {
+            var parent = value("accessibilityParent", of: object)
+            for _ in 0..<30 where parent != nil {
+                if parent as? NSWindow === window { return true }
+                parent = value("accessibilityParent", of: parent)
+            }
+            return false
+        }
+        try await Self.waitUntil("the theme editor is in the window's tree") { isInTree(popover()) }
+        model.closeThemeEditor(save: false)
+
+        func identifiers(in object: Any?, depth: Int = 0) -> [String] {
+            guard depth < 30 else { return [] }
+            let children = value("accessibilityChildren", of: object) as? [Any] ?? []
+            return [identifier(object) ?? ""] + children.flatMap { identifiers(in: $0, depth: depth + 1) }
+        }
+        let order = identifiers(in: sidebar.viewController.view)
+        let top = try #require(order.firstIndex(of: "sidebarTopRow"))
+        let address = try #require(order.firstIndex(of: "sidebarAddressBar"))
+        let footer = try #require(order.firstIndex(of: "spaceSwitcher"))
+        #expect(top < address && address < footer)
+    }
+
     /// Hiding a Space's pinned tabs keeps a loaded tab from inside a folder in sight as one row: the
     /// list left its old row behind, highlighted and over New Tab, when the row moved out of its
     /// folder as the folder went.

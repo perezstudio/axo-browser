@@ -81,6 +81,8 @@ struct SidebarTopRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarTopRow")
+        // Read first, before the address bar and the footer (``SidebarView``).
+        .accessibilitySortPriority(3)
     }
 }
 
