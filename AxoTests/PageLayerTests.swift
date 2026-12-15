@@ -240,6 +240,47 @@ struct PageLayerTests {
         #expect(start() == 25)
     }
 
+    /// Hiding a Space's pinned tabs keeps a loaded tab from inside a folder in sight as one row: the
+    /// list left its old row behind, highlighted and over New Tab, when the row moved out of its
+    /// folder as the folder went.
+    @Test func hidingPinnedTabsLeavesNoRowBehind() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        let before = model.selectedTabID
+        await model.openTab(url: URL(string: "data:text/html,<title>Kept</title>")!)
+        let tabID = try #require(model.selectedTabID != before ? model.selectedTabID : nil)
+        await model.createFolder(named: "Ghost", moving: .tab(tabID))
+        let folder = try #require(model.folders.first { $0.name == "Ghost" })
+        let space = try #require(model.space)
+
+        func outline(in view: NSView) -> NSOutlineView? {
+            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(outline(in:)).first
+        }
+        let list = try #require(outline(in: sidebar.viewController.view))
+        /// The rows drawn, top to bottom: none over another, each one the list knows, and as many
+        /// as it has.
+        func rowsAreSound(count: Int) -> Bool {
+            let rows = list.subviews.filter { $0 is NSTableRowView && !$0.isHidden && $0.frame.height > 0 }
+                .sorted { $0.frame.minY < $1.frame.minY }
+            return rows.count == count && zip(rows, rows.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY + 0.5 }
+        }
+        // The Space's name, the folder, its tab, New Tab, and the footer's room.
+        try await Self.waitUntil("the folder and its tab show") { rowsAreSound(count: 5) }
+        for _ in 0..<2 {
+            model.togglePinnedCollapsed(space.id)
+            try await Self.waitUntil("only the tab is left of the pinned rows") { rowsAreSound(count: 4) }
+            #expect(list.selectedRow == 2, "Its row is the selected one")
+            model.togglePinnedCollapsed(space.id)
+            try await Self.waitUntil("the folder comes back") { rowsAreSound(count: 5) }
+        }
+        await model.deleteFolder(folder.id)
+        await model.setPinned(false, tabID: tabID)
+        await model.closeTab(tabID)
+    }
+
     /// The sidebar's rows draw Arc's soft highlight themselves, so the sidebar list's own accent
     /// or gray highlight is off, also after a new tab is selected (SwiftUI updating the list).
     /// Tab rows are thicker than the system's, 40 pt in the list, as Dia's are, and New Tab's row

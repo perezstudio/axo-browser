@@ -63,6 +63,7 @@ struct SpacePage: View {
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
         .background { ListHighlightRemover().accessibilityHidden(true) }
+        .background { LeftoverRowRemover(data: data, isCollapsed: model.isPinnedCollapsed(space.id)).accessibilityHidden(true) }
         // A right-click on the list's empty space (#81): New Tab and Reopen Closed Tab. A plain
         // menu, which rows' own menus override, since the innermost one wins; the list-wide
         // `contextMenu(forSelectionType:)` changed how the list handled clicks and drags (rows

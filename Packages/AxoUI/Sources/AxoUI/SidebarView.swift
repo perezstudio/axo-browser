@@ -750,6 +750,8 @@ struct FolderRowLabel: View {
             Text(folder.name)
         } icon: {
             Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
+                // Wider than the icons' column, so its title would start right of the others.
+                .frame(width: SidebarRowLabelStyle.iconWidth)
         }
             .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)

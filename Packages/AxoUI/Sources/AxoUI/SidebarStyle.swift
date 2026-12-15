@@ -343,6 +343,38 @@ struct ListHighlightRemover: NSViewRepresentable {
     }
 }
 
+/// Takes away row views the sidebar's list left behind. When the selected row moves in or out of a
+/// folder (its folder or Space collapses while it stays in sight, or it's moved by a menu), the
+/// list keeps its old view where it was, over the rows now there, though it's no row of the
+/// table's any more. Runs after every change to what the list shows: `data` and `isCollapsed` are
+/// here so SwiftUI updates it then.
+struct LeftoverRowRemover: NSViewRepresentable {
+    let data: SpaceSidebarPreview?
+    let isCollapsed: Bool
+
+    func makeNSView(context: Context) -> RemoverView { RemoverView() }
+    func updateNSView(_ view: RemoverView, context: Context) { view.removeLeftoversSoon() }
+
+    final class RemoverView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Once the list has made its change, the selected row's old view, the one it leaves; other
+        /// rows may still be fading out, so any left over goes after the list's animations.
+        func removeLeftoversSoon() {
+            DispatchQueue.main.async { [weak self] in self?.removeLeftovers(onlySelected: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.removeLeftovers(onlySelected: false) }
+        }
+
+        private func removeLeftovers(onlySelected: Bool) {
+            for table in ListHighlightRemover.RemoverView.nearestTables(from: self) {
+                for case let row as NSTableRowView in table.subviews where table.row(for: row) == -1 && (row.isSelected || !onlySelected) {
+                    row.removeFromSuperview()
+                }
+            }
+        }
+    }
+}
+
 #endif
 
 /// "New Tab" at the top of the Space's tabs, as in Arc, under the hairline that sets the tabs
