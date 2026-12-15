@@ -359,8 +359,8 @@ private struct ScrollingTabs: View {
     }
 }
 
-/// One tab on the bar: its icon (a split's icons side by side) and title, raised when selected,
-/// with a close button under the pointer and the sidebar row's context menu.
+/// One tab on the bar: its icon (a split's icons side by side) and title, on ``ActiveSurface`` when
+/// selected, with a close button under the pointer and the sidebar row's context menu.
 private struct TopTab: View {
     enum Style { case regular, inGroup }
 
@@ -506,6 +506,7 @@ private struct TopTab: View {
                 }
             }
             .padding(.trailing, 5)
+            .environment(\.isOnActiveSurface, isSelected)
     }
 
     /// The tab's pages: a split's panes, or the tab.
@@ -563,11 +564,7 @@ private struct TabIcon: View {
     var body: some View {
         Group {
             if let image {
-                Image(platformImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 15, height: 15)
-                    .clipShape(.rect(cornerRadius: 4))
+                SiteIcon(image: image, side: 15, cornerRadius: 4)
             } else {
                 Image(axoSymbol: "globe")
                     .font(.system(size: 13))

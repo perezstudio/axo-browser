@@ -43,26 +43,26 @@ struct SidebarStyleTests {
     }
 
     /// What's showing is white on light sidebars and dark on dark ones, and stands out from the
-    /// sidebar and from a hovered row: by its fill, or, where the sidebar is nearly its color
-    /// already (the system draws its light one at about 96% white), by its edge.
+    /// sidebar and from a hovered row, by its fill or by its edge: the system draws its light
+    /// sidebar at about 96% white, and pale themes' hovered rows are nearly white too.
     @MainActor
-    @Test(arguments: [("#f5f5f5", false), ("#9cba98", false), ("#ffd6e4", false), ("#292929", true), ("#7a3024", true), ("#101418", true)])
-    func whatsShowingStandsOut(hex: String, isDark: Bool) throws {
-        let ground = try #require(ThemeColor(hex: hex))
+    @Test(arguments: [(nil, false), ("#9cba98", false), ("#ffd6e4", false), ("#fadcfa", false), ("#ffe9a0", false), ("#fdfbf7", false),
+                      (nil, true), ("#7a3024", true), ("#2a6f97", true), ("#101418", true)] as [(String?, Bool)])
+    func whatsShowingStandsOut(hex: String?, isDark: Bool) throws {
+        let theme = try hex.map { hex in
+            SpaceTheme(colors: [try #require(ThemeColor(hex: hex))], mode: isDark ? .dark : .light, transparency: 0).resolved(systemIsDark: isDark)
+        }
+        let tone = SurfaceTone(theme: theme, systemIsDark: isDark)
+        let ground = theme == nil && !isDark ? Color(white: 0.96) : Color(themeColor: tone.backdrop)
         func shade<V: View>(_ surface: V, x: CGFloat) throws -> Double {
             let view = ZStack {
-                Color(themeColor: ground)
+                ground
                 surface.frame(width: 60, height: 40)
             }
             .frame(width: 80, height: 60)
+            .environment(\.surfaceTone, tone)
             .environment(\.colorScheme, isDark ? .dark : .light)
-            let image = try #require(ImageRenderer(content: view).cgImage)
-            var pixel = [UInt8](repeating: 0, count: 4)
-            let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.draw(image, in: CGRect(x: -x, y: -30, width: 80, height: 60))
-            return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
+            return try Self.shade(of: view, at: CGPoint(x: x, y: 30), size: CGSize(width: 80, height: 60))
         }
         let shape = RoundedRectangle(cornerRadius: 10)
         let middle = try shade(ActiveSurface(shape: shape), x: 40), edge = try shade(ActiveSurface(shape: shape), x: 10)
@@ -70,7 +70,50 @@ struct SidebarStyleTests {
         let hovered = try shade(SurfaceFill(shape: shape, level: SidebarFill.level(.rowHover), over: 0), x: 40)
         #expect(isDark ? middle < 0.2 : middle > 0.95, "White or dark: \(middle)")
         #expect(max(abs(middle - sidebar), abs(edge - sidebar)) > 0.05, "Against the sidebar: \(sidebar), \(middle), \(edge)")
-        #expect(abs(middle - hovered) > 0.03, "Against a hovered row: \(hovered), \(middle)")
+        #expect(max(abs(middle - hovered), abs(edge - hovered)) > 0.08, "Against a hovered row: \(hovered), \(middle), \(edge)")
+    }
+
+    /// A dark icon gets a light plate on a dark sidebar only; others never do.
+    @MainActor
+    @Test func darkIconsGetAPlateOnDarkSidebars() throws {
+        func icon(_ color: NSColor, over base: NSColor = .clear) -> NSImage {
+            NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+                base.setFill()
+                rect.fill()
+                color.setFill()
+                NSBezierPath(ovalIn: rect.insetBy(dx: 8, dy: 8)).fill()
+                return true
+            }
+        }
+        let mark = icon(.black), navy = icon(NSColor(srgbRed: 0.05, green: 0.08, blue: 0.3, alpha: 1))
+        let onBlack = icon(.white, over: .black), red = icon(NSColor(srgbRed: 1, green: 0.2, blue: 0.1, alpha: 1))
+        #expect(FaviconColor.isDark(mark) && FaviconColor.isDark(navy))
+        #expect(!FaviconColor.isDark(onBlack) && !FaviconColor.isDark(red) && !FaviconColor.isDark(icon(.clear)))
+        // The icon's corner, which it leaves see-through, over the dark surface.
+        func corner(_ image: NSImage, isDark: Bool) throws -> Double {
+            let view = ZStack {
+                Color(white: 0.07)
+                SiteIcon(image: image)
+            }
+            .frame(width: 20, height: 20)
+            .environment(\.colorScheme, isDark ? .dark : .light)
+            return try Self.shade(of: view, at: CGPoint(x: 4, y: 4), size: CGSize(width: 20, height: 20))
+        }
+        #expect(try corner(mark, isDark: true) > 0.7)
+        #expect(try corner(mark, isDark: false) < 0.1)
+        #expect(try corner(red, isDark: true) < 0.1)
+    }
+
+    /// How light `view` is at a point, from 0 to 1.
+    @MainActor
+    private static func shade<V: View>(of view: V, at point: CGPoint, size: CGSize) throws -> Double {
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(origin: CGPoint(x: -point.x, y: -point.y), size: size))
+        return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
     }
 
     /// Under the pointer a Space's icon gives way to the caret, which points another way once the
