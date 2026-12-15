@@ -8,10 +8,12 @@
 import AppKit
 import XCTest
 
-/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: past the highlight's 10 pt inset,
-/// before the row's icon.
+/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: this far past the end of the
+/// row's title, inside the row's fill (which runs to near the sidebar's far edge) and clear of
+/// the title's glyphs. The fill's leading edge is inset twice, by the list and by the row
+/// (`SidebarFill.rowInset`), so a point measured from the sidebar's edge missed it.
 enum SidebarHighlightProbe {
-    static let x: CGFloat = 14
+    static let pastTitle: CGFloat = 12
 }
 
 final class AxoUITests: XCTestCase {
@@ -762,7 +764,7 @@ final class AxoUITests: XCTestCase {
         // Just inside the highlight's leading edge, before the row's icon.
         func shade(of title: String) -> Double {
             let row = sidebar.staticTexts[title].frame
-            let point = CGPoint(x: sidebar.frame.minX - window.frame.minX + SidebarHighlightProbe.x,
+            let point = CGPoint(x: row.maxX - window.frame.minX + SidebarHighlightProbe.pastTitle,
                                 y: row.midY - window.frame.minY)
             let color = AxoUITests.color(at: point, in: window)
             return (color.red + color.green + color.blue) / 3
@@ -1248,12 +1250,14 @@ final class AxoUITests: XCTestCase {
         waitForToolbar(tinted: false, "Toolbar with tinting turned off")
     }
 
-    /// The page meets the sidebar along one straight edge with a soft shadow on the sidebar's
-    /// side (#67): the sidebar is darker right beside the edge than farther in. Back and forward
-    /// share one glass capsule and reload is its own circle (checked in the screenshot).
+    /// The page is a card on the window's background, casting a soft shadow onto the margin
+    /// between it and the sidebar (#67): the margin right beside the card is darker than the
+    /// sidebar farther in, which is the same flat surface. A shadow shows far less on a dark
+    /// background, so the dark check is relative to how bright the background is. Back and
+    /// forward share one glass capsule and reload is its own circle (checked in the screenshot).
     /// Checked in light and dark mode, with window screenshots.
     @MainActor
-    func testThePageCastsAShadowOnTheSidebar() throws {
+    func testThePageCardCastsAShadow() throws {
         for appearance in ["Light", "Dark"] {
             let app = Self.makeApp()
             app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = appearance
@@ -1262,6 +1266,8 @@ final class AxoUITests: XCTestCase {
             let sidebar = app.descendants(matching: .any)["sidebar"]
             XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
             let window = app.windows.firstMatch
+            // The sidebar's list reaches about 1 pt past its column, and the card starts 8 pt
+            // after that (`PageCard.inset`): 4 pt in is the margin, a few points from the card.
             let edge = sidebar.frame.maxX - window.frame.minX
             // An empty part of the sidebar, below its rows and above the footer, so neither point
             // lands on a row or its highlight.
@@ -1270,14 +1276,14 @@ final class AxoUITests: XCTestCase {
             func luminance(_ color: (red: Double, green: Double, blue: Double)) -> Double {
                 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue
             }
-            let nearEdge = luminance(Self.color(at: CGPoint(x: edge - 2, y: y), in: window))
+            let besideCard = luminance(Self.color(at: CGPoint(x: edge + 4, y: y), in: window))
             let fartherIn = luminance(Self.color(at: CGPoint(x: edge - 40, y: y), in: window))
             let shot = XCTAttachment(screenshot: window.screenshot())
-            shot.name = "Page edge, \(appearance): \(nearEdge) beside the edge, \(fartherIn) farther in"
+            shot.name = "Page card, \(appearance): \(besideCard) beside the card, \(fartherIn) farther in"
             shot.lifetime = .keepAlways
             add(shot)
-            XCTAssertLessThan(nearEdge, fartherIn - 0.015,
-                              "\(appearance): the sidebar beside the page's edge (\(nearEdge)) is darker than farther in (\(fartherIn))")
+            XCTAssertLessThan(besideCard, fartherIn - max(0.005, fartherIn * 0.03),
+                              "\(appearance): the margin beside the card (\(besideCard)) is darker than the sidebar (\(fartherIn))")
 
             // Reload's own glass circle, apart from back and forward's capsule, shows only in the
             // screenshot above: toolbar items report their whole slots, which touch either way.
