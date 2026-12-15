@@ -144,14 +144,14 @@ The full plan, architecture, and reasoning behind every decision are in `docs/PL
 
 ## Dependencies
 
-Approved third-party dependencies (MIT-licensed, except Opal Icons, which has no license yet). Ask before adding anything else.
+Approved third-party dependencies (MIT-licensed, except Opal Icons, which is the owner's own). Ask before adding anything else.
 
 | Package | Version | Used by |
 | --- | --- | --- |
 | [GRDB.swift](https://github.com/groue/GRDB.swift) | 7.11.1+ | AxoPersistence (database, migrations), AxoCore (record types), AxoImport (reading Chromium history) |
 | [GRDBQuery](https://github.com/groue/GRDBQuery) | 0.11.0+ | AxoUI |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) | 2.10.1+ (approved November 2026) | The Mac app target only (`SoftwareUpdates.swift`), for updates; packages and the iOS app never link it |
-| [Opal Icons](https://github.com/Perez-Studio/opal-icons) | exactly 0.0.1 (approved December 2026; it has no license yet, so its PR must not merge until it has an MPL-2.0-compatible one) | AxoUI (`AxoSymbols.swift`), Axo's icons, as custom SF Symbols |
+| [Opal Icons](https://github.com/Perez-Studio/opal-icons) | exactly 0.0.1 (approved December 2026; the repo owner's own icons, so Axo needs no license to use them) | AxoUI (`AxoSymbols.swift`), Axo's icons, as custom SF Symbols |
 
 The lockfile is `Axo.xcworkspace/xcshareddata/swiftpm/Package.resolved`. Per-package `Package.resolved` files are gitignored.
 
