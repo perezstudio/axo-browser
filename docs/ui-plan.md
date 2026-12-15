@@ -84,7 +84,7 @@ The board: Sidebar interactions. Each demo is a behavior to build, with the boar
 The boards: Floating command bar, Proposed 1.0 window.
 
 - [x] **Narrow results while typing (#122), ranking (#121), menu commands (#123).** In the order set earlier (#122, #121, #123). A typed address is learned for the page it commits, and menu items run once the page has focus back.
-- [ ] **Command bar as a native floating panel (#87).** The board's floating bar, in browser and mini windows.
+- [ ] **Command bar as a native floating panel (#87).** The board's floating bar, in browser and mini windows. First part done (December 2026): in browser windows it's a see-through panel of its own (`CommandPanel`), styled as Arc's, centered over the whole window, closing when anything else takes the keyboard. Left: mini windows, and what the field above the page does with suggestions.
 - [x] **History menus on Back and Forward (#112).** Right-click Back or Forward for a menu of the tab's earlier or later pages, nearest first, with their icons; hold the button (or use VoiceOver's Show History) for the same list in a popover. Chromium reads the page's `NavigationController` (API 38).
 - [x] **Google as the default search engine (#172).** Replace the DuckDuckGo placeholder in `AddressInput` with Google, keeping Bing and DuckDuckGo for the Search pane (#132) to offer (decision 6). Small; can go any time.
 

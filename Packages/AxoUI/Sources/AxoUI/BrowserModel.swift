@@ -125,6 +125,14 @@ public final class BrowserModel {
     public private(set) var isDefaultBrowser: Bool?
     /// Whether the command bar is showing.
     public private(set) var isCommandBarVisible = false
+    /// Closes the Mac's command bar panel at once, rather than on SwiftUI's next update, so what a
+    /// result does next finds the browser window key. Set while the panel is open.
+    @ObservationIgnored var closeCommandPanel: (() -> Void)?
+    /// Whether the command bar is choosing what a new tab opens (⌘T), not editing an address or
+    /// filling a split view. New Tab's row in the sidebar is the active one meanwhile, as in Arc.
+    var isChoosingNewTab: Bool {
+        isCommandBarVisible && commandBarEditedTabID == nil && pendingSplitAnchor == nil
+    }
     /// What's typed in the command bar.
     public private(set) var commandQuery = ""
     /// The tab whose address the command bar is editing (``editAddress()``), or `nil` when it's
@@ -1606,6 +1614,7 @@ public final class BrowserModel {
         pendingSplitAnchor = nil
         commandBarEditedTabID = nil
         isAddressEditedInSidebar = false
+        closeCommandPanel?()
         if wasVisible, focusingPage { focusPage() }
     }
 

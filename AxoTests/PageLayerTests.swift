@@ -63,6 +63,44 @@ struct PageLayerTests {
         if let tabID { await model.closeTab(tabID) }
     }
 
+    /// The command bar (#87) is a panel over the middle of the window, sidebar included.
+    /// (Typing in it, and the menus working meanwhile, are for the UI tests: the app isn't the
+    /// active one here, so none of its windows has the keyboard.)
+    @Test func theCommandBarIsAPanelOverTheWindow() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        model.showCommandBar()
+        try await Self.waitUntil("the panel opens") { !(window.childWindows ?? []).isEmpty }
+        let panel = try #require(window.childWindows?.first)
+        #expect(panel.canBecomeKey && !panel.canBecomeMain)
+        #expect(abs(panel.frame.midX - window.frame.midX) <= 1)
+        #expect(window.frame.contains(panel.frame))
+        let top = panel.frame.maxY
+
+        // More rows make it taller, never moving the field.
+        let height = panel.frame.height
+        model.setCommandQuery("tab")
+        try await Self.waitUntil("the panel fits its rows") { panel.frame.height > height }
+        #expect(panel.frame.maxY == top)
+
+        // It follows the window's size.
+        let frame = window.frame
+        window.setFrame(CGRect(x: frame.minX, y: frame.minY, width: frame.width - 60, height: frame.height), display: true)
+        #expect(abs(panel.frame.midX - window.frame.midX) <= 1)
+        window.setFrame(frame, display: true)
+
+        panel.cancelOperation(nil)
+        #expect(!model.isCommandBarVisible)
+        #expect((window.childWindows ?? []).isEmpty && !panel.isVisible, "Closed at once")
+
+        // Anything else taking the keyboard closes it too. It opens again even when asked for
+        // right after closing.
+        model.showCommandBar()
+        try await Self.waitUntil("the panel opens again") { !(window.childWindows ?? []).isEmpty }
+        window.childWindows?.first?.resignKey()
+        #expect(!model.isCommandBarVisible)
+    }
+
     /// Above the page (#170), the page's control bar sits at the top of the card, in place of the
     /// window toolbar, and the page starts right below it.
     @Test func thePageStartsBelowTheControlBarAboveThePage() async throws {

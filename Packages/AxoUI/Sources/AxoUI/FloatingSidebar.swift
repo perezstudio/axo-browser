@@ -71,10 +71,11 @@ struct FloatingSidebar: View {
     }
 
     /// Whether `window` shows something the card may have opened that the model doesn't know of:
-    /// a sheet, or a child window such as an extension's popup (popovers are child windows).
+    /// a sheet, or a child window such as an extension's popup (popovers are child windows), but
+    /// not the command bar's panel.
     static func isHolding(_ window: NSWindow?) -> Bool {
         guard let window else { return false }
-        return window.attachedSheet != nil || !(window.childWindows ?? []).isEmpty
+        return window.attachedSheet != nil || (window.childWindows ?? []).contains { !($0 is CommandPanel) }
     }
 }
 

@@ -9,7 +9,10 @@ extension FocusedValues {
 
 /// Menu bar commands and keyboard shortcuts for browsing.
 public struct BrowserCommands: Commands {
-    @FocusedValue(\.browserModel) private var model
+    @FocusedValue(\.browserModel) private var focusedModel
+
+    /// The front window's model, or the one whose command bar has the keyboard (#87).
+    private var model: BrowserModel? { focusedModel ?? CommandPanelFocus.shared.model }
 
     /// Creates the browser commands.
     public init() {}
@@ -50,7 +53,8 @@ public struct BrowserCommands: Commands {
             Button("Close Tab") {
                 // With no tab open, ⌘W closes the window instead, since this item owns ⌘W.
                 guard let model, model.selectedTabID != nil else {
-                    NSApp.keyWindow?.performClose(nil)
+                    let window = NSApp.keyWindow
+                    ((window as? CommandPanel)?.parent ?? window)?.performClose(nil)
                     return
                 }
                 Task { await model.closeSelectedTab() }

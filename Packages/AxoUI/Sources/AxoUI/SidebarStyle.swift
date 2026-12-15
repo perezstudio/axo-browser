@@ -476,7 +476,7 @@ struct SidebarNewTabRow: View {
             .buttonStyle(.plain)
             .onHover { isOverContent = $0 }
         }
-        .sidebarRowBackground(isSelected: false, isHovering: isOverContent || isOverBackground,
+        .sidebarRowBackground(isSelected: model.isChoosingNewTab, isHovering: isOverContent || isOverBackground,
                               topInset: SidebarGroupDivider.height,
                               onTap: { model.beginNewTab() }, onHover: { isOverBackground = $0 })
         .selectionDisabled()
