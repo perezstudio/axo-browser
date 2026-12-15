@@ -15,7 +15,9 @@ struct DownloadsButton: View {
         Button {
             model.isShowingDownloads.toggle()
         } label: {
-            Label("Downloads", axoSymbol: downloads.activeCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
+            // Opal's download icon has no filled form, so downloads in progress tint it.
+            Label("Downloads", axoSymbol: "arrow.down.circle")
+                .foregroundStyle(downloads.activeCount > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         }
         .help(downloads.activeCount > 0 ? "Downloads (\(downloads.activeCount) in progress)" : "Downloads")
         .accessibilityValue(downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : "")

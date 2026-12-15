@@ -1,9 +1,12 @@
+import AxoCore
 import OpalIcons
 import SwiftUI
 import Testing
 @testable import AxoUI
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// Axo's icons: SF Symbols names drawn as Opal Icons, with the SF Symbol where Opal has none.
@@ -40,13 +43,57 @@ struct AxoSymbolsTests {
             + [MobileMenuItem.back, .forward, .reload, .stop, .share, .findOnPage, .copyLink, .summarize,
                .addToPinned, .removeFromPinned, .siteSettings, .addressBarPlacement(.top), .addressBarPlacement(.bottom)]
                 .map(\.systemImage)
-            + NewSpaceSheet.icons + FirstRun.icons
+            + NewSpaceSheet.icons + FirstRun.icons + SpaceIcon.all.map(\.symbol)
+            + SitePermission.Kind.allCases.map { SiteSettingsView.symbol(for: $0) }
+            + Self.syncStates.map { SyncSettings.symbol(for: $0) }
+            + ["arrow.down.circle", "tray", "tray.full", "lock.fill", "exclamationmark.triangle"]
         let blank = names.filter {
             AxoSymbols.opal(for: $0) == nil && NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil
         }
         #expect(blank.isEmpty, "Draw nothing: \(blank)")
     }
+    #elseif os(iOS)
+    /// Opal's asset catalog resolves on iOS too.
+    @MainActor
+    @Test func everyMappedIconLoadsOnIOS() throws {
+        for (systemName, opalName) in AxoSymbols.opalNames {
+            let icon = try #require(OpalIcon.named(opalName))
+            #expect(UIImage(opal: icon) != nil, "\(opalName), for \(systemName), doesn't load")
+        }
+    }
     #endif
+
+    /// Opal ships unreviewed icons as they are; Axo uses none that are only mockups.
+    @Test func noMappedIconIsAMockup() {
+        let mockups = AxoSymbols.opalNames.filter { OpalIcon.named($0.value)?.status == .mockup }
+        #expect(mockups.isEmpty, "Mockups: \(mockups)")
+    }
+
+    /// The states one control switches between come from one icon set, all Opal or all Apple's,
+    /// so a state change never swaps the style: Settings' iCloud status, Downloads' button, and
+    /// Site Settings' rows.
+    @MainActor
+    @Test func aControlsStatesShareOneIconSet() {
+        let families = [
+            Self.syncStates.map { SyncSettings.symbol(for: $0) },
+            ["arrow.down.circle", "tray", "tray.full"],
+            SitePermission.Kind.allCases.map { SiteSettingsView.symbol(for: $0) },
+        ]
+        for names in families {
+            let opal = names.filter { AxoSymbols.opal(for: $0) != nil }
+            #expect(opal.isEmpty || opal.count == names.count, "Mixed: \(names.map { ($0, AxoSymbols.opal(for: $0) != nil) })")
+        }
+    }
+
+    /// A control that showed a state by filling its icon can't use Opal's outline for both
+    /// states: the filled names stay out of the table, so they'd draw Apple's filled symbol.
+    @Test(arguments: ["folder.fill", "pin.fill", "arrow.down.circle.fill"])
+    func filledStatesAreNotFoldedIntoTheirOutline(systemName: String) {
+        #expect(AxoSymbols.opal(for: systemName) == nil)
+    }
+
+    static let syncStates: [SyncStatus] = [.unavailable, .off, .settingUp, .upToDate(lastSynced: nil),
+                                            .paused(.signedOut), .failed(details: "")]
 
     /// Matches that would lose their meaning stay SF Symbols: Opal's one lock can't tell a secure
     /// connection from a not-secure one, nor its pin Pin from Unpin.
@@ -56,7 +103,7 @@ struct AxoSymbolsTests {
     }
 
     /// Icons Opal hasn't drawn, and Apple's own, stay SF Symbols.
-    @Test(arguments: ["chevron.backward", "chevron.forward", "puzzlepiece.extension", "icloud", "safari", "translate"])
+    @Test(arguments: ["gamecontroller", "icloud", "safari", "platter.filled.top.iphone"])
     func unmappedNamesStaySFSymbols(systemName: String) {
         #expect(AxoSymbols.opal(for: systemName) == nil)
     }
@@ -64,5 +111,7 @@ struct AxoSymbolsTests {
     @Test func aMappedNameDrawsItsOpalIcon() {
         #expect(AxoSymbols.opal(for: "globe") == .browser)
         #expect(AxoSymbols.opal(for: "plus") == .add)
+        #expect(AxoSymbols.opal(for: "chevron.backward") == .caretLeft)
+        #expect(AxoSymbols.opal(for: "puzzlepiece.extension") == .extension)
     }
 }

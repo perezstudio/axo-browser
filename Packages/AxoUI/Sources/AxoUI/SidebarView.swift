@@ -636,7 +636,12 @@ struct FolderRowLabel: View {
     @State private var isHovering = false
 
     var body: some View {
-        Label(folder.name, axoSymbol: folder.isExpanded ? "folder" : "folder.fill")
+        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
+        Label {
+            Text(folder.name)
+        } icon: {
+            if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        }
             .fontWeight(.semibold)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)

@@ -466,8 +466,9 @@ struct SiteSettingsView: View {
                         guard let profileID = model.space?.profileID else { return }
                         model.setExtensionPinned(!entry.item.isPinned, extensionID: entry.item.id, name: name, profileID: profileID)
                     } label: {
-                        Image(axoSymbol: entry.item.isPinned ? "pin.fill" : "pin")
-                            .symbolRenderingMode(.hierarchical)
+                        // Opal's pin has no filled form, so a pinned one takes the accent color.
+                        Image(axoSymbol: "pin")
+                            .foregroundStyle(entry.item.isPinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     }
                     .buttonStyle(.borderless)
                     .help(entry.item.isPinned ? "Unpin from the Toolbar" : "Pin to the Toolbar")
