@@ -15,6 +15,10 @@ import XCTest
 /// put the fill past.
 enum SidebarHighlightProbe {
     static let fromTrailingEdge: [CGFloat] = [22, 30, 38]
+    /// How much lighter the selected row reads: about one and a half steps of 255, so the
+    /// highlight's faintest case (white on the system's pale sidebar, about 3/255) passes and
+    /// rows without one, which read the same, don't.
+    static let minimumDifference = 0.006
 }
 
 final class AxoUITests: XCTestCase {
@@ -777,15 +781,19 @@ final class AxoUITests: XCTestCase {
         first.name = "Second selected"
         first.lifetime = .keepAlways
         add(first)
+        // A white fill, so the selected row is lighter. On the system's pale sidebar it can only
+        // brighten a little (about 3/255); without a fill the two rows read exactly the same.
         let deadline = Date().addingTimeInterval(5)
-        while abs(shade(of: "Second") - shade(of: "First")) < 0.03, Date() < deadline { usleep(200_000) }
-        XCTAssertGreaterThan(abs(shade(of: "Second") - shade(of: "First")), 0.03, "The selected row, Second, is highlighted")
+        while shade(of: "Second") - shade(of: "First") < SidebarHighlightProbe.minimumDifference, Date() < deadline { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "Second") - shade(of: "First"), SidebarHighlightProbe.minimumDifference,
+                             "The selected row, Second, is highlighted")
 
         sidebar.staticTexts["First"].click()
         app.descendants(matching: .any)["sidebarAddressBar"].hover()
         let moved = Date().addingTimeInterval(5)
-        while abs(shade(of: "First") - shade(of: "Second")) < 0.03, Date() < moved { usleep(200_000) }
-        XCTAssertGreaterThan(abs(shade(of: "First") - shade(of: "Second")), 0.03, "The highlight follows the click")
+        while shade(of: "First") - shade(of: "Second") < SidebarHighlightProbe.minimumDifference, Date() < moved { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "First") - shade(of: "Second"), SidebarHighlightProbe.minimumDifference,
+                             "The highlight follows the click")
 
         let shot = XCTAttachment(screenshot: window.screenshot())
         shot.name = "Selected row"
