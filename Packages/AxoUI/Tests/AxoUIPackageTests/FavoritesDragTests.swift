@@ -49,6 +49,7 @@ struct FavoritesDragSessionTests {
         model.announce = { _ in }
         await model.start()
         session.width = 216
+        session.isMouseDown = { true }
     }
 
     private func openTab(_ path: String) async throws -> AxoCore.Tab.ID {
@@ -126,6 +127,20 @@ struct FavoritesDragSessionTests {
         #expect(try await savedOrder() == ids)
     }
 
+    /// A grid the drag didn't begin in may never hear it end once it has left: the mouse button
+    /// coming up brings the favorite back, and not before.
+    @Test func aFavoriteComesBackOnceTheMouseIsUpHeardOrNot() async throws {
+        let ids = try await addFavorites(2)
+        var isDown = true, asked = 0
+        session.isMouseDown = { asked += 1; return isDown }
+        session.move(ids[0], to: .zero, in: model)
+        session.exit(in: model)
+        try await waitUntil { asked >= 2 }
+        #expect(session.drag == FavoritesDrag(id: ids[0], gap: nil), "Still being dragged")
+        isDown = false
+        try await waitUntil { session.drag == nil }
+    }
+
     @Test func dragsThatCantBecomeFavoritesAreRefused() async throws {
         _ = try await addFavorites(1)
         let left = try await openTab("left"), right = try await openTab("right")
@@ -138,8 +153,7 @@ struct FavoritesDragSessionTests {
         #expect(FavoritesDragSession.dragged("some text", in: model) == nil)
     }
 
-    /// The order changes at once, not when the saved list comes back, and goes back if the move
-    /// can't be saved.
+    /// The order changes at once, not when the saved list comes back.
     @Test func movingAFavoriteShowsAtOnce() async throws {
         let ids = try await addFavorites(3)
         let move = Task { await model.moveFavorite(ids[2], after: nil) }
@@ -147,6 +161,63 @@ struct FavoritesDragSessionTests {
         #expect(model.favorites.map(\.id) == [ids[2], ids[0], ids[1]])
         await move.value
         #expect(try await savedOrder() == [ids[2], ids[0], ids[1]])
+    }
+
+    /// A move that can't be saved goes back, unless the order has changed again meanwhile.
+    @Test func aMoveThatCantBeSavedGoesBack() async throws {
+        let ids = try await addFavorites(3)
+        try await store.database.writer.write { db in
+            try db.execute(sql: "CREATE TRIGGER failMoves BEFORE UPDATE ON favorite BEGIN SELECT RAISE(ABORT, 'no'); END")
+        }
+        let move = Task { await model.moveFavorite(ids[2], after: nil) }
+        await Task.yield()
+        #expect(model.favorites.map(\.id) == [ids[2], ids[0], ids[1]])
+        await move.value
+        #expect(model.favorites.map(\.id) == ids)
+        #expect(model.alertMessage == "Axo couldn't move the favorite.")
+
+        let second = Task { await model.moveFavorite(ids[2], after: nil) }
+        await Task.yield()
+        let newer = [ids[1], ids[2], ids[0]].compactMap { id in model.favorites.first { $0.id == id } }
+        model.favorites = newer
+        await second.value
+        #expect(model.favorites == newer, "A newer order stays")
+    }
+}
+
+/// The tiles as the grid lays them out.
+@MainActor
+struct FavoritesRowsLayoutTests {
+    /// The tiles close up behind one that takes no place, in as many columns as before.
+    @Test func tilesCloseUpBehindOneDraggedOut() throws {
+        final class Frames { var all: [Int: CGRect] = [:] }
+        func frames(collapsed: Int?) -> [Int: CGRect] {
+            let frames = Frames()
+            let host = NSHostingView(rootView: FavoritesRowsLayout(count: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("grid")) } action: { frames.all[index] = $0 }
+                        .layoutValue(key: TakesNoPlace.self, value: index == collapsed)
+                }
+            }
+            .coordinateSpace(.named("grid"))
+            .frame(width: 216))
+            host.frame = NSRect(x: 0, y: 0, width: 216, height: 200)
+            host.layoutSubtreeIfNeeded()
+            return frames.all
+        }
+        let places = (0..<3).map { FavoritesLayout.frame(at: $0, count: 3, width: 216) }
+        let full = frames(collapsed: nil), out = frames(collapsed: 0)
+        func isAt(_ frame: CGRect?, _ place: Int) -> Bool {
+            frame.map { abs($0.minX - places[place].minX) < 0.01 && abs($0.width - places[place].width) < 0.01 && $0.minY == 0 } ?? false
+        }
+        #expect((0..<3).allSatisfy { isAt(full[$0], $0) })
+        #expect(isAt(out[1], 0) && isAt(out[2], 1))
+    }
+
+    @Test func reduceMotionMovesTilesAtOnce() {
+        #expect(FavoritesMotion.tiles(reduceMotion: true) == nil)
+        #expect(FavoritesMotion.tiles(reduceMotion: false) != nil)
     }
 }
 

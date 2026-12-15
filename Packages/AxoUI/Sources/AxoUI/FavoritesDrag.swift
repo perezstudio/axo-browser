@@ -60,6 +60,8 @@ final class FavoritesDragSession {
     /// changing. Nil unless a drop is landing.
     @ObservationIgnored private var landing: (image: Bool, model: Bool)?
     @ObservationIgnored private var clearing: Task<Void, Never>?
+    /// Whether a mouse button is down, so a drag can still be going on (replaced in tests).
+    @ObservationIgnored var isMouseDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
     /// How long a favorite dropped elsewhere keeps its place open for the model to move it
     /// before it comes back, so one dropped in the list doesn't flash back first.
@@ -88,10 +90,23 @@ final class FavoritesDragSession {
         return true
     }
 
-    /// The drag left the grid: the gap closes. A favorite's tile stays out of the grid.
+    /// The drag left the grid: the gap closes. A favorite's tile stays out of the grid until the
+    /// drag ends. The tile the drag began on hears that, but it can be in another grid (another
+    /// window's, or the one shown before a switch of Spaces), and AppKit doesn't promise to tell a
+    /// view the drag has left, so the mouse button coming up counts too: a favorite never stays
+    /// unseen.
     func exit(in model: BrowserModel) {
         guard landing == nil, let drag else { return }
-        animate { self.drag = model.isFavorite(drag.id) ? FavoritesDrag(id: drag.id, gap: nil) : nil }
+        clearing?.cancel()
+        guard model.isFavorite(drag.id) else { return animate { self.drag = nil } }
+        animate { self.drag = FavoritesDrag(id: drag.id, gap: nil) }
+        clearing = Task {
+            repeat {
+                try? await Task.sleep(for: Self.returnDelay)
+                guard !Task.isCancelled else { return }
+            } while isMouseDown()
+            end()
+        }
     }
 
     /// Where the gap is in the grid, for the image to land in.
@@ -264,6 +279,21 @@ struct FavoritesDropArea: NSViewRepresentable {
                 change(item)
             }
         }
+    }
+}
+
+/// A favorite's dragged picture. A view of its own so the tile's size is read when the picture is
+/// drawn, as the drag begins: the tile builds its preview each time it's drawn itself, the first
+/// time before the grid has a width.
+struct FavoriteDragPreview: View {
+    let model: BrowserModel
+    let favorite: Favorite
+    let session: FavoritesDragSession
+    let tone: SurfaceTone?
+
+    var body: some View {
+        FavoriteDragTile(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
+                         size: session.tileSize(with: favorite.id, in: model), tone: tone)
     }
 }
 
