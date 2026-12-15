@@ -108,9 +108,10 @@ struct SpacePage: View {
             .opacity(favorites.isHidden ? 0 : 1)
         }
         // Room at the list's end for the floating footer, so its last rows scroll clear of it.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: footerHeight).accessibilityHidden(true)
-        }
+        // Safe-area padding, which the list takes as its bottom inset, not a bottom inset of a
+        // clear view: SwiftUI hosted that inset in an accessibility element with no role, which
+        // the accessibility audit fails. (The Mac's list ignores `contentMargins`.)
+        .safeAreaPadding(.bottom, footerHeight)
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
     }
