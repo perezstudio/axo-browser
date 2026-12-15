@@ -105,8 +105,8 @@ extension BrowserModel {
     }
 }
 
-/// The card's address: the site's host stressed, on a line of its own cut at the start like the
-/// address pill's, so a long lookalike host (`www.bank.example.attacker.example`) keeps its real
+/// The card's address: the site's host stressed, on a line of its own cut at the start (the
+/// address pill's is cut at its end), so a long lookalike host (`www.bank.example.attacker.example`) keeps its real
 /// domain in view; the rest of the address below it. A page with no host (a `data:` page holds a
 /// whole file) shows the start of its address.
 enum TabPreviewAddress {
