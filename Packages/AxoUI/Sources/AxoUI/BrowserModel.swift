@@ -32,10 +32,26 @@ public final class BrowserModel {
     }
     /// The Space's tabs in sidebar order, kept current as the database changes.
     public internal(set) var tabs: [AxoCore.Tab] = [] {
-        didSet { syncEngineWindow() }
+        didSet {
+            syncEngineWindow()
+            if let spaceID = tabs.first?.spaceID {
+                notePinned(Set(tabs.lazy.filter(\.isPinned).map(\.id)), in: spaceID, kind: \.pinnedTabsSeen)
+            }
+        }
     }
     /// The Space's folders, kept current as the database changes.
-    public private(set) var folders: [Folder] = []
+    public private(set) var folders: [Folder] = [] {
+        didSet {
+            if let spaceID = folders.first?.spaceID {
+                notePinned(Set(folders.map(\.id)), in: spaceID, kind: \.pinnedFoldersSeen)
+            }
+        }
+    }
+    /// The pinned tabs and folders each Space last had, so whatever is pinned later, by any
+    /// path (a menu, a drop, a favorite, iCloud), shows its Space's hidden pinned tabs again.
+    /// Only lists that name their Space count (an empty one, as between Spaces, doesn't).
+    @ObservationIgnored var pinnedTabsSeen: [Space.ID: Set<UUID>] = [:]
+    @ObservationIgnored var pinnedFoldersSeen: [Space.ID: Set<UUID>] = [:]
     /// The Space's split views, kept current as the database changes.
     public internal(set) var splits: [TabSplit] = []
     /// The page open in Peek, a temporary card over the current tab, if any.
@@ -1299,6 +1315,20 @@ public final class BrowserModel {
     /// so a tab never goes out of sight that way.
     func revealPinnedTabs() {
         if let id = space?.id { pinnedCollapsedSpaceIDs.remove(id) }
+    }
+
+    /// Records a Space's pinned tabs or folders (`ids`), and shows its hidden pinned tabs again
+    /// when something new is pinned there, or nothing is left pinned (so a tab pinned after that
+    /// never starts hidden). Seeing a Space's rows for the first time reveals nothing.
+    func notePinned(_ ids: Set<UUID>, in spaceID: Space.ID, kind: ReferenceWritableKeyPath<BrowserModel, [Space.ID: Set<UUID>]>) {
+        let before = self[keyPath: kind][spaceID]
+        self[keyPath: kind][spaceID] = ids
+        guard pinnedCollapsedSpaceIDs.contains(spaceID) else { return }
+        if let before, !ids.isSubset(of: before) {
+            pinnedCollapsedSpaceIDs.remove(spaceID)
+        } else if spaceID == space?.id, pinnedTree.isEmpty {
+            pinnedCollapsedSpaceIDs.remove(spaceID)
+        }
     }
 
     /// Opens a closed folder or closes an open one, as a click anywhere on its row does.

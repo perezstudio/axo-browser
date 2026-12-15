@@ -50,7 +50,7 @@ public struct BrowserWindow: View {
 
     /// Whether the window has no toolbar (#67): with the navigation bar in the sidebar and its
     /// address bar shown, outside full screen (where the title bar's area isn't there). The page
-    /// reaches the window's top edge and the page's tools are in the sidebar. With the sidebar's
+    /// card starts 8 pt below the window's top edge and the page's tools are in the sidebar. With the sidebar's
     /// address bar hidden, or in full screen, the toolbar comes back with the page's tools.
     /// Above the page (#170), the page's control bar stands in for the toolbar, always.
     private var hidesToolbar: Bool {
@@ -343,14 +343,7 @@ public struct BrowserWindow: View {
                 .modifier(SpaceThemeModifier(model: model))
                 // Without a theme, the same plain material as the page card's margin, over the
                 // split view's glass sidebar, so the sidebar and the margin are one flat surface.
-                .background {
-                    if model.shownTheme == nil {
-                        ThemeMaterial(isDark: nil)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
+                .background { UnthemedSidebarMaterial(model: model) }
                 .navigationSplitViewColumnWidth(
                     min: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 180,
                     ideal: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 240,
@@ -666,5 +659,20 @@ private struct LoadingBar: View {
 /// A weak reference to the window's split view controller, kept in state without redrawing.
 final class WeakSplitController {
     weak var controller: NSSplitViewController?
+}
+/// The plain material behind the sidebar while the shown Space has no theme. A view of its own,
+/// so only it reads the theme, which follows the editor's draft on every drag tick: read in the
+/// window's body, each tick re-evaluated the whole window.
+private struct UnthemedSidebarMaterial: View {
+    let model: BrowserModel
+
+    var body: some View {
+        if model.shownTheme == nil {
+            ThemeMaterial(isDark: nil)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 }
 #endif
