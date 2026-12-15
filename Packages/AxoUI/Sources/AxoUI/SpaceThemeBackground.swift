@@ -55,9 +55,10 @@ struct SpaceThemeModifier: ViewModifier {
     /// The theme to draw. At rest, the theme of the Space the sidebar's pages rest on (the
     /// editor's draft for the shown Space). While the pages move, between that Space's theme and
     /// the next one's, as far as they've moved (``SpaceThemeBlend``,
-    /// ``ResolvedSpaceTheme/blended(from:to:progress:)``): a swipe's colors follow the fingers,
-    /// and a landing, or a switch from the dots or the menus, which slides the pages with a
-    /// spring, carries the colors along with it, since the mesh's colors animate.
+    /// ``ResolvedSpaceTheme/blended(from:to:progress:systemIsDark:)``): a swipe's colors follow
+    /// the fingers and its landing. A switch from the dots or the menus sets the new page at
+    /// once, so it doesn't blend: the mesh's colors animate there with the pages' spring (SwiftUI
+    /// mixing them as it animates), while the light or dark appearance changes at its start.
     private var shownTheme: ResolvedSpaceTheme? {
         let spaces = model.spaces
         func theme(at index: Int) -> SpaceTheme? {
@@ -71,7 +72,7 @@ struct SpaceThemeModifier: ViewModifier {
         guard let swipe else { return resolve(model.shownTheme) }
         if let blend = SpaceThemeBlend.of(resting: swipe.pageIndex, offset: swipe.offset, width: swipe.width, count: spaces.count) {
             return ResolvedSpaceTheme.blended(from: resolve(theme(at: blend.from)), to: resolve(theme(at: blend.to)),
-                                              progress: blend.progress)
+                                              progress: blend.progress, systemIsDark: colorScheme == .dark)
         }
         return resolve(theme(at: swipe.pageIndex))
     }

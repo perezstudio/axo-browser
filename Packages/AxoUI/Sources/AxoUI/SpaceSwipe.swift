@@ -3,13 +3,6 @@ import CoreFoundation
 import CoreGraphics
 import Foundation
 
-/// The decisions behind swiping between Spaces on the sidebar (#84), with no AppKit, so they're
-/// testable and reusable on iPad: how far the sidebar follows the fingers (rubber-banding at the
-/// first and last Space) and where a finished swipe goes.
-///
-/// Amounts run from -1 to 1 of the sidebar's width, positive as the fingers move right. Swiping
-/// left goes to the next Space and right to the previous one, following the content, as swiping
-/// between pages does. Unlike the keyboard's Next and Previous Space, swipes don't wrap.
 /// Which two Spaces' themes the window blends while the sidebar's pages move (#137), and how far:
 /// from the page they rest on toward the neighbor they're moving to, as far as the pages have
 /// moved, so the color follows the fingers point for point and lands with the pages' spring.
@@ -32,6 +25,13 @@ nonisolated struct SpaceThemeBlend: Equatable {
     }
 }
 
+/// The decisions behind swiping between Spaces on the sidebar (#84), with no AppKit, so they're
+/// testable and reusable on iPad: how far the sidebar follows the fingers (rubber-banding at the
+/// first and last Space) and where a finished swipe goes.
+///
+/// Amounts run from -1 to 1 of the sidebar's width, positive as the fingers move right. Swiping
+/// left goes to the next Space and right to the previous one, following the content, as swiping
+/// between pages does. Unlike the keyboard's Next and Previous Space, swipes don't wrap.
 nonisolated struct SpaceSwipe: Equatable {
     /// The shown Space's position among the Spaces.
     let index: Int

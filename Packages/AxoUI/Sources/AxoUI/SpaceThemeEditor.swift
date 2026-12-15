@@ -31,6 +31,11 @@ struct SpaceThemeEditor: View {
                     model.previewTheme(SpaceTheme(colors: colors))
                 }
             }
+            // A preset or System can leave fewer colors than the selected dot's place: the last
+            // dot is then selected, so one always shows as selected.
+            .onChange(of: draft?.colors.count ?? 0) { _, count in
+                selectedColor = ThemePadGeometry.selection(selectedColor, count: count)
+            }
             colorCountButtons
             ThemePresetRow(selection: draft) { model.previewTheme($0) }
             if let draft {
@@ -135,11 +140,17 @@ nonisolated enum ThemePadGeometry {
         return ThemeColor(hue: hue, saturation: saturation, brightness: brightness)
     }
 
-    /// The colors with one more: a third of the way around the hue circle from the last, as
-    /// saturated and bright; for none, a soft blue.
+    /// The selected dot once there are `count` colors: the same one while it's still there,
+    /// otherwise the last.
+    static func selection(_ selected: Int, count: Int) -> Int {
+        max(0, min(selected, count - 1))
+    }
+
     /// The color a theme started from the pad keeps the brightness of: a light gray.
     static let startingColor = ThemeColor(hue: 0, saturation: 0, brightness: 0.85)
 
+    /// The colors with one more: a third of the way around the hue circle from the last, as
+    /// saturated and bright; for none, a soft blue.
     static func adding(to colors: [ThemeColor]) -> [ThemeColor] {
         guard let last = colors.last else { return [ThemeColor(hex: "#7aa7e0")!] }
         let (hue, saturation, brightness) = last.hsb

@@ -141,7 +141,8 @@ nonisolated public struct ThemeColor: Hashable, Sendable {
 
     /// A color from hue, saturation, and brightness, each from 0 to 1 (hue wraps around).
     public init(hue: Double, saturation: Double, brightness: Double) {
-        let hue = (hue - hue.rounded(.down)) * 6
+        // A hue that isn't a number (a drag over a zero-size pad) counts as red rather than trap.
+        let hue = hue.isFinite ? (hue - hue.rounded(.down)) * 6 : 0
         let saturation = SpaceTheme.unit(saturation), brightness = SpaceTheme.unit(brightness)
         let chroma = brightness * saturation
         let x = chroma * (1 - abs(hue.truncatingRemainder(dividingBy: 2) - 1))
@@ -333,9 +334,12 @@ extension ResolvedSpaceTheme {
     /// each mesh point in linear light, so the colors pass through a bright middle instead of a
     /// muddy one, with the color and grain layers' opacity in step. The light or dark appearance
     /// changes halfway. A Space without a theme (`nil`) fades as its neighbor's colors with no
-    /// opacity; with no theme on either side, there's nothing to draw.
-    public static func blended(from: ResolvedSpaceTheme?, to: ResolvedSpaceTheme?, progress: Double) -> ResolvedSpaceTheme? {
-        guard let start = from ?? to?.cleared, let end = to ?? from?.cleared else { return nil }
+    /// opacity, in the system's appearance (`systemIsDark`), so it never takes its neighbor's
+    /// light or dark look before halfway; with no theme on either side, there's nothing to draw.
+    public static func blended(from: ResolvedSpaceTheme?, to: ResolvedSpaceTheme?, progress: Double,
+                               systemIsDark: Bool) -> ResolvedSpaceTheme? {
+        guard let start = from ?? to?.cleared(isDark: systemIsDark),
+              let end = to ?? from?.cleared(isDark: systemIsDark) else { return nil }
         let t = easedProgress(progress)
         if t == 0 { return from ?? start }
         if t == 1 { return to ?? end }
@@ -352,9 +356,11 @@ extension ResolvedSpaceTheme {
             grainOpacity: lerp(start.grainOpacity, end.grainOpacity), mesh: mesh)
     }
 
-    /// This theme's colors with nothing showing: what a Space without a theme fades from or to.
-    var cleared: ResolvedSpaceTheme {
+    /// This theme's colors with nothing showing, in the system's appearance: what a Space
+    /// without a theme fades from or to.
+    func cleared(isDark: Bool) -> ResolvedSpaceTheme {
         var theme = self
+        theme.isDark = isDark
         theme.colorOpacity = 0
         theme.grainOpacity = 0
         return theme

@@ -190,13 +190,13 @@ struct SpaceThemeBlendTests {
     }
 
     @Test func theEndsAreTheThemesThemselves() {
-        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0) == red)
-        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 1) == blue)
-        #expect(ResolvedSpaceTheme.blended(from: nil, to: nil, progress: 0.5) == nil)
+        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0, systemIsDark: false) == red)
+        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 1, systemIsDark: false) == blue)
+        #expect(ResolvedSpaceTheme.blended(from: nil, to: nil, progress: 0.5, systemIsDark: false) == nil)
     }
 
     @Test func halfwayIsBetweenTheTwo() throws {
-        let middle = try #require(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.5))
+        let middle = try #require(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.5, systemIsDark: false))
         #expect(middle.mesh.count == red.mesh.count)
         #expect(middle.colorOpacity > min(red.colorOpacity, blue.colorOpacity) - 0.0001)
         #expect(middle.colorOpacity < max(red.colorOpacity, blue.colorOpacity) + 0.0001)
@@ -204,16 +204,33 @@ struct SpaceThemeBlendTests {
         let a = red.mesh[4], b = blue.mesh[4], m = middle.mesh[4]
         #expect(m.red <= max(a.red, b.red) + 0.001 && m.red >= min(a.red, b.red) - 0.001)
         #expect(m.blue <= max(a.blue, b.blue) + 0.001 && m.blue >= min(a.blue, b.blue) - 0.001)
-        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.4)?.isDark == false)
-        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.6)?.isDark == true, "Appearance changes halfway")
+        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.4, systemIsDark: false)?.isDark == false)
+        #expect(ResolvedSpaceTheme.blended(from: red, to: blue, progress: 0.6, systemIsDark: false)?.isDark == true, "Appearance changes halfway")
     }
 
     @Test func aSpaceWithoutAThemeFadesTheColorsOut() throws {
-        let fading = try #require(ResolvedSpaceTheme.blended(from: red, to: nil, progress: 0.5))
+        let fading = try #require(ResolvedSpaceTheme.blended(from: red, to: nil, progress: 0.5, systemIsDark: false))
         #expect(fading.mesh == red.mesh, "Same colors, fading")
         #expect(fading.colorOpacity < red.colorOpacity && fading.colorOpacity > 0)
-        let gone = try #require(ResolvedSpaceTheme.blended(from: red, to: nil, progress: 1))
+        let gone = try #require(ResolvedSpaceTheme.blended(from: red, to: nil, progress: 1, systemIsDark: false))
         #expect(gone.colorOpacity == 0 && gone.grainOpacity == 0)
+    }
+
+    /// A Space without a theme stays in the system's appearance until halfway, rather than
+    /// taking its neighbor's light or dark look for the whole swipe.
+    @Test func aSpaceWithoutAThemeKeepsTheSystemsAppearanceUntilHalfway() throws {
+        #expect(blue.isDark, "The neighbor is dark")
+        let early = try #require(ResolvedSpaceTheme.blended(from: nil, to: blue, progress: 0.1, systemIsDark: false))
+        #expect(!early.isDark, "Still the light system appearance")
+        let late = try #require(ResolvedSpaceTheme.blended(from: nil, to: blue, progress: 0.9, systemIsDark: false))
+        #expect(late.isDark, "The dark theme's past halfway")
+        let leaving = try #require(ResolvedSpaceTheme.blended(from: blue, to: nil, progress: 0.9, systemIsDark: false))
+        #expect(!leaving.isDark, "Light again before landing on the unthemed Space")
+    }
+
+    @Test func aHueThatIsntANumberDoesntCrash() {
+        #expect(ThemeColor(hue: .nan, saturation: 1, brightness: 1) == ThemeColor(hue: 0, saturation: 1, brightness: 1))
+        #expect(ThemeColor(hue: .infinity, saturation: 1, brightness: 1) == ThemeColor(hue: 0, saturation: 1, brightness: 1))
     }
 
     @Test func linearMixingKeepsTheMiddleBright() {

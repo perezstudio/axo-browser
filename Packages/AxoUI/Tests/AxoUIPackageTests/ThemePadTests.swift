@@ -86,5 +86,13 @@ struct ThemePadTests {
         #expect(ThemeKnobGeometry.value(at: CGPoint(x: 27, y: 26), around: center, current: 0.3) == 0.3, "The middle keeps its value")
         #expect(ThemeKnobGeometry.angle(for: 0) == -135 && ThemeKnobGeometry.angle(for: 1) == 135)
     }
+
+    /// Fewer colors (a preset, or System and a click) move the selection to the last dot.
+    @Test func theSelectionStaysOnADot() {
+        #expect(ThemePadGeometry.selection(2, count: 1) == 0)
+        #expect(ThemePadGeometry.selection(1, count: 3) == 1)
+        #expect(ThemePadGeometry.selection(4, count: 3) == 2)
+        #expect(ThemePadGeometry.selection(2, count: 0) == 0)
+    }
 }
 #endif
