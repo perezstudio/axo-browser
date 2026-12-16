@@ -585,18 +585,21 @@ struct PageLayerTests {
             try await Self.waitUntil("80 pt of the page's side stay") {
                 Self.pageFrame(in: window).map { abs($0.minX - (window.frame.width - 72)) < 1 } ?? false
             }
+            // The theme editor hangs from a column, so it goes with the board.
+            // Before the sheet: a window getting the keyboard back as one closes can take a
+            // popover with it.
+            model.beginEditingTheme(for: try #require(model.space).id, in: .board)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.themeEditing?.isOpen == true)
+            model.showLibrary(.archive)
+            try await Self.waitUntil("the theme editor closes") { model.themeEditing == nil }
+            model.showLibrary(.spaces)
             model.isCreatingSpace = true
             try await Self.waitUntil("New Space's sheet opens") { window.sheets.count == 1 }
             #expect(model.library.isOpen)
             model.isCreatingSpace = false
             try await Self.waitUntil("the sheet closes") { window.sheets.isEmpty }
             #expect(model.library.isOpen)
-            // The theme editor hangs from a column, so it goes with the board.
-            model.beginEditingTheme(for: try #require(model.space).id, in: .board)
-            try await Task.sleep(for: .milliseconds(300))
-            #expect(model.themeEditing?.isOpen == true)
-            model.showLibrary(.archive)
-            try await Self.waitUntil("the theme editor closes") { model.themeEditing == nil }
             // Site Settings hangs from what the Library covers.
             model.isShowingSiteSettings = true
             try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
