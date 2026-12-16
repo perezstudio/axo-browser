@@ -420,6 +420,33 @@ struct DownloadReportingTests {
         #expect(item.chooseDestination(suggestedFilename: "x", expectedLength: nil) == nil)
     }
 
+    /// Quitting right after a download finishes can miss saving that; the whole file says so.
+    @Test func aWholeFileFinishedBeforeAxoQuit() async throws {
+        let store = try TabStore.makeInMemory().downloads
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for (name, text) in [("whole.txt", "data"), ("part.txt", "da")] {
+            let file = directory.appending(path: name)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            try await store.save(DownloadRecord(id: UUID(), filename: name, path: file.path, state: .inProgress, byteCount: 4,
+                                                startedAt: Date(timeIntervalSince1970: name == "whole.txt" ? 2 : 1)))
+        }
+        let manager = DownloadManager(directory: directory)
+        manager.remember(in: store)
+        await manager.storeWork?.value
+        #expect(manager.items.map(\.state) == [.finished, .failed("Axo quit before it finished.")])
+    }
+
+    @Test func clearingBeforeTheListIsReadClearsItToo() async throws {
+        let store = try TabStore.makeInMemory().downloads
+        try await store.save(DownloadRecord(id: UUID(), filename: "old", state: .finished, startedAt: Date()))
+        let manager = DownloadManager(directory: directory)
+        manager.remember(in: store)
+        manager.clearInactive()
+        await manager.storeWork?.value
+        #expect(manager.items.isEmpty)
+        #expect(try await store.all().isEmpty)
+    }
+
     /// The list comes back in the next launch, after what that launch started.
     @Test func downloadsAreRememberedAcrossLaunches() async throws {
         let store = try TabStore.makeInMemory().downloads
@@ -445,6 +472,7 @@ struct DownloadReportingTests {
         #expect(next.activeCount == 1, "Nothing from before still runs")
         #expect(next.items[1].state == .failed("The network went away."))
         #expect(next.items[1].sourceURL == nil, "Only web addresses are kept")
+        #expect(next.items[1].filename == "Download", "A data: address's contents never are")
         #expect(next.items[2].state == .finished && next.items[2].totalBytes == 4 && next.items[2].destination?.path == destination.path)
         #expect(!next.items[2].isFileMissing)
         try FileManager.default.removeItem(at: destination)

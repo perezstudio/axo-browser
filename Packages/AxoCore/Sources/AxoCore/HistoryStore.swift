@@ -249,8 +249,10 @@ public final class HistoryStore: Sendable {
     /// with a word starting with each of `query`'s words in their title or address. Each page is
     /// there once, at its latest visit. A page whose address was typed but never loaded isn't.
     public func observeVisits(matching query: String = "", profileID: Profile.ID, limit: Int) -> AsyncValueObservation<[HistoryItem]> {
+        // Each request always reads the same tables, so GRDB can read again off the writer, which
+        // a search of a long history would hold up after every visit.
         ValueObservation
-            .tracking { db in try Self.visits(matching: query, profileID: profileID, limit: limit, db) }
+            .trackingConstantRegion { db in try Self.visits(matching: query, profileID: profileID, limit: limit, db) }
             .removeDuplicates()
             .values(in: database.writer)
     }

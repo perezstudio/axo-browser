@@ -53,7 +53,9 @@ public final class DownloadItem: Identifiable {
         self.sourceTabID = sourceTabID
         self.manager = manager
         self.cancelDownload = cancel
-        self.filename = sourceURL?.lastPathComponent.nilIfEmpty ?? "Download"
+        // A `data:` address's last part is the file's own contents, never a name.
+        let isWeb = ["http", "https"].contains(sourceURL?.scheme?.lowercased())
+        self.filename = (isWeb ? sourceURL?.lastPathComponent.nilIfEmpty : nil) ?? "Download"
     }
 
     /// A download from an earlier launch. One still running when it was saved never finished.
@@ -70,11 +72,19 @@ public final class DownloadItem: Identifiable {
         totalBytes = record.byteCount
         completedBytes = record.byteCount ?? 0
         state = switch record.state {
-        case .inProgress: .failed("Axo quit before it finished.")
+        // Finished after all, if the whole file is there: Axo quit before saving that.
+        case .inProgress: Self.isComplete(record) ? .finished : .failed("Axo quit before it finished.")
         case .finished: .finished
         case .failed: .failed(record.message ?? "")
         case .cancelled: .cancelled
         }
+    }
+
+    /// Whether the file a record names is as long as the server said it would be.
+    private static func isComplete(_ record: DownloadRecord) -> Bool {
+        guard let path = record.path, let expected = record.byteCount, expected > 0,
+              let size = try? URL(filePath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+        return Int64(size) == expected
     }
 
     /// The download as it's remembered. Only web addresses are kept: a `data:` one can hold the
@@ -188,6 +198,9 @@ public final class DownloadManager {
 
     /// Where the list is remembered, once ``remember(in:)`` is called.
     @ObservationIgnored private var store: DownloadStore?
+    /// Whether the list was cleared before earlier launches' downloads were read.
+    @ObservationIgnored private var isClearedBeforeLoading = false
+    @ObservationIgnored private var isLoading = false
     /// The store's work, one step at a time, so a removal never overtakes a save.
     @ObservationIgnored private(set) var storeWork: Task<Void, Never>?
 
@@ -230,6 +243,7 @@ public final class DownloadManager {
     /// Removes every download that isn't running. Files stay where they are.
     public func clearInactive() {
         items.removeAll { !$0.isActive }
+        if isLoading { isClearedBeforeLoading = true }
         let running = Set(items.map(\.id))
         enqueue { try await $0.deleteAll(except: running) }
     }
@@ -242,8 +256,10 @@ public final class DownloadManager {
         guard self.store == nil else { return }
         self.store = store
         let started = items
+        isLoading = true
         storeWork = Task {
-            guard let records = try? await store.all() else { return }
+            defer { isLoading = false }
+            guard let records = try? await store.all(), !isClearedBeforeLoading else { return }
             items += records.map { DownloadItem($0, manager: self) }
         }
         started.forEach(save)

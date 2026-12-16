@@ -144,7 +144,7 @@ public final class LibraryState {
 
 /// The Library's sizes.
 nonisolated enum LibraryLayout {
-    /// The rail of sections at its left, wide enough for "Archived Tabs".
+    /// The rail of sections at its left, wide enough for "Downloads".
     static let railWidth: CGFloat = 100
     /// The narrowest its content gets: an archived tab's title and site.
     static let minimumContentWidth: CGFloat = 290

@@ -704,6 +704,9 @@ private struct LibraryHistory: View {
         }
         .task(id: Request(query: query, profileID: profileID)) {
             guard let profileID else { return }
+            // A pause while typing, so each letter doesn't search.
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            guard !Task.isCancelled else { return }
             do {
                 for try await found in model.store.history.observeVisits(matching: query, profileID: profileID, limit: BrowserModel.historyLimit) {
                     // Only the newest request's answers count.
