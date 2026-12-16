@@ -65,7 +65,7 @@ struct FloatingSidebar: View {
     static func isHolding(_ model: BrowserModel) -> Bool {
         model.isShowingDownloads || model.isShowingSiteSettings || model.isShowingSummary || model.isShowingConnectionInfo
             || model.isCreatingSpace || model.themeEditing != nil || model.spaceToRename != nil
-            || model.namingRequest != nil || model.isShowingArchive || model.pendingExtensionInstall != nil
+            || model.namingRequest != nil || model.pendingExtensionInstall != nil
             || model.isShowingExtensions || model.importSession != nil || model.customizationDraft != nil
             || (model.isCommandBarVisible && model.isAddressEditedInSidebar)
     }

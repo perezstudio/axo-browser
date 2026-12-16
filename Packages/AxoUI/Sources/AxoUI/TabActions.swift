@@ -46,6 +46,12 @@ extension BrowserModel {
         postNotice("Link copied", placement: id == selectedTabID ? .addressBar : .page)
     }
 
+    /// Copies an archived tab's address, from the Library.
+    func copyLink(ofArchived tab: AxoCore.Tab) {
+        if let copyLink { copyLink(tab.url) } else { copyToPasteboard(tab.url) }
+        postNotice("Link copied", placement: .page)
+    }
+
     /// The Spaces a tab of the shown Space can move to: every other Space. One of another
     /// profile reloads the page there with that profile's website data (#81), as in Arc.
     public var spacesToMoveTabsTo: [Space] {

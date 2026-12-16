@@ -326,34 +326,36 @@ final class AxoUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    /// A link with a `download` attribute saves the file, and it shows in the list that opens from
-    /// Downloads at the left of the sidebar's footer (#67). Downloads go to a temporary folder in
+    /// A link with a `download` attribute saves the file, and it shows in the Library, which opens
+    /// from the box at the left of the sidebar's footer. Downloads go to a temporary folder in
     /// UI testing mode.
     @MainActor
     func testDownloadingAFileShowsItInTheDownloadsList() throws {
         let app = launchApp()
         XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
         let footer = app.descendants(matching: .any)["spaceSwitcher"]
-        XCTAssertTrue(footer.buttons["downloadsButton"].waitForExistence(timeout: 5), "Downloads is in the footer from the start")
-        XCTAssertEqual(footer.buttons["downloadsButton"].value as? String, "None")
+        XCTAssertTrue(footer.buttons["libraryButton"].waitForExistence(timeout: 5), "The Library is in the footer from the start")
 
         AxoUITests.openPage("data:text/html,<title>Files</title><a href='data:text/plain,hello' download='hello.txt'>Get hello</a>", in: app)
         let link = app.links["Get hello"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.click()
 
-        let downloadsButton = app.buttons["downloadsButton"]
-        XCTAssertTrue(downloadsButton.waitForExistence(timeout: 10))
-        downloadsButton.click()
+        footer.buttons["libraryButton"].click()
+        let section = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
         // Each row is one accessibility element, so VoiceOver reads the name and status together.
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'downloadRow' AND label CONTAINS 'hello.txt'"))
             .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
-        // ⌥⌘L toggles the list.
+        // ⌥⌘L closes it, and opens it again on downloads.
         app.typeKey("l", modifierFlags: [.command, .option])
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        app.typeKey("l", modifierFlags: [.command, .option])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
     }
 
     /// A page's `confirm()` shows as a dialog naming the page, and the page gets the answer.
@@ -1501,17 +1503,13 @@ final class AxoUITests: XCTestCase {
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
         XCTAssertFalse(window.toolbars.firstMatch.waitForExistence(timeout: 2), "No toolbar however the sidebar hides")
-        // View › Show Downloads while it's hidden brings the card in, with the list open.
+        // View › Show Downloads opens the Library while it's hidden too, without the card.
         app.menuBars.menuBarItems["View"].click()
         app.menuBars.menuItems["Show Downloads"].click()
-        XCTAssertTrue(floating.waitForExistence(timeout: 5), "The card comes in for the list")
         XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForExistence(timeout: 5))
-        // The pointer away from the card: the open list still holds it.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).hover()
-        XCTAssertTrue(floating.exists, "The open list holds the card")
+        XCTAssertFalse(floating.exists, "The Library takes the card's place")
         app.typeKey("l", modifierFlags: [.command, .option])
         XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(floating.waitForNonExistence(timeout: 5), "And goes once it's closed, with the pointer elsewhere")
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
 
@@ -1580,7 +1578,7 @@ final class AxoUITests: XCTestCase {
             app.launch()
             Self.bringToFront(app)
             let window = app.windows.firstMatch
-            XCTAssertTrue(app.buttons["downloadsButton"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["libraryButton"].waitForExistence(timeout: 5))
             checkFooterMatchesToolbar(in: app, appearance: appearance, placement: "sidebar")
 
             app.typeKey(",", modifierFlags: .command)
@@ -1619,14 +1617,14 @@ final class AxoUITests: XCTestCase {
         shot.name = "Footer with eleven Spaces"
         shot.lifetime = .keepAlways
         add(shot)
-        let downloads = app.buttons["downloadsButton"].frame
+        let library = app.buttons["libraryButton"].frame
         let newSpace = app.buttons["newSpaceButton"].frame
         let dots = app.descendants(matching: .any)["spaceDots"].frame
         XCTAssertLessThanOrEqual(dots.height, 36 + 1, "The dots fit in a capsule the buttons' height")
-        XCTAssertEqual(dots.midY, downloads.midY, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(dots.minX, downloads.maxX, "The dots don't run under Downloads")
+        XCTAssertEqual(dots.midY, library.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(dots.minX, library.maxX, "The dots don't run under the Library")
         XCTAssertLessThanOrEqual(dots.maxX, newSpace.minX, "Or under New Space")
-        XCTAssertEqual(downloads.height, 36, accuracy: 1)
+        XCTAssertEqual(library.height, 36, accuracy: 1)
         XCTAssertEqual(newSpace.height, 36, accuracy: 1)
     }
 
@@ -1639,7 +1637,7 @@ final class AxoUITests: XCTestCase {
         // bar's (#170), which sits inside the page card, 8 pt lower (decided December 2026).
         let top = app.buttons["reloadButton"].frame
         let toggle = app.buttons["hideSidebarButton"].frame
-        let leading = app.buttons[inSidebar ? "downloadsButton" : "settingsButton"].frame
+        let leading = app.buttons[inSidebar ? "libraryButton" : "settingsButton"].frame
         let newSpace = app.buttons["newSpaceButton"].frame
         let dots = app.descendants(matching: .any)["spaceDots"].frame
         let context = "\(appearance), navigation bar \(placement)"
@@ -1893,25 +1891,24 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["favoriteTile"].waitForNonExistence(timeout: 5))
     }
 
-    /// The sidebar's footer: Downloads on the left (#67), a dot per Space (the current one
+    /// The sidebar's footer: the Library on the left, a dot per Space (the current one
     /// selected) in the middle, and New Space on the right.
     @MainActor
     func testSidebarFooter() throws {
         let app = launchApp()
         let footer = app.descendants(matching: .any)["spaceSwitcher"]
         XCTAssertTrue(footer.waitForExistence(timeout: 5))
-        let downloads = footer.buttons["downloadsButton"], newSpace = footer.buttons["newSpaceButton"]
+        let library = footer.buttons["libraryButton"], newSpace = footer.buttons["newSpaceButton"]
         let dot = footer.buttons["spaceButton"]
-        XCTAssertTrue(downloads.exists && newSpace.exists && dot.exists)
+        XCTAssertTrue(library.exists && newSpace.exists && dot.exists)
         XCTAssertFalse(footer.buttons["settingsButton"].exists, "Settings is in the Axo menu (⌘,)")
-        XCTAssertLessThan(downloads.frame.midX, dot.frame.midX)
+        XCTAssertLessThan(library.frame.midX, dot.frame.midX)
         XCTAssertLessThan(dot.frame.midX, newSpace.frame.midX)
         XCTAssertEqual(dot.label, "Home")
         XCTAssertTrue(dot.isSelected)
 
-        downloads.click()
-        XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForExistence(timeout: 5), "The list opens")
-        XCTAssertLessThan(app.buttons["clearDownloadsButton"].frame.maxY, downloads.frame.minY, "Above the footer")
+        library.click()
+        XCTAssertTrue(app.buttons["closeLibraryButton"].waitForExistence(timeout: 5), "The Library opens")
     }
 
     /// Pin a tab from its context menu, close and reopen an unpinned tab, and see that closing
@@ -1943,6 +1940,55 @@ final class AxoUITests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].exists)
         XCTAssertTrue(sidebar.staticTexts["Mail"].waitForExistence(timeout: 5))
+    }
+
+    /// The Library (⇧⌘A, ⌃⌘L): finds a closed tab and puts it back, and Esc, its back button, and
+    /// a click on the page close it.
+    @MainActor
+    func testLibraryRestoresAnArchivedTab() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        for title in ["Kept", "Axolotl", "Pond"] {
+            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
+        }
+        for title in ["Pond", "Axolotl"] {
+            sidebar.staticTexts[title].click()
+            app.typeKey("w", modifierFlags: .command)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForNonExistence(timeout: 5))
+        }
+
+        app.typeKey("a", modifierFlags: [.command, .shift])
+        let pond = app.buttons["Restore Pond"], axolotl = app.buttons["Restore Axolotl"]
+        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        XCTAssertTrue(axolotl.exists)
+        // It has the keyboard, so typing searches.
+        let field = app.textFields["librarySearchField"]
+        field.typeText("axo")
+        XCTAssertTrue(pond.waitForNonExistence(timeout: 5))
+        axolotl.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5))
+
+        // It opens again on the section used last, and Esc closes it, also from its field.
+        app.typeKey("l", modifierFlags: [.command, .control])
+        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .control])
+        let downloads = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(downloads.waitForExistence(timeout: 5))
+        downloads.click()
+        XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
+        app.buttons["closeLibraryButton"].click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .control])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
     /// Create a folder with ⌃⌘N, move a tab into it from the context menu, and collapse it.

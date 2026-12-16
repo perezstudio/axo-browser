@@ -67,6 +67,7 @@ extension BrowserModel {
                 pool.exitFullscreen(tabID)
                 return
             }
+            hideLibrary(focusingPage: false)
             fullscreenTabID = tabID
             announce("Full screen. Press Escape to exit.")
         } else if fullscreenTabID == tabID {

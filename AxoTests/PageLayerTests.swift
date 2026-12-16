@@ -1,6 +1,7 @@
 import AppKit
 import AxoCore
 import AxoUI
+import AxoWeb
 import Testing
 import WebKit
 @testable import Axo
@@ -352,8 +353,8 @@ struct PageLayerTests {
     }
 
     /// The list runs under the floating footer, but what's at the footer's buttons is the buttons,
-    /// to VoiceOver and to the popovers that hang from them: while it was the list, the Downloads
-    /// list and the theme editor were on screen but not in the accessibility tree. The address
+    /// to VoiceOver and to the popovers that hang from them: while it was the list, the theme
+    /// editor was on screen but not in the accessibility tree. The address
     /// bar is still read first.
     @Test func theFootersButtonsAreFoundOverTheListUnderThem() async throws {
         let model = try #require(AppEnvironment.browserModel)
@@ -373,21 +374,12 @@ struct PageLayerTests {
             identifier(window.accessibilityHitTest(NSPoint(x: window.frame.minX + x, y: window.frame.minY + y)))
         }
         // The middle of the footer's first button, 8 pt from the window's edges and 36 pt across.
-        try await Self.waitUntil("the Downloads button is found") { identifier(x: 26, y: 26) == "downloadsButton" }
+        try await Self.waitUntil("the Library button is found") { identifier(x: 26, y: 26) == "libraryButton" }
 
         func popover() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && value("accessibilityRole", of: $0) as? String == NSAccessibility.Role.popover.rawValue }
         }
-        defer {
-            model.isShowingDownloads = false
-            model.closeThemeEditor(save: false)
-        }
-        model.isShowingDownloads = true
-        try await Self.waitUntil("the Downloads list hangs from its button") {
-            identifier(value("accessibilityParent", of: popover())) == "downloadsButton"
-        }
-        model.isShowingDownloads = false
-        try await Self.waitUntil("the Downloads list closes") { popover() == nil }
+        defer { model.closeThemeEditor(save: false) }
         model.beginEditingTheme(for: try #require(model.space).id, in: .sidebar)
         /// Whether `object`'s accessibility parents lead to the window, so it's in the tree.
         func isInTree(_ object: Any?) -> Bool {
@@ -520,6 +512,261 @@ struct PageLayerTests {
         #expect(buttons.count == 3, "Close, minimize, and zoom")
         for button in buttons {
             #expect(button.target === window, "\(String(describing: button.action)) acts on its own window")
+        }
+    }
+
+    /// The Library comes in over the sidebar and the page slides right for it, whole: it keeps
+    /// its size, so nothing on it lays out again. Closing puts both back.
+    @Test func theLibrarySlidesThePageAsideWithoutResizingIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: URL(string: "data:text/html,<title>Library%20page</title><body>page")!)
+        let tabID = try #require(model.selectedTabID)
+        // One to list, archived in this Space.
+        await model.openTab(url: URL(string: "data:text/html,<title>Archived</title>")!)
+        await model.closeTab(try #require(model.selectedTabID))
+        model.select(tabID)
+        try await Self.waitUntil("the page is in the window") { Self.pageFrame(in: window) != nil }
+        let before = try #require(Self.pageFrame(in: window))
+
+        model.showLibrary(.archive)
+        try await Self.waitUntil("the page slid aside") { (Self.pageFrame(in: window)?.minX ?? 0) > before.minX + 40 }
+        var last = CGRect.zero
+        try await Self.waitUntil("it stopped moving") {
+            defer { last = Self.pageFrame(in: window) ?? .zero }
+            return Self.pageFrame(in: window) == last
+        }
+        let aside = try #require(Self.pageFrame(in: window))
+        #expect(aside.size == before.size)
+        #expect(aside.minY == before.minY)
+        #expect(model.library.isOpen && model.arePagesCovered)
+        // Its search field is in the window, at the top beside the window's controls.
+        func fields(in view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
+        }
+        let content = try #require(window.contentView)
+        let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search Archived Tabs" })
+        let place = field.convert(field.bounds, to: nil)
+        #expect(place.minX > 100 && place.maxX < aside.minX)
+        #expect(window.frame.height - place.midY < 40)
+        try await Self.waitUntil("what's typed searches") { field.currentEditor() != nil }
+
+        model.hideLibrary()
+        try await Self.waitUntil("the page is back, and the Library gone") {
+            Self.pageFrame(in: window) == before && !fields(in: content).contains { $0.placeholderString == "Search Archived Tabs" }
+        }
+        await model.closeTab(tabID)
+    }
+
+    /// With the navigation bar in the sidebar, Show Downloads opens the Library on them.
+    @Test func downloadsShowInTheLibrary() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        model.isShowingDownloads = true
+        try await Self.waitUntil("the Library shows downloads") { model.library.isOpen && model.library.section == .downloads }
+        #expect(!model.isShowingDownloads)
+        model.hideLibrary()
+    }
+
+    /// SwiftUI can add an element with no role for a modifier's layer, such as one over the
+    /// address bar, which the accessibility audit (UI tests only) fails on every screen.
+    @Test func everyElementInTheWindowHasARole() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        if split.splitViewItems.first(where: { $0.behavior == .sidebar })?.isCollapsed == true { split.toggleSidebar(nil) }
+        // SwiftUI makes its accessibility elements only once something asks for them.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        var seen: Set<String> = []
+        func unknown(in object: Any?, depth: Int = 0) -> [String] {
+            guard depth < 40 else { return [] }
+            let role = value("accessibilityRole", of: object) as? String
+            if let identifier = value("accessibilityIdentifier", of: object) as? String { seen.insert(identifier) }
+            let own = role == NSAccessibility.Role.unknown.rawValue ? ["\((object as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero)"] : []
+            return own + (value("accessibilityChildren", of: object) as? [Any] ?? []).flatMap { unknown(in: $0, depth: depth + 1) }
+        }
+        for section in [nil, LibrarySection.downloads, .archive] {
+            if let section { model.showLibrary(section) }
+            let expected = section == nil ? "sidebarAddressBar" : "librarySearchField"
+            try await Self.waitUntil("\(expected) is in the tree") {
+                seen = []
+                _ = unknown(in: window)
+                return seen.contains(expected)
+            }
+            #expect(unknown(in: window).isEmpty, "With \(section?.rawValue ?? "the sidebar")")
+            #expect(section == nil || !seen.contains("sidebarAddressBar"), "The Library hides the sidebar")
+        }
+        model.hideLibrary()
+    }
+
+    /// Closing a tab hands the keyboard to the next page a moment later; the Library opened in
+    /// that moment keeps it, so what's typed searches.
+    @Test func theLibrarysSearchKeepsTheKeyboardFromAPageAboutToTakeIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Layer</title>")))
+        model.focusPage()
+        try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
+        model.focusPage()
+        model.showLibrary(.archive)
+        defer { model.hideLibrary() }
+        // Long enough for the page to have taken it.
+        try await Task.sleep(for: .milliseconds(500))
+        try await Self.waitUntil("the search field has the keyboard") {
+            (window.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
+    }
+
+    /// Closed right after switching sections and opened again from a page, the search of the
+    /// section showing has the keyboard, not that of the one left, which takes it along when it
+    /// goes.
+    @Test func theLibrarysSearchHasTheKeyboardAfterQuickChanges() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        defer { model.hideLibrary() }
+        for delay in [0, 30, 60, 90, 120, 150] {
+            model.showLibrary(.downloads)
+            try await Task.sleep(for: .milliseconds(delay))
+            model.showLibrary(.archive)
+            try await Task.sleep(for: .milliseconds(delay))
+            model.hideLibrary()
+            await model.openTab(url: try #require(URL(string: "data:text/html,<title>Quick</title>")))
+            let tabID = try #require(model.selectedTabID)
+            model.focusPage()
+            try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
+            model.showLibrary(.archive)
+            // Long enough for a section left to have faded out, and taken the keyboard along.
+            try await Task.sleep(for: .milliseconds(900))
+            try await Self.waitUntil("the search has the keyboard, \(delay) ms between") {
+                Self.searchWithKeyboard(in: window) == "Search Archived Tabs"
+            }
+            model.hideLibrary()
+            await model.closeTab(tabID)
+            try await Task.sleep(for: .milliseconds(600))
+        }
+    }
+
+    /// The sidebar's list is out of reach under the open Library: it gives up the keyboard it
+    /// had, the Library's search gets it, also after switching sections, and what the list writes
+    /// to its selection never closes the Library. Closed, the list takes the keyboard again.
+    @Test func theLibraryKeepsTheKeyboardFromTheListUnderIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Under</title>")))
+        let tabID = try #require(model.selectedTabID)
+        func lists(in view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(lists)
+        }
+        // The shown Space's, the one with the tab just opened selected.
+        var list: NSTableView?
+        try await Self.waitUntil("the tab's row is selected") {
+            list = window.contentView.flatMap { lists(in: $0).first { $0.selectedRow >= 0 && $0.visibleRect.width > 0 } }
+            return list != nil
+        }
+        let shown = try #require(list)
+        defer { model.hideLibrary() }
+        for _ in 0..<2 {
+            window.makeFirstResponder(shown)
+            #expect(window.firstResponder === shown)
+            model.showLibrary(.archive)
+            try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search Archived Tabs" }
+            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.archive, "Search Archived Tabs")] {
+                model.showLibrary(section)
+                try await Self.waitUntil("\(prompt) has the keyboard") { Self.searchWithKeyboard(in: window) == prompt }
+            }
+            window.makeFirstResponder(shown)
+            #expect(window.firstResponder !== shown, "It turns the keyboard down")
+            shown.deselectAll(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.library.isOpen)
+            #expect(model.selectedTabID == tabID)
+            model.hideLibrary()
+            try await Self.waitUntil("the list takes the keyboard again") { shown.acceptsFirstResponder }
+            // Long enough for the Library to have slid away.
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        await model.closeTab(tabID)
+    }
+
+    /// The prompt of the search field that has the window's keyboard.
+    private static func searchWithKeyboard(in window: NSWindow) -> String? {
+        ((window.firstResponder as? NSTextView)?.delegate as? NSTextField)?.placeholderString
+    }
+
+    /// A bare Esc closes the Library, in each section, whatever has the keyboard: the menu bar
+    /// never gets it from a search field. Sent through the app, as a key press is.
+    @Test func escapeClosesTheLibrary() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        defer { model.hideLibrary() }
+        func pressEscape(_ flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false) throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                      isARepeat: isARepeat, keyCode: 53))
+            NSApp.postEvent(event, atStart: false)
+        }
+        // As macOS adds its own to a full-screen window, for the toolbar.
+        let child = NSWindow(contentRect: NSRect(x: window.frame.minX, y: window.frame.minY, width: 20, height: 20),
+                             styleMask: .borderless, backing: .buffered, defer: false)
+        child.isReleasedWhenClosed = false
+        window.addChildWindow(child, ordered: .above)
+        defer {
+            window.removeChildWindow(child)
+            child.close()
+        }
+        for section in LibrarySection.allCases {
+            model.showLibrary(section)
+            try await Task.sleep(for: .milliseconds(700))
+            try pressEscape(.shift)
+            try pressEscape(isARepeat: true)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(model.library.isOpen, "Only a bare Esc, newly pressed, in \(section)")
+            try pressEscape()
+            try await Self.waitUntil("Esc closed \(section)") { !model.library.isOpen }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// SwiftUI gives a lazy stack an element of its own, which the accessibility audit (UI tests
+    /// only) fails when it has no name.
+    @Test func theLibrarysListsHaveNames() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        var seen: Set<String> = []
+        func unnamed(in object: Any?, depth: Int = 0) -> Int {
+            guard depth < 45 else { return 0 }
+            if let identifier = value("accessibilityIdentifier", of: object) as? String { seen.insert(identifier) }
+            let isLazyStack = value("accessibilityRole", of: object) as? String == "AXOpaqueProviderGroup"
+            let own = isLazyStack && (value("accessibilityLabel", of: object) as? String ?? "").isEmpty ? 1 : 0
+            return (value("accessibilityChildren", of: object) as? [Any] ?? []).reduce(own) { $0 + unnamed(in: $1, depth: depth + 1) }
+        }
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
+        await model.closeTab(try #require(model.selectedTabID))
+        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil) {}
+        defer {
+            model.hideLibrary()
+            model.pool.downloads.cancel(download)
+            model.pool.downloads.remove(download)
+        }
+        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow")] {
+            model.showLibrary(section)
+            try await Self.waitUntil("\(row) is in the tree") {
+                seen = []
+                _ = unnamed(in: window)
+                return seen.contains(row)
+            }
+            #expect(unnamed(in: window) == 0, "In \(section)")
         }
     }
 

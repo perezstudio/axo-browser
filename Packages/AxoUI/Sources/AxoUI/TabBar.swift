@@ -53,6 +53,8 @@ struct TabBar: View {
         HStack(spacing: 6) {
             WindowControls()
                 .frame(width: WindowControls.size.width, height: WindowControls.size.height)
+                // The Library draws its own at the window's edge while this bar is out of the way.
+                .modifier(LibrarySidebarFade(library: model.library))
                 .padding(.leading, isFloating ? 0 : 8)
                 .padding(.trailing, 8)
             FavoritesGroup(model: model, favorites: rows?.favorites ?? [])
@@ -157,7 +159,7 @@ private struct SpaceMenu: View {
             .labelsHidden()
             Divider()
             Button("New Space…") { model.isCreatingSpace = true }
-            Button("Show Archived Tabs") { model.isShowingArchive = true }
+            Button("Show Archived Tabs") { model.showLibrary(.archive) }
         } label: {
             Text(model.space?.name ?? "Space")
                 .font(.system(size: 12.5, weight: .bold))

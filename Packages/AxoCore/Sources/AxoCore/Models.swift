@@ -152,6 +152,8 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
     public enum Columns {
         public static let id = Column(CodingKeys.id)
         public static let spaceID = Column(CodingKeys.spaceID)
+        public static let url = Column(CodingKeys.url)
+        public static let title = Column(CodingKeys.title)
         public static let sortKey = Column(CodingKeys.sortKey)
         public static let archivedAt = Column(CodingKeys.archivedAt)
         public static let isPinned = Column(CodingKeys.isPinned)
@@ -246,4 +248,12 @@ public struct Folder: Codable, Hashable, Identifiable, Sendable, FetchableRecord
 public enum PinnedItem: Hashable, Sendable {
     case tab(Tab.ID)
     case folder(Folder.ID)
+}
+
+/// What's in the archive, to tell when it changes (``TabStore/observeArchive()``).
+public struct ArchiveState: Equatable, Sendable {
+    /// How many tabs are archived, in every Space.
+    public let count: Int
+    /// When the latest was archived.
+    public let latest: Date?
 }

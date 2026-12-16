@@ -13,6 +13,8 @@ public struct BrowserCommands: Commands {
 
     /// The front window's model, or the one whose command bar has the keyboard (#87).
     private var model: BrowserModel? { focusedModel ?? CommandPanelFocus.shared.model }
+    /// Whether downloads show in the Library, for Show and Hide Downloads.
+    private var isLibraryOnDownloads: Bool { model?.library.isOpen == true && model?.library.section == .downloads }
 
     /// Creates the browser commands.
     public init() {}
@@ -98,10 +100,20 @@ public struct BrowserCommands: Commands {
             Button("Show Extensions") { model?.isShowingExtensions = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(model?.extensionManagement == nil)
-            Button("Show Archived Tabs") { model?.isShowingArchive = true }
+            Button(model?.library.isOpen == true ? "Hide Library" : "Show Library") {
+                guard let model else { return }
+                if model.library.isOpen { model.hideLibrary() } else { model.showLibrary() }
+            }
+            // Not ⇧⌘L: Bitwarden's extension fills in passwords with it, and Axo's menus win.
+            .keyboardShortcut("l", modifiers: [.command, .control])
+            .disabled(model == nil)
+            Button("Show Archived Tabs") { model?.showLibrary(.archive) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model == nil)
-            Button(model?.isShowingDownloads == true ? "Hide Downloads" : "Show Downloads") { model?.isShowingDownloads.toggle() }
+            // In the Library with the navigation bar in the sidebar, or a list above the page.
+            Button(model?.isShowingDownloads == true || isLibraryOnDownloads ? "Hide Downloads" : "Show Downloads") {
+                if isLibraryOnDownloads { model?.hideLibrary() } else { model?.isShowingDownloads.toggle() }
+            }
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .disabled(model == nil)
             Button("Customize This Site…") { model?.customizeCurrentSite() }
@@ -246,9 +258,12 @@ public struct BrowserCommands: Commands {
             .disabled(model?.peek == nil)
             // A menu shortcut, so Esc works even while the page in Peek has keyboard focus.
             // Off while the command bar is open, so Esc still closes the bar first.
-            Button("Close Peek") { model?.closePeek() }
+            // The Library's too, in the same item: they're never open together.
+            Button(model?.library.isOpen == true ? "Close Library" : "Close Peek") {
+                if model?.library.isOpen == true { model?.hideLibrary() } else { model?.closePeek() }
+            }
                 .keyboardShortcut(.escape, modifiers: [])
-                .disabled(model?.peek == nil || model?.isCommandBarVisible == true)
+                .disabled((model?.peek == nil && model?.library.isOpen != true) || model?.isCommandBarVisible == true)
             Divider()
             Button("Add Split View") { model?.beginSplitWithNewTab() }
                 .keyboardShortcut("=", modifiers: [.control, .shift])
