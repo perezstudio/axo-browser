@@ -1804,7 +1804,8 @@ public final class BrowserModel {
             #if os(macOS)
             case .printPage: selectedTabID != nil
             #else
-            case .printPage: false
+            // The Library is the Mac's only.
+            case .printPage, .showArchivedTabs, .showHistory: false
             #endif
             case .makeDefaultBrowser: isDefaultBrowser == false
             case .importBrowserData: browserImporter != nil
@@ -1829,6 +1830,7 @@ public final class BrowserModel {
         case .newFolder: beginNewFolder()
         case .reopenClosedTab: await reopenLastClosedTab()
         case .showArchivedTabs: showLibrary(.archive)
+        case .showHistory: showLibrary(.history)
         case .showDownloads: isShowingDownloads = true
         case .pinTab: if let id = selectedTabID { await setPinned(true, tabID: id) }
         case .unpinTab: if let id = selectedTabID { await setPinned(false, tabID: id) }
@@ -1965,7 +1967,12 @@ public final class BrowserModel {
         let homeKeys = allTabs.filter { $0.homeURL != nil }.map(\.id).map(Favicon.homeKey(for:))
             + allFavorites.map(\.id).map(Favicon.homeKey(for:))
         let urls = allTabs.map(\.url) + allTabs.compactMap(\.homeURL) + allFavorites.map(\.url)
-        let hosts = Set(urls.compactMap(Favicon.key(for:)) + homeKeys).subtracting(lookedUpFaviconHosts)
+        await loadSavedFavicons(forKeys: urls.compactMap(Favicon.key(for:)) + homeKeys)
+    }
+
+    /// Reads the saved icons of hosts (``Favicon/key(for:)``) that don't have one yet.
+    func loadSavedFavicons(forKeys keys: [String]) async {
+        let hosts = Set(keys).subtracting(lookedUpFaviconHosts)
         guard !hosts.isEmpty else { return }
         do {
             for (host, data) in try await store.favicons(forHosts: hosts) where favicons[host] == nil {

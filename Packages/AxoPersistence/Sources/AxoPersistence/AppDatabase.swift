@@ -509,6 +509,21 @@ public final class AppDatabase: Sendable {
                 """)
         }
 
+        // The downloads list, remembered after Axo quits. It's this device's, like its files, so
+        // it doesn't sync, and every profile's downloads are in the one list.
+        migrator.registerMigration("v21-downloads") { db in
+            try db.create(table: "download") { t in
+                t.primaryKey("id", .blob)
+                t.column("filename", .text).notNull()
+                t.column("sourceURL", .text)
+                t.column("path", .text)
+                t.column("state", .text).notNull()
+                t.column("message", .text)
+                t.column("byteCount", .integer)
+                t.column("startedAt", .datetime).notNull().indexed()
+            }
+        }
+
         return migrator
     }
 

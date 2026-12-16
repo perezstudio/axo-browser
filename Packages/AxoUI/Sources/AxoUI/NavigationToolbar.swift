@@ -41,7 +41,7 @@ struct NavigationToolbar: ToolbarContent {
             ToolbarItemGroup {
                 ExtensionToolbarButtons(model: model)
             }
-            if !model.pool.downloads.items.isEmpty || model.isShowingDownloads {
+            if model.pool.downloads.items.contains(where: { !$0.isFromEarlierLaunch }) || model.isShowingDownloads {
                 ToolbarItem {
                     DownloadsButton(model: model)
                 }

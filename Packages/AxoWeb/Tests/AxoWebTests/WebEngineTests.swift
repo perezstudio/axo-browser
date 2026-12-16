@@ -419,4 +419,44 @@ struct DownloadReportingTests {
         #expect(ended == 1)
         #expect(item.chooseDestination(suggestedFilename: "x", expectedLength: nil) == nil)
     }
+
+    /// The list comes back in the next launch, after what that launch started.
+    @Test func downloadsAreRememberedAcrossLaunches() async throws {
+        let store = try TabStore.makeInMemory().downloads
+        let first = DownloadManager(directory: directory)
+        let early = first.begin(sourceURL: URL(string: "https://example.com/early.txt"), sourceTabID: nil) {}
+        first.remember(in: store)
+        let done = first.begin(sourceURL: URL(string: "https://example.com/done.txt"), sourceTabID: nil) {}
+        let destination = try #require(done.chooseDestination(suggestedFilename: "done.txt", expectedLength: nil))
+        try "data".write(to: destination, atomically: true, encoding: .utf8)
+        done.reportFinished()
+        let failed = first.begin(sourceURL: URL(string: "data:text/plain,secret"), sourceTabID: nil) {}
+        failed.reportFailed("The network went away.")
+        let removed = first.begin(sourceURL: nil, sourceTabID: nil) {}
+        first.remove(removed)
+        await first.storeWork?.value
+
+        let next = DownloadManager(directory: directory)
+        let new = next.begin(sourceURL: nil, sourceTabID: nil) {}
+        next.remember(in: store)
+        await next.storeWork?.value
+        #expect(next.items.map(\.id) == [new.id, failed.id, done.id, early.id])
+        #expect(next.items.map(\.isFromEarlierLaunch) == [false, true, true, true])
+        #expect(next.activeCount == 1, "Nothing from before still runs")
+        #expect(next.items[1].state == .failed("The network went away."))
+        #expect(next.items[1].sourceURL == nil, "Only web addresses are kept")
+        #expect(next.items[2].state == .finished && next.items[2].totalBytes == 4 && next.items[2].destination?.path == destination.path)
+        #expect(!next.items[2].isFileMissing)
+        try FileManager.default.removeItem(at: destination)
+        #expect(next.items[2].isFileMissing)
+        guard case .failed = next.items[3].state else {
+            Issue.record("One cut off by quitting didn't finish")
+            return
+        }
+
+        next.clearInactive()
+        await next.storeWork?.value
+        #expect(next.items.map(\.id) == [new.id])
+        #expect(try await store.all().map(\.id) == [new.id], "Cleared for good")
+    }
 }

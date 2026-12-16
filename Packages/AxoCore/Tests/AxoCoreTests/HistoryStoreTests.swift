@@ -273,4 +273,43 @@ struct HistoryStoreTests {
             #expect(worst < .milliseconds(250))
         }
     }
+
+    // MARK: The Library's list
+
+    @Test func visitsAreListedLatestFirstEachOnceForOneProfile() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let other = try await store.createProfile(name: "Work").id
+        try await history.recordVisit(to: url("https://a.com/"), title: "Axolotl care", profileID: profileID, at: start)
+        try await history.recordVisit(to: url("https://b.com/"), title: "Ponds", profileID: profileID, at: start + 10)
+        try await history.recordVisit(to: url("https://a.com/"), title: "Axolotl care", profileID: profileID, at: start + 20)
+        try await history.recordVisit(to: url("https://work.com/"), title: "Axolotl at work", profileID: other, at: start + 30)
+        try await history.recordTypedVisit(to: url("https://axolotl.typed/"), profileID: profileID, at: start + 40)
+
+        func listed(_ query: String, limit: Int = 10) async throws -> [String] {
+            for try await pages in history.observeVisits(matching: query, profileID: profileID, limit: limit) {
+                return pages.compactMap { $0.url.host() }
+            }
+            return []
+        }
+        #expect(try await listed("") == ["a.com", "b.com"], "Only pages that loaded, in this profile")
+        #expect(try await listed("  ") == ["a.com", "b.com"])
+        #expect(try await listed("", limit: 1) == ["a.com"])
+        #expect(try await listed("axo CARE") == ["a.com"])
+        #expect(try await listed("b.com") == ["b.com"], "Addresses too")
+        #expect(try await listed("?!").isEmpty)
+
+        // By time, not by how well they match.
+        try await history.recordVisit(to: url("https://c.com/"), title: "A long page that mentions an axolotl", profileID: profileID, at: start + 50)
+        #expect(try await listed("axolotl") == ["c.com", "a.com"])
+    }
+
+    @Test func theListFollowsNewVisitsAndLateTitles() async throws {
+        try await history.recordVisit(to: url("https://a.com/"), title: "", profileID: profileID)
+        var seen = history.observeVisits(profileID: profileID, limit: 10).makeAsyncIterator()
+        #expect(try await seen.next()?.map(\.title) == [""])
+        try await history.updateTitle("Ponds", for: url("https://a.com/"), profileID: profileID)
+        #expect(try await seen.next()?.map(\.title) == ["Ponds"])
+        try await history.recordVisit(to: url("https://b.com/"), title: "Newts", profileID: profileID)
+        #expect(try await seen.next()?.map(\.title) == ["Newts", "Ponds"])
+    }
 }

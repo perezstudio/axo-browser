@@ -763,7 +763,7 @@ struct PageLayerTests {
             #expect(window.firstResponder === shown)
             model.showLibrary(.archive)
             try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search Archived Tabs" }
-            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.archive, "Search Archived Tabs")] {
+            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.history, "Search History"), (.archive, "Search Archived Tabs")] {
                 model.showLibrary(section)
                 try await Self.waitUntil("\(prompt) has the keyboard") { Self.searchWithKeyboard(in: window) == prompt }
             }
@@ -867,7 +867,10 @@ struct PageLayerTests {
         // One left open, for the board's columns.
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Column</title>")))
         let tabID = try #require(model.selectedTabID)
-        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
+        // Only web pages are history, which tests never load.
+        let profileID = try #require(model.space?.profileID)
+        try await (try #require(AppEnvironment.store)).history.recordVisit(to: try #require(URL(string: "https://example.com/named")), title: "Named", profileID: profileID)
+        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.history, "historyPageButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
             model.showLibrary(section)
             try await Self.waitUntil("\(row) is in the tree") {
                 seen = []

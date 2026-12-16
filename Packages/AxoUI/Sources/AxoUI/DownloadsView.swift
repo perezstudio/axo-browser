@@ -7,7 +7,7 @@ import SwiftUI
 // Mac only for now; iPhone and iPad have their own chrome.
 #if os(macOS)
 /// The button above the page (the control bar's, or the toolbar's) that opens the downloads
-/// list. It appears once there's a download.
+/// list. It appears once there's a download in this launch; earlier ones are in its list.
 struct DownloadsButton: View {
     @Bindable var model: BrowserModel
 
@@ -102,7 +102,7 @@ struct DownloadRow: View {
         .accessibilityActions {
             if item.isActive {
                 Button("Cancel Download") { downloads.cancel(item) }
-            } else if item.state == .finished, let destination = item.destination {
+            } else if item.state == .finished, !item.isFileMissing, let destination = item.destination {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
             }
         }
@@ -116,7 +116,7 @@ struct DownloadRow: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Cancel download")
-        } else if item.state == .finished, let destination = item.destination {
+        } else if item.state == .finished, !item.isFileMissing, let destination = item.destination {
             Button("Show in Finder", axoSymbol: "magnifyingglass.circle.fill") {
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
             }
@@ -147,6 +147,7 @@ struct DownloadRow: View {
             if let total = item.totalBytes { return "\(done) of \(total.formatted(format))" }
             return done
         case .finished:
+            if item.isFileMissing { return "Moved or deleted" }
             return item.totalBytes.map { $0.formatted(format) } ?? "Done"
         case .failed(let message):
             return "Failed: \(message)"

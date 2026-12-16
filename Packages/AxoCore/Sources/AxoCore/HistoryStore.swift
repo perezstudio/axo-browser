@@ -245,6 +245,37 @@ public final class HistoryStore: Sendable {
         }
     }
 
+    /// Watches the pages a profile visited, latest first, at most `limit`: all of them, or those
+    /// with a word starting with each of `query`'s words in their title or address. Each page is
+    /// there once, at its latest visit. A page whose address was typed but never loaded isn't.
+    public func observeVisits(matching query: String = "", profileID: Profile.ID, limit: Int) -> AsyncValueObservation<[HistoryItem]> {
+        ValueObservation
+            .tracking { db in try Self.visits(matching: query, profileID: profileID, limit: limit, db) }
+            .removeDuplicates()
+            .values(in: database.writer)
+    }
+
+    private static func visits(matching query: String, profileID: Profile.ID, limit: Int, _ db: Database) throws -> [HistoryItem] {
+        guard query.contains(where: { !$0.isWhitespace }) else {
+            return try HistoryItem
+                .filter(HistoryItem.Columns.profileID == profileID)
+                .filter(HistoryItem.Columns.visitCount > 0)
+                .order(HistoryItem.Columns.lastVisitedAt.desc)
+                .limit(limit)
+                .fetchAll(db)
+        }
+        // Nothing to look for, such as only punctuation.
+        guard let pattern = FTS5Pattern(matchingAllPrefixesIn: query) else { return [] }
+        return try HistoryItem.fetchAll(db, sql: """
+            SELECT historyItem.*
+            FROM historyItem
+            JOIN historyItem_ft ON historyItem_ft.rowid = historyItem.id
+            WHERE historyItem_ft MATCH ? AND historyItem.profileID = ? AND historyItem.visitCount > 0
+            ORDER BY historyItem.lastVisitedAt DESC
+            LIMIT ?
+            """, arguments: [pattern, profileID, limit])
+    }
+
     /// Deletes pages from a profile's history, in one transaction.
     ///
     /// - Parameter lastVisitedIn: Deletes only pages last visited in this range, such as the

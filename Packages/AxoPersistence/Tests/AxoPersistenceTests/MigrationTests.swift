@@ -554,4 +554,17 @@ struct MigrationTests {
             #expect(try icons() == ["example.com"], "Deleting a profile, and its Spaces, deletes their tabs' and favorites' icons, and only those")
         }
     }
+
+    @Test func v21DownloadsDontSync() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v20-search-engines")
+        #expect(try queue.read { try $0.tableExists("download") } == false)
+        try AppDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM syncChange")
+            try db.execute(sql: "INSERT INTO download (id, filename, state, startedAt) VALUES (?, 'a.zip', 'finished', CURRENT_TIMESTAMP)", arguments: [UUID()])
+            try db.execute(sql: "DELETE FROM download")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "They stay on this device")
+        }
+    }
 }

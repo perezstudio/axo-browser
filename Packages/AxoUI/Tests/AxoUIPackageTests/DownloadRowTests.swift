@@ -28,6 +28,12 @@ struct DownloadRowTests {
         #expect(DownloadRow.status(for: item(.cancelled)) == "Cancelled")
     }
 
+    @Test func aFileThatsGoneSaysSo() {
+        let gone = item(.finished, total: 10)
+        gone.destination = FileManager.default.temporaryDirectory.appending(path: "AxoGone-\(UUID().uuidString)")
+        #expect(DownloadRow.status(for: gone) == "Moved or deleted")
+    }
+
     @Test func itemsNameThemselvesFromTheirSourceUntilTheEngineSuggestsAName() {
         #expect(item(.inProgress).filename == "file.zip")
         let unnamed = DownloadManager().begin(sourceURL: nil, sourceTabID: nil) {}
