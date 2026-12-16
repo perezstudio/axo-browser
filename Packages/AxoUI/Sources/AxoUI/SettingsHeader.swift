@@ -60,6 +60,8 @@ struct SettingsWindowControls: View {
             .background { WindowDragArea().padding(.bottom, 4) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settingsWindowControls")
+            // Over the list: accessibility finds what's at a point by priority, not by what's on top.
+            .accessibilitySortPriority(1)
     }
 }
 

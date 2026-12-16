@@ -545,7 +545,16 @@ struct PageLayerTests {
         // The window's controls hide with the toolbar; the sidebar's own act on this window.
         try await Self.waitUntil("the sidebar has the window's controls") { Self.drawnControls(in: window).count == 3 }
         #expect(Self.drawnControls(in: window).allSatisfy { $0.target === window })
-        #expect(window.styleMask.contains(.resizable))
+        // Each does something: Minimize and zoom need the window to allow them.
+        try await Self.waitUntil("it can be resized and minimized") { window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]) }
+        // Where the browser window's are, with nothing over them.
+        for (index, button) in Self.drawnControls(in: window).sorted(by: { $0.frame.minX < $1.frame.minX }).enumerated() {
+            let place = button.convert(button.bounds, to: nil)
+            #expect(abs(place.minX - (19 + 23 * CGFloat(index))) < 1 && abs(window.frame.height - place.midY - 26) < 1)
+            let parent = try #require(window.contentView?.superview)
+            let hit = parent.hitTest(parent.convert(CGPoint(x: place.midX, y: place.midY), from: nil))
+            #expect(hit === button, "A click reaches \(String(describing: button.action))")
+        }
         let split = try #require(Self.splitController(in: window.contentView))
         let edges = split.splitView.subviews.filter {
             ["NSSplitDividerView", "_NSSplitViewShadowView"].contains(NSStringFromClass(type(of: $0)))

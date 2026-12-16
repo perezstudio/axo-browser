@@ -125,13 +125,13 @@ public struct SettingsView: View {
             if let first = matches.first { selection = first }
         }
         .modifier(SettingsIconColor(model: model))
-        // The browser window's sidebar background: the Space's theme, or the plain material.
-        .modifier(SpaceThemeModifier(model: model))
-        .background { UnthemedSidebarMaterial(model: model) }
         .overlay(alignment: .top) {
             SettingsWindowControls()
                 .ignoresSafeArea(.container, edges: .top)
         }
+        // The browser window's sidebar background: the Space's theme, or the plain material.
+        .modifier(SpaceThemeModifier(model: model))
+        .background { UnthemedSidebarMaterial(model: model) }
         // The sidebar holds the only way between panes, so it can't be hidden.
         .toolbar(removing: .sidebarToggle)
         // Last: a modifier after it (removing the toggle was) loses the limits.
@@ -201,7 +201,8 @@ private struct SettingsIconColor: ViewModifier {
 
 /// Fits its window on its screen once the window is shown: a window larger than the screen's
 /// visible area is resized to `size` (or the visible area, if smaller) and centered there.
-/// It also makes the window resizable, which the Settings scene's window isn't on its own.
+/// It also lets the window be resized and minimized, which the Settings scene's window can't be
+/// on its own.
 struct WindowScreenFit: NSViewRepresentable {
     let size: CGSize
 
@@ -245,6 +246,8 @@ struct WindowScreenFit: NSViewRepresentable {
             // SwiftUI's Settings scene makes its window fixed-size, even with
             // `.windowResizability(.contentMinSize)`; the content's minimum still applies.
             window?.styleMask.insert(.resizable)
+            // The sidebar draws Minimize (``SettingsWindowControls``), which does nothing without it.
+            window?.styleMask.insert(.miniaturizable)
             guard let window, let visible = (window.screen ?? NSScreen.main)?.visibleFrame,
                   let frame = WindowScreenFit.fittedFrame(for: window.frame, contentFrame: { size in
                       window.frameRect(forContentRect: CGRect(origin: .zero, size: size))
