@@ -363,12 +363,14 @@ private struct LibraryEscape: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        /// Whether a key press is a bare Esc meant for the Library: not for a sheet or popover
-        /// over it, nor for text an input method is composing.
+        /// Whether a key press is a bare Esc meant for the Library: not for a sheet over it or
+        /// the theme editor hanging from it, for text an input method is composing, nor one held
+        /// down since something else closed. Other child windows don't count: macOS adds one of
+        /// its own to a full-screen window.
         private func closesLibrary(_ event: NSEvent) -> Bool {
-            guard event.keyCode == 53, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+            guard event.keyCode == 53, !event.isARepeat, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
                   model.library.isOpen, let window, event.window === window, window.attachedSheet == nil,
-                  !(window.childWindows ?? []).contains(where: \.isVisible) else { return false }
+                  model.themeEditing?.isOpen != true else { return false }
             return (window.firstResponder as? NSTextView)?.hasMarkedText() != true
         }
     }
