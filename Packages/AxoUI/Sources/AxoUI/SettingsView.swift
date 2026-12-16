@@ -48,26 +48,21 @@ public struct SettingsView: View {
             sidebar
         } detail: {
             pane(shownPane)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Cut at the toolbar's bottom, so what scrolls never shows behind the title.
-                .clipShape(.rect(bottomLeadingRadius: PageCard.cornerRadius, bottomTrailingRadius: PageCard.cornerRadius))
-                // A card on the Space's theme, as the page is in the browser window, reaching up
-                // behind the toolbar, so the title and the pane's buttons are in it.
-                .background {
-                    Color.clear
-                        .modifier(PageCard())
-                        .ignoresSafeArea(.container, edges: .top)
-                }
+                // A card on the Space's theme, as the page is in the browser window, with the
+                // pane's header at its top where the page has its control bar.
+                .modifier(PageCard())
+                // The window has no toolbar, as the browser window has none: the card starts at
+                // the window's top.
+                .ignoresSafeArea(.container, edges: .top)
                 .modifier(PageCardMargin(model: model))
                 // No line or shadow between the sidebar and the margin: they're one surface.
                 .background { SidebarCollapseObserver(onChange: { _ in }).accessibilityHidden(true) }
                 .navigationTitle(shownPane.title)
         }
-        // The card shows behind the title and buttons.
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        // Always there: without an item, panes with no buttons had no toolbar, and the window's
-        // top changed height between panes.
-        .toolbar { ToolbarSpacer(.flexible) }
+        // The card's header stands in for it (``SettingsHeader``). A visible toolbar, even an
+        // empty one, takes every click in the header's place. It hides the window's controls too,
+        // so the sidebar draws its own.
+        .toolbar(.hidden, for: .windowToolbar)
         .environment(\.themeCanvas, themeCanvas)
         .background {
             Color.clear
@@ -133,18 +128,33 @@ public struct SettingsView: View {
         // The browser window's sidebar background: the Space's theme, or the plain material.
         .modifier(SpaceThemeModifier(model: model))
         .background { UnthemedSidebarMaterial(model: model) }
+        .overlay(alignment: .top) {
+            SettingsWindowControls()
+                .ignoresSafeArea(.container, edges: .top)
+        }
         // The sidebar holds the only way between panes, so it can't be hidden.
         .toolbar(removing: .sidebarToggle)
         // Last: a modifier after it (removing the toggle was) loses the limits.
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
     }
 
+    /// A pane under its header. Profiles and Spaces put buttons in theirs, so they add it
+    /// themselves.
     @ViewBuilder
     private func pane(_ pane: SettingsPane) -> some View {
         switch pane {
-        case .general: GeneralSettings(softwareUpdate: model.softwareUpdate)
         case .profiles: ProfileSettings(model: model)
         case .spaces: SpaceSettings(model: model)
+        default: form(pane).modifier(SettingsHeader(pane: pane) {})
+        }
+    }
+
+    /// The content of a pane with no buttons of its own.
+    @ViewBuilder
+    private func form(_ pane: SettingsPane) -> some View {
+        switch pane {
+        case .general: GeneralSettings(softwareUpdate: model.softwareUpdate)
+        case .profiles, .spaces: EmptyView()
         case .search: SearchSettings(model: model)
         case .linkRouting: LinkRoutingSettings(model: model)
         case .siteCustomizations: SiteCustomizationSettings(model: model)
@@ -191,9 +201,7 @@ private struct SettingsIconColor: ViewModifier {
 
 /// Fits its window on its screen once the window is shown: a window larger than the screen's
 /// visible area is resized to `size` (or the visible area, if smaller) and centered there.
-/// It also makes the window resizable, which the Settings scene's window isn't on its own, and
-/// gives it the standard toolbar: the scene's own is the old preferences style, a short title bar
-/// with a line under it.
+/// It also makes the window resizable, which the Settings scene's window isn't on its own.
 struct WindowScreenFit: NSViewRepresentable {
     let size: CGSize
 
@@ -234,8 +242,6 @@ struct WindowScreenFit: NSViewRepresentable {
         }
 
         private func fit() {
-            window?.toolbarStyle = .unified
-            window?.titlebarSeparatorStyle = .none
             // SwiftUI's Settings scene makes its window fixed-size, even with
             // `.windowResizability(.contentMinSize)`; the content's minimum still applies.
             window?.styleMask.insert(.resizable)

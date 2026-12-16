@@ -493,14 +493,10 @@ struct PageLayerTests {
         }
     }
 
-    /// The sidebar's top row draws the window's own controls (its title bar is hidden); each is
-    /// aimed at its window, so a click on a window in the background never closes, minimizes,
-    /// or zooms the key one.
-    @Test func theTopRowsWindowControlsActOnTheirOwnWindow() throws {
-        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
-        // The row's copies are the window's only close, minimize, and zoom buttons inside its
-        // content; the real ones live in the (hidden) title bar, outside it.
-        let kinds: Set<NSWindow.ButtonType> = [.closeButton, .miniaturizeButton, .zoomButton]
+    /// The close, minimize, and zoom buttons Axo draws in `window`'s content. The real ones live in
+    /// the (hidden) title bar, outside it.
+    private static func drawnControls(in window: NSWindow) -> [NSButton] {
+        let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
         let real = kinds.compactMap { window.standardWindowButton($0) }
         func controls(in view: NSView) -> [NSButton] {
             let own = view.subviews.compactMap { $0 as? NSButton }.filter { button in
@@ -508,16 +504,24 @@ struct PageLayerTests {
             }
             return own + view.subviews.flatMap(controls)
         }
-        let buttons = controls(in: try #require(window.contentView))
+        return window.contentView.map(controls) ?? []
+    }
+
+    /// The sidebar's top row draws the window's own controls (its title bar is hidden); each is
+    /// aimed at its window, so a click on a window in the background never closes, minimizes,
+    /// or zooms the key one.
+    @Test func theTopRowsWindowControlsActOnTheirOwnWindow() throws {
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let buttons = Self.drawnControls(in: window)
         #expect(buttons.count == 3, "Close, minimize, and zoom")
         for button in buttons {
             #expect(button.target === window, "\(String(describing: button.action)) acts on its own window")
         }
     }
 
-    /// The Settings window: the standard toolbar on every pane, one surface with no line beside the
-    /// sidebar, rows as tall as the browser window's, and every pane within the window's width.
-    @Test func settingsHasAStandardToolbarOnOneSurface() async throws {
+    /// The Settings window: every pane under a header in its card, as the page's control bar is,
+    /// with no toolbar to take its clicks; one surface with no line beside the sidebar, rows as tall as the browser window's, and every pane within the window's width.
+    @Test func settingsHasItsHeaderInACardOnOneSurface() async throws {
         let settings = AppEnvironment.settings
         settings.set(SettingsPane.general.rawValue, forKey: SettingsView.paneStorageKey)
         defer { settings.removeObject(forKey: SettingsView.paneStorageKey) }
@@ -538,8 +542,10 @@ struct PageLayerTests {
         window.setFrameAutosaveName("")
         defer { window.close() }
 
-        try await Self.waitUntil("it has the standard toolbar") { window.toolbarStyle == .unified && window.toolbar != nil }
-        #expect(window.titlebarSeparatorStyle == .none)
+        // The window's controls hide with the toolbar; the sidebar's own act on this window.
+        try await Self.waitUntil("the sidebar has the window's controls") { Self.drawnControls(in: window).count == 3 }
+        #expect(Self.drawnControls(in: window).allSatisfy { $0.target === window })
+        #expect(window.styleMask.contains(.resizable))
         let split = try #require(Self.splitController(in: window.contentView))
         let edges = split.splitView.subviews.filter {
             ["NSSplitDividerView", "_NSSplitViewShadowView"].contains(NSStringFromClass(type(of: $0)))
@@ -565,18 +571,21 @@ struct PageLayerTests {
         split.splitView.setPosition(500, ofDividerAt: 0)
         try await Task.sleep(for: .milliseconds(200))
         #expect((200...280).contains(column.frame.width), "It leaves the pane room")
-        let top = window.contentLayoutRect.maxY
         for pane in SettingsPane.allCases where pane != .iCloud {
             settings.set(pane.rawValue, forKey: SettingsView.paneStorageKey)
             try await Self.waitUntil("\(pane) shows") { window.title == pane.title }
             try await Task.sleep(for: .milliseconds(200))
-            #expect(window.toolbar != nil && window.contentLayoutRect.maxY == top, "\(pane)'s toolbar is as tall")
+            #expect(window.toolbar == nil, "\(pane) has no toolbar over its header")
             #expect(column.convert(column.bounds, to: nil).minX >= 0, "\(pane) leaves the sidebar in the window")
             // The Profiles and Spaces lists are styled as the sidebar's.
             if pane == .profiles || pane == .spaces {
                 let detail = try #require(split.splitViewItems.last)
                 let list = try #require(table(in: detail.viewController.view))
                 #expect(list.rect(ofRow: 0).height == 40 && list.selectionHighlightStyle == .none)
+                // Right under the header: the card's 8 pt margin, then a bar as tall as the page's.
+                let scroll = try #require(list.enclosingScrollView)
+                let top = scroll.convert(scroll.bounds, to: nil).maxY
+                #expect(abs(window.frame.height - top - 60) < 1, "\(pane)'s list starts under its header")
             }
         }
     }

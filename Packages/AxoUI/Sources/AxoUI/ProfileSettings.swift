@@ -38,24 +38,15 @@ struct ProfileSettings: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 4) {
-                    Button("Add Profile", axoSymbol: "plus") { isAdding = true }
-                        .help("Add Profile")
-                        .accessibilityIdentifier("addProfileButton")
-                    Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
-                        .help("Delete Profile")
-                        .disabled(selected == nil || model.allProfiles.count < 2)
-                        .accessibilityIdentifier("deleteProfileButton")
-                }
-                .labelStyle(.iconOnly)
-                // In line with the form's edge, inside the card.
-                .padding(.trailing, 12)
-            }
-            // Plain: the toolbar's glass capsule would touch the card's corner.
-            .sharedBackgroundVisibility(.hidden)
-        }
+        .modifier(SettingsHeader(pane: .profiles) {
+            Button("Add Profile", axoSymbol: "plus") { isAdding = true }
+                .help("Add Profile")
+                .accessibilityIdentifier("addProfileButton")
+            Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
+                .help("Delete Profile")
+                .disabled(selected == nil || model.allProfiles.count < 2)
+                .accessibilityIdentifier("deleteProfileButton")
+        })
         .onAppear {
             if let asked = model.websitePermissionsRequest?.profileID { selection = asked }
             if selection == nil { selection = model.space?.profileID }
