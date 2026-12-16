@@ -77,6 +77,10 @@ struct PageLayerTests {
         try await Self.waitUntil("the field takes typing, with no click") {
             (panel.firstResponder as? NSTextView)?.isFieldEditor == true
         }
+        // Everything in it says what it is: the accessibility audit (UI tests only) fails on the
+        // view holding its content without this.
+        let content = try #require(panel.contentView)
+        #expect(content.accessibilityRole() == .group && content.accessibilityLabel() == "Command bar")
         let top = panel.frame.maxY
 
         // More rows make it taller, never moving the field.
