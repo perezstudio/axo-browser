@@ -36,7 +36,9 @@ struct SpacePage: View {
         List(selection: Binding(
             get: { isShown ? model.selectedSidebarItem : previewSelection },
             set: { item in
-                guard isShown else { return }
+                // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
+                // doing, and choosing a tab would close the Library.
+                guard isShown, !model.library.isOpen else { return }
                 model.selectSidebarItem(item)
                 // A click on a tab hands keyboard focus to its page, as in Arc, so typing and
                 // scrolling go there. Only a click: the arrow keys in a focused list, VoiceOver,
@@ -62,7 +64,7 @@ struct SpacePage: View {
         }
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
-        .background { ListHighlightRemover().accessibilityHidden(true) }
+        .background { SidebarListSettings(library: model.library).accessibilityHidden(true) }
         .background { LeftoverRowRemover(data: data, isCollapsed: model.isPinnedCollapsed(space.id)).accessibilityHidden(true) }
         // A right-click on the list's empty space (#81): New Tab and Reopen Closed Tab. A plain
         // menu, which rows' own menus override, since the innermost one wins; the list-wide

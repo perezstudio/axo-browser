@@ -710,6 +710,71 @@ struct PageLayerTests {
         await model.removeFavorite(id)
     }
 
+    /// Closed right after switching sections and opened again from a page, the search of the
+    /// section showing has the keyboard, not that of the one left, which takes it along when it
+    /// goes.
+    @Test func theLibrarysSearchHasTheKeyboardAfterQuickChanges() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        defer { model.hideLibrary() }
+        for delay in [0, 30, 60, 90, 120, 150] {
+            model.showLibrary(.downloads)
+            try await Task.sleep(for: .milliseconds(delay))
+            model.showLibrary(.archive)
+            try await Task.sleep(for: .milliseconds(delay))
+            model.hideLibrary()
+            await model.openTab(url: try #require(URL(string: "data:text/html,<title>Quick</title>")))
+            model.focusPage()
+            try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
+            model.showLibrary(.archive)
+            // Long enough for the section left to have faded out.
+            try await Task.sleep(for: .milliseconds(900))
+            let editor = window.firstResponder as? NSTextView
+            #expect((editor?.delegate as? NSTextField)?.placeholderString == "Search Archived Tabs", "With \(delay) ms between")
+            model.hideLibrary()
+            try await Task.sleep(for: .milliseconds(600))
+        }
+    }
+
+    /// The sidebar's list is out of reach under the open Library: with the keyboard there before,
+    /// the Library's search still gets it, also after switching sections, and the list taking
+    /// focus or writing its selection back never closes the Library.
+    @Test func theLibraryKeepsTheKeyboardFromTheListUnderIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Under</title>")))
+        func table(in view: NSView?) -> NSTableView? {
+            guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if let table = view as? NSTableView { return table }
+            for subview in view.subviews { if let found = table(in: subview) { return found } }
+            return nil
+        }
+        func searches() -> Bool { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let list = try #require(table(in: window.contentView))
+        for _ in 0..<2 {
+            #expect(window.makeFirstResponder(list))
+            try await Task.sleep(for: .milliseconds(200))
+            model.showLibrary(.archive)
+            defer { model.hideLibrary() }
+            try await Self.waitUntil("the search has the keyboard") { searches() }
+            for section in [LibrarySection.downloads, .archive] {
+                model.showLibrary(section)
+                try await Task.sleep(for: .milliseconds(500))
+                #expect(model.library.isOpen)
+                #expect(searches())
+            }
+            // Given it anyway, the list's selection changes nothing.
+            window.makeFirstResponder(list)
+            list.deselectAll(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.library.isOpen)
+            #expect(!list.acceptsFirstResponder, "AppKit doesn't offer it the keyboard")
+            model.hideLibrary()
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(list.acceptsFirstResponder, "It takes the keyboard again")
+        }
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {

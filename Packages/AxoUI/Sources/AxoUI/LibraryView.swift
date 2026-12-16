@@ -173,6 +173,9 @@ struct LibraryView: View {
                 case .archive: LibraryArchive(model: model)
                 }
             }
+            // The section left goes at once: fading out, its search field was still there to take
+            // the keyboard, and took it along when it went.
+            .transition(.identity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // The theme's appearance, for the text and fills; the theme itself is drawn already.
@@ -260,7 +263,6 @@ private struct LibraryHeader<Accessory: View>: View {
     let library: LibraryState
     let prompt: String
     @Binding var query: String
-    @FocusState private var isFocused: Bool
     @ViewBuilder let accessory: Accessory
 
     var body: some View {
@@ -269,7 +271,9 @@ private struct LibraryHeader<Accessory: View>: View {
                 Image(axoSymbol: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
-                    .focused($isFocused)
+                    // Once it's open (a swipe that goes back never takes the keyboard), what's
+                    // typed searches.
+                    .background { SearchFieldFocus(prompt: prompt, takesKeyboard: library.isOpen).accessibilityHidden(true) }
                     .accessibilityLabel(prompt)
                     .accessibilityIdentifier("librarySearchField")
             }
@@ -280,8 +284,67 @@ private struct LibraryHeader<Accessory: View>: View {
         }
         .padding(.trailing, SidebarFill.rowInset)
         .frame(height: SidebarTopRow.height)
-        // Once it's open (a swipe that goes back never takes the keyboard), what's typed searches.
-        .onChange(of: library.isOpen, initial: true) { if library.isOpen { isFocused = true } }
+    }
+}
+
+/// Gives the text field with `prompt` near it the keyboard when `takesKeyboard` turns on. Through
+/// AppKit: `@FocusState` went on saying it had it after the field that did was gone.
+struct SearchFieldFocus: NSViewRepresentable {
+    let prompt: String
+    let takesKeyboard: Bool
+
+    func makeNSView(context: Context) -> FocusView { FocusView() }
+    func updateNSView(_ view: FocusView, context: Context) {
+        view.prompt = prompt
+        view.takesKeyboard = takesKeyboard
+    }
+
+    final class FocusView: NSView {
+        private var task: Task<Void, Never>?
+        var prompt = ""
+
+        var takesKeyboard = false {
+            didSet {
+                guard takesKeyboard != oldValue else { return }
+                task?.cancel()
+                guard takesKeyboard else { return }
+                // On a later turn, once SwiftUI has made the field and finished its update. Then
+                // for a moment, while the Library slides in, again if nothing has it any more.
+                task = Task { [weak self] in
+                    var hadKeyboard = false
+                    for _ in 0..<30 {
+                        await Task.yield()
+                        guard !Task.isCancelled, let self else { return }
+                        if !hadKeyboard || self.window.map({ $0.firstResponder === $0 }) == true {
+                            hadKeyboard = self.focusField()
+                        }
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Whether the field has the keyboard now.
+        private func focusField() -> Bool {
+            guard let window, let field = nearestField() else { return false }
+            return field.currentEditor() != nil || window.makeFirstResponder(field)
+        }
+
+        /// The field with the prompt, under the nearest view above this one that has it.
+        private func nearestField() -> NSTextField? {
+            func field(in view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable, field.placeholderString == prompt { return field }
+                return view.subviews.lazy.compactMap(field(in:)).first
+            }
+            var next = superview
+            while let view = next {
+                if let found = field(in: view) { return found }
+                next = view.superview
+            }
+            return nil
+        }
     }
 }
 

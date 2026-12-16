@@ -374,13 +374,20 @@ struct SidebarCaretHider: NSViewRepresentable {
 /// view above it that has any, so it never reaches another list in the window, and sets them
 /// again whenever SwiftUI updates the list.
 struct ListHighlightRemover: NSViewRepresentable {
+    /// Whether the list turns the keyboard down (AppKit's `refusesFirstResponder`; SwiftUI's
+    /// `disabled` doesn't reach the table).
+    var refusesKeyboard = false
+
     func makeNSView(context: Context) -> RemoverView { RemoverView() }
 
     func updateNSView(_ view: RemoverView, context: Context) {
+        view.refusesKeyboard = refusesKeyboard
         view.removeHighlights()
     }
 
     final class RemoverView: NSView {
+        var refusesKeyboard = false
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
@@ -399,8 +406,9 @@ struct ListHighlightRemover: NSViewRepresentable {
         @discardableResult
         func removeHighlights() -> Int {
             let tables = Self.nearestTables(from: self)
-            for table in tables where table.selectionHighlightStyle != .none {
-                table.selectionHighlightStyle = .none
+            for table in tables {
+                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                if table.refusesFirstResponder != refusesKeyboard { table.refusesFirstResponder = refusesKeyboard }
             }
             return tables.count
         }
@@ -420,6 +428,18 @@ struct ListHighlightRemover: NSViewRepresentable {
             if let table = view as? NSTableView { return [table] }
             return view.subviews.flatMap(tables(in:))
         }
+    }
+}
+
+/// A Space's list without its own highlight, and without the keyboard while the Library covers it:
+/// otherwise it could take it from the Library's search, as a closed tab leaves it there and a
+/// section's own search goes away. A view of its own, so opening the Library doesn't build the
+/// Space's page again.
+struct SidebarListSettings: View {
+    let library: LibraryState
+
+    var body: some View {
+        ListHighlightRemover(refusesKeyboard: library.isOpen)
     }
 }
 
