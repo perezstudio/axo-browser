@@ -94,8 +94,9 @@ struct LibrarySidebarFade: ViewModifier {
         content
             // Gone by two thirds of the way, before the Library's own content covers it.
             .opacity(1 - min(1, library.progress * 1.5))
+            // The Library is modal, which takes what's behind it out of the accessibility tree:
+            // `accessibilityHidden(false)` here would show an element the address bar hides.
             .allowsHitTesting(!library.isOpen)
-            .accessibilityHidden(library.isOpen)
     }
 }
 
