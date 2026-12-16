@@ -4,14 +4,18 @@ import Testing
 
 struct DownloadStoreTests {
     private let store: DownloadStore
+    private let tabs: TabStore
+    private let profileID: Profile.ID
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    init() throws {
-        store = try TabStore.makeInMemory().downloads
+    init() async throws {
+        tabs = try TabStore.makeInMemory()
+        profileID = try await tabs.bootstrap().profileID
+        store = tabs.downloads
     }
 
     private func record(_ name: String, at offset: TimeInterval) -> DownloadRecord {
-        DownloadRecord(id: UUID(), filename: name, sourceURL: URL(string: "https://example.com/\(name)"), path: "/tmp/\(name)",
+        DownloadRecord(id: UUID(), profileID: profileID, filename: name, sourceURL: URL(string: "https://example.com/\(name)"), path: "/tmp/\(name)",
                        state: .inProgress, byteCount: 4, startedAt: start + offset)
     }
 
@@ -42,5 +46,15 @@ struct DownloadStoreTests {
         for index in 0...DownloadStore.limit { try await store.save(record("\(index)", at: TimeInterval(index))) }
         let names = try await store.all().map(\.filename)
         #expect(names.count == DownloadStore.limit && names.first == "\(DownloadStore.limit)" && names.last == "1")
+    }
+
+    @Test func deletingAProfileForgetsItsDownloadsOnly() async throws {
+        let work = try await tabs.createProfile(name: "Work").id
+        let kept = record("kept", at: 0)
+        var gone = record("gone", at: 1)
+        gone.profileID = work
+        for item in [kept, gone] { try await store.save(item) }
+        try await tabs.deleteProfile(id: work)
+        #expect(try await store.all() == [kept])
     }
 }

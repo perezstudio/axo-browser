@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct DownloadRowTests {
     private func item(_ state: DownloadState, completed: Int64 = 0, total: Int64? = nil) -> DownloadItem {
-        let item = DownloadManager().begin(sourceURL: URL(string: "https://example.com/file.zip"), sourceTabID: nil) {}
+        let item = DownloadManager().begin(sourceURL: URL(string: "https://example.com/file.zip"), sourceTabID: nil, profileID: UUID()) {}
         item.state = state
         item.completedBytes = completed
         item.totalBytes = total
@@ -36,7 +36,7 @@ struct DownloadRowTests {
 
     @Test func itemsNameThemselvesFromTheirSourceUntilTheEngineSuggestsAName() {
         #expect(item(.inProgress).filename == "file.zip")
-        let unnamed = DownloadManager().begin(sourceURL: nil, sourceTabID: nil) {}
+        let unnamed = DownloadManager().begin(sourceURL: nil, sourceTabID: nil, profileID: UUID()) {}
         #expect(unnamed.filename == "Download")
     }
 }

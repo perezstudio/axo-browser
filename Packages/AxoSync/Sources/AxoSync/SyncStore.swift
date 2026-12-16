@@ -238,6 +238,8 @@ public final class SyncStore: Sendable {
             let profileSynced = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM syncRecordMetadata WHERE recordType = 'Profile' AND recordID = ?)", arguments: [profileID]) ?? false
             let profileUsed = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM space WHERE profileID = ?)", arguments: [profileID]) ?? false
             if !profileSynced && !profileUsed {
+                // The downloads list goes with its profile, so it moves to the one that stays.
+                try db.execute(sql: "UPDATE download SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
                 // Its website data stays on disk, unused; nothing here deletes browsing data.
                 try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [profileID])
                 try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [profileID])

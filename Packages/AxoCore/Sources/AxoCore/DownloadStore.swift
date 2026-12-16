@@ -17,6 +17,8 @@ public struct DownloadRecord: Codable, Hashable, Identifiable, Sendable, Fetchab
 
     /// The download's identifier in the list.
     public var id: UUID
+    /// The profile that downloaded it. Deleting the profile deletes the record, never the file.
+    public var profileID: Profile.ID
     /// The file's name.
     public var filename: String
     /// The web address it came from, if it had one.
@@ -33,9 +35,10 @@ public struct DownloadRecord: Codable, Hashable, Identifiable, Sendable, Fetchab
     public var startedAt: Date
 
     /// Creates a record.
-    public init(id: UUID, filename: String, sourceURL: URL? = nil, path: String? = nil, state: State,
+    public init(id: UUID, profileID: Profile.ID, filename: String, sourceURL: URL? = nil, path: String? = nil, state: State,
                 message: String? = nil, byteCount: Int64? = nil, startedAt: Date) {
         self.id = id
+        self.profileID = profileID
         self.filename = filename
         self.sourceURL = sourceURL
         self.path = path

@@ -28,6 +28,8 @@ public final class DownloadItem: Identifiable {
     public let sourceURL: URL?
     /// The tab that started the download, if any.
     public let sourceTabID: Tab.ID?
+    /// The profile it was downloaded in. It leaves the list with its profile.
+    public internal(set) var profileID: Profile.ID
     /// The file name, known once the engine suggests one.
     public internal(set) var filename: String
     /// Where the file is being saved, once chosen.
@@ -45,12 +47,13 @@ public final class DownloadItem: Identifiable {
     @ObservationIgnored private let cancelDownload: @MainActor () -> Void
     @ObservationIgnored weak var manager: DownloadManager?
 
-    init(sourceURL: URL?, sourceTabID: Tab.ID?, manager: DownloadManager, cancel: @escaping @MainActor () -> Void) {
+    init(sourceURL: URL?, sourceTabID: Tab.ID?, profileID: Profile.ID, manager: DownloadManager, cancel: @escaping @MainActor () -> Void) {
         self.id = UUID()
         self.startedAt = Date()
         self.isFromEarlierLaunch = false
         self.sourceURL = sourceURL
         self.sourceTabID = sourceTabID
+        self.profileID = profileID
         self.manager = manager
         self.cancelDownload = cancel
         // A `data:` address's last part is the file's own contents, never a name.
@@ -65,6 +68,7 @@ public final class DownloadItem: Identifiable {
         isFromEarlierLaunch = true
         sourceURL = record.sourceURL
         sourceTabID = nil
+        profileID = record.profileID
         self.manager = manager
         cancelDownload = {}
         filename = record.filename
@@ -97,7 +101,7 @@ public final class DownloadItem: Identifiable {
         case .cancelled: (.cancelled, nil)
         }
         let isWeb = ["http", "https"].contains(sourceURL?.scheme?.lowercased())
-        return DownloadRecord(id: id, filename: filename, sourceURL: isWeb ? sourceURL : nil, path: destination?.path,
+        return DownloadRecord(id: id, profileID: profileID, filename: filename, sourceURL: isWeb ? sourceURL : nil, path: destination?.path,
                               state: state, message: message, byteCount: totalBytes, startedAt: startedAt)
     }
 
@@ -178,7 +182,7 @@ public final class DownloadItem: Identifiable {
 
 /// Tracks every download in the app and decides where files go.
 ///
-/// Engines start downloads with ``begin(sourceURL:sourceTabID:cancel:)`` and report on the item
+/// Engines start downloads with ``begin(sourceURL:sourceTabID:profileID:cancel:)`` and report on the item
 /// it returns, so the list doesn't depend on which engine made a download.
 ///
 /// Files are saved in ``directory`` with unique, Finder-style names. Finished files get the
@@ -216,8 +220,8 @@ public final class DownloadManager {
 
     /// Adds a download an engine started, newest first, and returns the item the engine reports
     /// to. `cancel` stops the engine's download when the person cancels it.
-    public func begin(sourceURL: URL?, sourceTabID: Tab.ID?, cancel: @escaping @MainActor () -> Void) -> DownloadItem {
-        let item = DownloadItem(sourceURL: sourceURL, sourceTabID: sourceTabID, manager: self, cancel: cancel)
+    public func begin(sourceURL: URL?, sourceTabID: Tab.ID?, profileID: Profile.ID, cancel: @escaping @MainActor () -> Void) -> DownloadItem {
+        let item = DownloadItem(sourceURL: sourceURL, sourceTabID: sourceTabID, profileID: profileID, manager: self, cancel: cancel)
         items.insert(item, at: 0)
         save(item)
         return item
@@ -246,6 +250,32 @@ public final class DownloadManager {
         if isLoading { isClearedBeforeLoading = true }
         let running = Set(items.map(\.id))
         enqueue { try await $0.deleteAll(except: running) }
+    }
+
+    /// Takes deleted profiles' downloads off the list, cancelling ones still running. Files stay
+    /// where they are. The store deleted their records with the profile, unless it moved them to
+    /// another one (iCloud's first sync merging profiles); those stay, in their new profile.
+    public func removeDownloads(ofDeletedProfiles ids: Set<Profile.ID>) async {
+        let previous = storeWork, store = store
+        let work = Task {
+            await previous?.value
+            var kept: [UUID: Profile.ID] = [:]
+            if let store {
+                // Unread, it's better to keep a row too many until the next launch.
+                guard let records = try? await store.all() else { return }
+                kept = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.profileID) })
+            }
+            for item in items where ids.contains(item.profileID) {
+                if let profileID = kept[item.id], !ids.contains(profileID) {
+                    item.profileID = profileID
+                    save(item)
+                } else {
+                    remove(item)
+                }
+            }
+        }
+        storeWork = work
+        await work.value
     }
 
     // MARK: Remembering the list

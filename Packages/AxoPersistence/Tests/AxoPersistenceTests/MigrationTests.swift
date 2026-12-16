@@ -561,8 +561,10 @@ struct MigrationTests {
         #expect(try queue.read { try $0.tableExists("download") } == false)
         try AppDatabase.migrator.migrate(queue)
         try queue.write { db in
+            let profileID = UUID()
+            try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Personal')", arguments: [profileID])
             try db.execute(sql: "DELETE FROM syncChange")
-            try db.execute(sql: "INSERT INTO download (id, filename, state, startedAt) VALUES (?, 'a.zip', 'finished', CURRENT_TIMESTAMP)", arguments: [UUID()])
+            try db.execute(sql: "INSERT INTO download (id, profileID, filename, state, startedAt) VALUES (?, ?, 'a.zip', 'finished', CURRENT_TIMESTAMP)", arguments: [UUID(), profileID])
             try db.execute(sql: "DELETE FROM download")
             #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "They stay on this device")
         }

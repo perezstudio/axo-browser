@@ -43,6 +43,7 @@ extension BrowserModel {
         do {
             let movedTabs = try await store.deleteProfile(id: id, movingSpacesTo: replacement)
             await discardWebViews(for: movedTabs)
+            await pool.downloads.removeDownloads(ofDeletedProfiles: [id])
             await pool.removeWebsiteData(for: id)
             announce("Deleted \(name)")
         } catch {
@@ -91,7 +92,11 @@ extension BrowserModel {
         profilesObservationTask = Task { [weak self] in
             do {
                 for try await profiles in observation {
-                    self?.allProfiles = profiles
+                    guard let self else { return }
+                    // Also ones deleted on another device.
+                    let deleted = Set(allProfiles.map(\.id)).subtracting(profiles.map(\.id))
+                    allProfiles = profiles
+                    if !deleted.isEmpty { await pool.downloads.removeDownloads(ofDeletedProfiles: deleted) }
                 }
             } catch {
                 self?.logger.error("Profile observation failed: \(error)")

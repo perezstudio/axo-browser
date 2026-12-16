@@ -510,10 +510,11 @@ public final class AppDatabase: Sendable {
         }
 
         // The downloads list, remembered after Axo quits. It's this device's, like its files, so
-        // it doesn't sync, and every profile's downloads are in the one list.
+        // it doesn't sync. Every profile's downloads show in one list, and go with their profile.
         migrator.registerMigration("v21-downloads") { db in
             try db.create(table: "download") { t in
                 t.primaryKey("id", .blob)
+                t.column("profileID", .blob).notNull().indexed().references("profile", onDelete: .cascade)
                 t.column("filename", .text).notNull()
                 t.column("sourceURL", .text)
                 t.column("path", .text)

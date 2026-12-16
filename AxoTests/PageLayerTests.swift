@@ -858,7 +858,7 @@ struct PageLayerTests {
         }
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
         await model.closeTab(try #require(model.selectedTabID))
-        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil) {}
+        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil, profileID: try #require(model.space).profileID) {}
         defer {
             model.hideLibrary()
             model.pool.downloads.cancel(download)

@@ -159,7 +159,7 @@ private struct DeleteProfileSheet: View {
             Text("Delete “\(profile.name)”?")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("Its cookies, logins, and website data are deleted. This can't be undone.")
+            Text("Its cookies, logins, website data, history, and list of downloads are deleted. Files you've downloaded stay. This can't be undone.")
                 .foregroundStyle(.secondary)
             if !spaces.isEmpty {
                 Picker(spaces.count == 1 ? "Move “\(spaces[0].name)” to" : "Move its \(spaces.count) Spaces to", selection: $replacement) {

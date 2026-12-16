@@ -381,12 +381,20 @@ struct WebEngineTests {
 struct DownloadReportingTests {
     let directory = FileManager.default.temporaryDirectory
         .appending(path: "AxoWebTests-Reporting-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let profileID = Profile.ID()
+
+    /// A store that has the tests' profile.
+    private func makeStore() async throws -> TabStore {
+        let store = try TabStore.makeInMemory()
+        try await store.database.writer.write { [profileID] db in try Profile(id: profileID, name: "Personal").insert(db) }
+        return store
+    }
 
     @Test func destinationsAreUniqueAndFinishingQuarantinesAndReports() throws {
         let manager = DownloadManager(directory: directory)
         var ended: [DownloadState] = []
         manager.onEnd = { ended.append($0.state) }
-        let item = manager.begin(sourceURL: URL(string: "https://example.com/a.txt"), sourceTabID: nil) {}
+        let item = manager.begin(sourceURL: URL(string: "https://example.com/a.txt"), sourceTabID: nil, profileID: profileID) {}
 
         let destination = try #require(item.chooseDestination(suggestedFilename: "a.txt", expectedLength: 4))
         #expect(item.totalBytes == 4)
@@ -401,7 +409,7 @@ struct DownloadReportingTests {
         item.reportFailed("late")
         #expect(item.state == .finished, "A stopped download ignores later reports")
 
-        let second = manager.begin(sourceURL: nil, sourceTabID: nil) {}
+        let second = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: profileID) {}
         let next = try #require(second.chooseDestination(suggestedFilename: "a.txt", expectedLength: nil))
         #expect(next.lastPathComponent == "a 2.txt")
     }
@@ -410,7 +418,7 @@ struct DownloadReportingTests {
         let manager = DownloadManager(directory: directory)
         var ended = 0
         manager.onEnd = { _ in ended += 1 }
-        let item = manager.begin(sourceURL: nil, sourceTabID: nil) {}
+        let item = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: profileID) {}
 
         item.reportFailed("The network went away.")
         item.reportFailed("Again")
@@ -422,12 +430,12 @@ struct DownloadReportingTests {
 
     /// Quitting right after a download finishes can miss saving that; the whole file says so.
     @Test func aWholeFileFinishedBeforeAxoQuit() async throws {
-        let store = try TabStore.makeInMemory().downloads
+        let store = try await makeStore().downloads
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, text) in [("whole.txt", "data"), ("part.txt", "da")] {
             let file = directory.appending(path: name)
             try text.write(to: file, atomically: true, encoding: .utf8)
-            try await store.save(DownloadRecord(id: UUID(), filename: name, path: file.path, state: .inProgress, byteCount: 4,
+            try await store.save(DownloadRecord(id: UUID(), profileID: profileID, filename: name, path: file.path, state: .inProgress, byteCount: 4,
                                                 startedAt: Date(timeIntervalSince1970: name == "whole.txt" ? 2 : 1)))
         }
         let manager = DownloadManager(directory: directory)
@@ -437,8 +445,8 @@ struct DownloadReportingTests {
     }
 
     @Test func clearingBeforeTheListIsReadClearsItToo() async throws {
-        let store = try TabStore.makeInMemory().downloads
-        try await store.save(DownloadRecord(id: UUID(), filename: "old", state: .finished, startedAt: Date()))
+        let store = try await makeStore().downloads
+        try await store.save(DownloadRecord(id: UUID(), profileID: profileID, filename: "old", state: .finished, startedAt: Date()))
         let manager = DownloadManager(directory: directory)
         manager.remember(in: store)
         manager.clearInactive()
@@ -449,22 +457,22 @@ struct DownloadReportingTests {
 
     /// The list comes back in the next launch, after what that launch started.
     @Test func downloadsAreRememberedAcrossLaunches() async throws {
-        let store = try TabStore.makeInMemory().downloads
+        let store = try await makeStore().downloads
         let first = DownloadManager(directory: directory)
-        let early = first.begin(sourceURL: URL(string: "https://example.com/early.txt"), sourceTabID: nil) {}
+        let early = first.begin(sourceURL: URL(string: "https://example.com/early.txt"), sourceTabID: nil, profileID: profileID) {}
         first.remember(in: store)
-        let done = first.begin(sourceURL: URL(string: "https://example.com/done.txt"), sourceTabID: nil) {}
+        let done = first.begin(sourceURL: URL(string: "https://example.com/done.txt"), sourceTabID: nil, profileID: profileID) {}
         let destination = try #require(done.chooseDestination(suggestedFilename: "done.txt", expectedLength: nil))
         try "data".write(to: destination, atomically: true, encoding: .utf8)
         done.reportFinished()
-        let failed = first.begin(sourceURL: URL(string: "data:text/plain,secret"), sourceTabID: nil) {}
+        let failed = first.begin(sourceURL: URL(string: "data:text/plain,secret"), sourceTabID: nil, profileID: profileID) {}
         failed.reportFailed("The network went away.")
-        let removed = first.begin(sourceURL: nil, sourceTabID: nil) {}
+        let removed = first.begin(sourceURL: nil, sourceTabID: nil, profileID: profileID) {}
         first.remove(removed)
         await first.storeWork?.value
 
         let next = DownloadManager(directory: directory)
-        let new = next.begin(sourceURL: nil, sourceTabID: nil) {}
+        let new = next.begin(sourceURL: nil, sourceTabID: nil, profileID: profileID) {}
         next.remember(in: store)
         await next.storeWork?.value
         #expect(next.items.map(\.id) == [new.id, failed.id, done.id, early.id])
@@ -486,5 +494,48 @@ struct DownloadReportingTests {
         await next.storeWork?.value
         #expect(next.items.map(\.id) == [new.id])
         #expect(try await store.all().map(\.id) == [new.id], "Cleared for good")
+    }
+
+    /// A deleted profile's downloads leave the list and the store, running ones cancelled; files
+    /// and other profiles' downloads stay.
+    @Test func downloadsGoWithTheirProfile() async throws {
+        let tabs = try await makeStore()
+        let other = try await tabs.createProfile(name: "Work").id
+        let manager = DownloadManager(directory: directory)
+        manager.remember(in: tabs.downloads)
+        let kept = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: profileID) {}
+        let done = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: other) {}
+        let file = try #require(done.chooseDestination(suggestedFilename: "done.txt", expectedLength: nil))
+        try "data".write(to: file, atomically: true, encoding: .utf8)
+        done.reportFinished()
+        var isCancelled = false
+        _ = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: other) { isCancelled = true }
+        await manager.storeWork?.value
+
+        try await tabs.deleteProfile(id: other)
+        #expect(try await tabs.downloads.all().map(\.id) == [kept.id], "Gone from disk with the profile")
+        await manager.removeDownloads(ofDeletedProfiles: [other])
+        #expect(manager.items.map(\.id) == [kept.id])
+        #expect(isCancelled && kept.isActive)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// iCloud's first sync can merge a profile into another, moving its downloads.
+    @Test func downloadsMovedToAnotherProfileStay() async throws {
+        let tabs = try await makeStore()
+        let other = try await tabs.createProfile(name: "Work").id
+        let manager = DownloadManager(directory: directory)
+        manager.remember(in: tabs.downloads)
+        let item = manager.begin(sourceURL: nil, sourceTabID: nil, profileID: other) {}
+        await manager.storeWork?.value
+        try await tabs.database.writer.write { [profileID] db in
+            try db.execute(sql: "UPDATE download SET profileID = ?", arguments: [profileID])
+        }
+        try await tabs.deleteProfile(id: other)
+        await manager.removeDownloads(ofDeletedProfiles: [other])
+        #expect(manager.items.map(\.profileID) == [profileID] && item.isActive)
+        item.reportFailed("Later")
+        await manager.storeWork?.value
+        #expect(try await tabs.downloads.all().map(\.state) == [.failed], "It's still saved")
     }
 }

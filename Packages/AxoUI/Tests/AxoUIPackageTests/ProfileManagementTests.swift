@@ -40,7 +40,12 @@ struct ProfileManagementTests {
         let tabID = try #require(model.selectedTabID)
         let oldWebView = try #require(model.pool.liveWebView(for: tabID))
 
+        let downloads = model.pool.downloads
+        _ = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: home.profileID) {}
+        let kept = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: work.id) {}
+
         await model.deleteProfile(home.profileID, movingSpacesTo: work.id)
+        #expect(downloads.items.map(\.id) == [kept.id], "Its downloads leave the list")
         // The Space and the profile list come from separate observations, in either order.
         try await waitUntil { model.space?.profileID == work.id && model.allProfiles.map(\.id) == [work.id] }
         #expect(removed.profiles == [home.profileID])

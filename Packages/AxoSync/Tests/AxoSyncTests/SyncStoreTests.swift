@@ -232,6 +232,7 @@ struct SyncStoreTests {
         // The iPad starts with its own Home Space and an open tab, then syncs for the first time.
         let localHome = try await iPad.tabs.bootstrap()
         let open = try await iPad.tabs.openTab(url: URL(string: "https://example.com/reading")!, in: localHome.id)
+        try await iPad.tabs.downloads.save(DownloadRecord(id: UUID(), profileID: localHome.profileID, filename: "a.zip", state: .finished, startedAt: Date()))
         try await iPad.fetch()
         #expect(try await iPad.tabs.spaces().count == 2)
         let merge = try #require(try await iPad.sync.finishFirstSync())
@@ -241,6 +242,7 @@ struct SyncStoreTests {
         #expect(try await iPad.tabs.spaces().map(\.id) == [space.id])
         #expect(try await iPad.tabs.profiles().map(\.id) == [space.profileID], "The unused local profile goes too")
         #expect(try await iPad.tabs.tab(id: open.id)?.spaceID == space.id, "Open tabs move into the synced Space")
+        #expect(try await iPad.tabs.downloads.all().map(\.profileID) == [space.profileID], "Downloads move too")
         try await iPad.sync()
         #expect(await cloud.recordCount == 4, "Nothing from the untouched Space was sent")
         #expect(try await iPad.sync.pendingChanges().isEmpty)
