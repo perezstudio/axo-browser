@@ -5,8 +5,9 @@ import SwiftUI
 
 /// Axo's Settings window (⌘,), laid out like System Settings: a sidebar of panes with a search
 /// field at its top, and the selected pane beside it (#85). It looks like the browser window: the
-/// shown Space's theme behind everything, the pane in a card on it, and the sidebar's row styling. The window resizes down to
-/// ``minimumSize``, the sidebar can't be hidden, and it reopens on the last pane used.
+/// shown Space's theme behind everything, the pane in a card on it, and the sidebar's row styling.
+/// The window resizes down to ``minimumSize``, the sidebar can't be hidden, and it reopens on the
+/// last pane used.
 public struct SettingsView: View {
     let model: BrowserModel
 
@@ -59,7 +60,7 @@ public struct SettingsView: View {
                 }
                 .modifier(PageCardMargin(model: model))
                 // No line or shadow between the sidebar and the margin: they're one surface.
-                .background { SidebarCollapseObserver(onChange: { _ in }) }
+                .background { SidebarCollapseObserver(onChange: { _ in }).accessibilityHidden(true) }
                 .navigationTitle(shownPane.title)
         }
         // The card shows behind the title and buttons.
@@ -128,13 +129,14 @@ public struct SettingsView: View {
         .onSubmit(of: .search) {
             if let first = matches.first { selection = first }
         }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
         .modifier(SettingsIconColor(model: model))
         // The browser window's sidebar background: the Space's theme, or the plain material.
         .modifier(SpaceThemeModifier(model: model))
         .background { UnthemedSidebarMaterial(model: model) }
         // The sidebar holds the only way between panes, so it can't be hidden.
         .toolbar(removing: .sidebarToggle)
+        // Last: a modifier after it (removing the toggle was) loses the limits.
+        .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
     }
 
     @ViewBuilder

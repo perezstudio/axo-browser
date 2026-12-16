@@ -483,10 +483,17 @@ struct PageLayerTests {
         let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
         let before = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title.hasPrefix("Settings") }))
+        // The window's saved frame and sidebar width are the person's too: put them back after.
+        let defaults = UserDefaults.standard
+        func saved() -> [String: Any] { defaults.dictionaryRepresentation().filter { $0.key.contains("SwiftUI_Settings") } }
+        let original = saved()
+        defer {
+            saved().keys.forEach(defaults.removeObject(forKey:))
+            original.forEach { defaults.set($0.value, forKey: $0.key) }
+        }
         func opened() -> NSWindow? { NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible } }
         try await Self.waitUntil("Settings opens") { opened() != nil }
         let window = try #require(opened())
-        // Its saved frame is the person's too.
         window.setFrameAutosaveName("")
         defer { window.close() }
 
@@ -508,14 +515,28 @@ struct PageLayerTests {
         #expect(panes.rect(ofRow: 0).height == 40)
         #expect(panes.selectionHighlightStyle == .none)
 
+        // At its narrowest, with the sidebar as wide as it goes.
+        window.setContentSize(SettingsView.minimumSize)
+        let column = sidebar.viewController.view
+        split.splitView.setPosition(120, ofDividerAt: 0)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(column.frame.width >= 180, "The sidebar keeps its titles' room")
+        split.splitView.setPosition(500, ofDividerAt: 0)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect((200...280).contains(column.frame.width), "It leaves the pane room")
         let top = window.contentLayoutRect.maxY
         for pane in SettingsPane.allCases where pane != .iCloud {
             settings.set(pane.rawValue, forKey: SettingsView.paneStorageKey)
             try await Self.waitUntil("\(pane) shows") { window.title == pane.title }
             try await Task.sleep(for: .milliseconds(200))
             #expect(window.toolbar != nil && window.contentLayoutRect.maxY == top, "\(pane)'s toolbar is as tall")
-            let view = sidebar.viewController.view
-            #expect(view.convert(view.bounds, to: nil).minX >= 0, "\(pane) leaves the sidebar in the window")
+            #expect(column.convert(column.bounds, to: nil).minX >= 0, "\(pane) leaves the sidebar in the window")
+            // The Profiles and Spaces lists are styled as the sidebar's.
+            if pane == .profiles || pane == .spaces {
+                let detail = try #require(split.splitViewItems.last)
+                let list = try #require(table(in: detail.viewController.view))
+                #expect(list.rect(ofRow: 0).height == 40 && list.selectionHighlightStyle == .none)
+            }
         }
     }
 

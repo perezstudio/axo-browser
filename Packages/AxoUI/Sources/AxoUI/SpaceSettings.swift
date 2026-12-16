@@ -172,7 +172,7 @@ private struct SpaceDetail: View {
             } header: {
                 Text("Theme")
             } footer: {
-                Text("The theme colors the window behind the sidebar while this Space is shown.")
+                Text("The theme colors Axo's windows while this Space is shown.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
