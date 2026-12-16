@@ -682,7 +682,7 @@ final class WeakSplitController {
 /// The plain material behind the sidebar while the shown Space has no theme. A view of its own,
 /// so only it reads the theme, which follows the editor's draft on every drag tick: read in the
 /// window's body, each tick re-evaluated the whole window.
-private struct UnthemedSidebarMaterial: View {
+struct UnthemedSidebarMaterial: View {
     let model: BrowserModel
 
     var body: some View {

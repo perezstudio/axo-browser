@@ -1,9 +1,11 @@
-// Mac only for now; iPhone and iPad have their own chrome (#185).
-#if os(macOS)
 import SwiftUI
 
+// Mac only for now; iPhone and iPad have their own chrome (#185).
+#if os(macOS)
+
 /// Axo's Settings window (⌘,), laid out like System Settings: a sidebar of panes with a search
-/// field at its top, and the selected pane beside it (#85). The window resizes down to
+/// field at its top, and the selected pane beside it (#85). It looks like the browser window: the
+/// shown Space's theme behind everything, the pane in a card on it, and the sidebar's row styling. The window resizes down to
 /// ``minimumSize``, the sidebar can't be hidden, and it reopens on the last pane used.
 public struct SettingsView: View {
     let model: BrowserModel
@@ -22,6 +24,8 @@ public struct SettingsView: View {
     /// toolbar button removed (a constant binding doesn't stop it), so a change is undone.
     @State private var columns = NavigationSplitViewVisibility.all
     @FocusState private var isSearchFocused: Bool
+    /// The window's area, so the theme runs on across the sidebar and the card's margin.
+    @State private var themeCanvas = ThemeCanvas()
 
     /// Creates the Settings window's content.
     public init(model: BrowserModel) {
@@ -44,7 +48,34 @@ public struct SettingsView: View {
         } detail: {
             pane(shownPane)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Cut at the toolbar's bottom, so what scrolls never shows behind the title.
+                .clipShape(.rect(bottomLeadingRadius: PageCard.cornerRadius, bottomTrailingRadius: PageCard.cornerRadius))
+                // A card on the Space's theme, as the page is in the browser window, reaching up
+                // behind the toolbar, so the title and the pane's buttons are in it.
+                .background {
+                    Color.clear
+                        .modifier(PageCard())
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+                .modifier(PageCardMargin(model: model))
+                // No line or shadow between the sidebar and the margin: they're one surface.
+                .background { SidebarCollapseObserver(onChange: { _ in }) }
                 .navigationTitle(shownPane.title)
+        }
+        // The card shows behind the title and buttons.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // Always there: without an item, panes with no buttons had no toolbar, and the window's
+        // top changed height between panes.
+        .toolbar { ToolbarSpacer(.flexible) }
+        .environment(\.themeCanvas, themeCanvas)
+        .background {
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGRect(x: 0, y: 0, width: frame.maxX, height: frame.maxY)
+                } action: { themeCanvas.frame = $0 }
+                .accessibilityHidden(true)
         }
         .onChange(of: columns) {
             if columns != .all { columns = .all }
@@ -71,11 +102,14 @@ public struct SettingsView: View {
             set: { pane in if let pane { selection = pane } }
         )) {
             ForEach(matches) { pane in
-                Label(pane.title, axoSymbol: pane.systemImage)
-                    .tag(pane)
-                    .accessibilityIdentifier(pane.rowIdentifier)
+                SettingsListRow(isSelected: pane == shownPane) {
+                    Label(pane.title, axoSymbol: pane.systemImage)
+                }
+                .tag(pane)
+                .accessibilityIdentifier(pane.rowIdentifier)
             }
         }
+        .background { ListHighlightRemover().accessibilityHidden(true) }
         .overlay {
             if matches.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -95,6 +129,10 @@ public struct SettingsView: View {
             if let first = matches.first { selection = first }
         }
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
+        .modifier(SettingsIconColor(model: model))
+        // The browser window's sidebar background: the Space's theme, or the plain material.
+        .modifier(SpaceThemeModifier(model: model))
+        .background { UnthemedSidebarMaterial(model: model) }
         // The sidebar holds the only way between panes, so it can't be hidden.
         .toolbar(removing: .sidebarToggle)
     }
@@ -116,9 +154,44 @@ public struct SettingsView: View {
     }
 }
 
+/// A row of a list in Settings (the panes, the profiles, the Spaces), as tall as the browser
+/// window's sidebar rows and filled like them: faintly under the pointer, and white or dark while
+/// selected. Its list turns off its own highlight with ``ListHighlightRemover``.
+struct SettingsListRow<Content: View>: View {
+    let isSelected: Bool
+    @ViewBuilder let content: Content
+    @State private var isHovering = false
+
+    var body: some View {
+        content
+            .labelStyle(SidebarRowLabelStyle(leadingPadding: 0))
+            .padding(.leading, SidebarFill.rowInset + SidebarFill.rowPadding - SidebarCaret.plainContentStart)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
+            .contentShape(.rect)
+            .onHover { isHovering = $0 }
+            .sidebarRowBackground(isSelected: isSelected, isHovering: isHovering)
+    }
+}
+
+/// Colors the panes' icons for the shown Space, as the sidebar's rows are.
+private struct SettingsIconColor: ViewModifier {
+    let model: BrowserModel
+
+    func body(content: Content) -> some View {
+        if let space = model.space {
+            content.modifier(SidebarIconColor(model: model, space: space))
+        } else {
+            content
+        }
+    }
+}
+
 /// Fits its window on its screen once the window is shown: a window larger than the screen's
 /// visible area is resized to `size` (or the visible area, if smaller) and centered there.
-/// It also makes the window resizable, which the Settings scene's window isn't on its own.
+/// It also makes the window resizable, which the Settings scene's window isn't on its own, and
+/// gives it the standard toolbar: the scene's own is the old preferences style, a short title bar
+/// with a line under it.
 struct WindowScreenFit: NSViewRepresentable {
     let size: CGSize
 
@@ -159,6 +232,8 @@ struct WindowScreenFit: NSViewRepresentable {
         }
 
         private func fit() {
+            window?.toolbarStyle = .unified
+            window?.titlebarSeparatorStyle = .none
             // SwiftUI's Settings scene makes its window fixed-size, even with
             // `.windowResizability(.contentMinSize)`; the content's minimum still applies.
             window?.styleMask.insert(.resizable)
@@ -171,3 +246,10 @@ struct WindowScreenFit: NSViewRepresentable {
     }
 }
 #endif
+
+extension View {
+    /// A pane's grouped form, on the card's own background.
+    func settingsForm() -> some View {
+        formStyle(.grouped).scrollContentBackground(.hidden)
+    }
+}

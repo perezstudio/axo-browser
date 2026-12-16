@@ -17,33 +17,21 @@ struct SpaceSettings: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: $selection) {
-                    ForEach(model.spaces) { space in
-                        SpaceLabel(space: space)
-                            .tag(space.id)
-                    }
-                    .onMove { source, destination in
-                        move(from: source, to: destination)
-                    }
+            List(selection: $selection) {
+                ForEach(model.spaces) { space in
+                    SettingsListRow(isSelected: space.id == selection) { SpaceLabel(space: space) }
+                        .tag(space.id)
                 }
-                .accessibilityLabel("Spaces")
-                .accessibilityIdentifier("spaceList")
-                Divider()
-                HStack(spacing: 0) {
-                    Button("Add Space", axoSymbol: "plus") { isAdding = true }
-                        .accessibilityIdentifier("addSpaceButton")
-                    Button("Delete Space", axoSymbol: "minus") { spaceToDelete = selected }
-                        .disabled(selected == nil || model.spaces.count < 2)
-                        .accessibilityIdentifier("deleteSpaceButton")
-                    Spacer()
+                .onMove { source, destination in
+                    move(from: source, to: destination)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .padding(6)
             }
+            .accessibilityLabel("Spaces")
+            .accessibilityIdentifier("spaceList")
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background { ListHighlightRemover().accessibilityHidden(true) }
             .frame(width: 180)
-            Divider()
             if let space = selected {
                 SpaceDetail(model: model, space: space)
                     .id(space.id)
@@ -54,6 +42,24 @@ struct SpaceSettings: View {
                     Text("Choose a Space to see its settings.")
                 }
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 4) {
+                    Button("Add Space", axoSymbol: "plus") { isAdding = true }
+                        .help("Add Space")
+                        .accessibilityIdentifier("addSpaceButton")
+                    Button("Delete Space", axoSymbol: "minus") { spaceToDelete = selected }
+                        .help("Delete Space")
+                        .disabled(selected == nil || model.spaces.count < 2)
+                        .accessibilityIdentifier("deleteSpaceButton")
+                }
+                .labelStyle(.iconOnly)
+                // In line with the form's edge, inside the card.
+                .padding(.trailing, 12)
+            }
+            // Plain: the toolbar's glass capsule would touch the card's corner.
+            .sharedBackgroundVisibility(.hidden)
         }
         .onAppear { if selection == nil { selection = model.space?.id } }
         // A Space added here becomes the window's Space; show its settings.
@@ -174,7 +180,7 @@ private struct SpaceDetail: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(isPresented: Binding(
             get: { model.themeEditing.map { $0.isOpen && $0.placement == .settings && $0.spaceID == space.id } ?? false },
             set: { if !$0, model.themeEditing?.placement == .settings { model.closeThemeEditor(save: false) } }
@@ -196,7 +202,9 @@ private struct ColorSwatches: View {
     let choose: (SpaceColor?) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        // As many as fit a row: in one row they were wider than a narrow window's pane, which
+        // pushed the window's sidebar off its edge.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 24, maximum: 24), spacing: 8)], alignment: .leading, spacing: 8) {
             swatch(nil, title: "None", fill: AnyShapeStyle(.quaternary))
             ForEach(SpaceColor.allCases) { color in
                 swatch(color, title: color.title, fill: AnyShapeStyle(color.color))
@@ -232,7 +240,7 @@ private struct IconGrid: View {
     let choose: (String?) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 6), count: 9), alignment: .leading, spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 30, maximum: 30), spacing: 6)], alignment: .leading, spacing: 6) {
             cell(nil, title: "None") { Image(axoSymbol: "nosign") }
             ForEach(SpaceIcon.all, id: \.symbol) { icon in
                 cell(icon.symbol, title: icon.title) { Image(axoSymbol: icon.symbol) }

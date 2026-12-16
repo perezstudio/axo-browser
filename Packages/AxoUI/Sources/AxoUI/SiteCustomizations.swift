@@ -211,7 +211,7 @@ struct SiteCustomizationSettings: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(item: $editing) { customization in
             CustomizeSiteSheet(model: model, customization: customization)
         }

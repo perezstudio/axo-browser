@@ -130,7 +130,7 @@ struct SearchSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(item: $editing) { target in
             SearchEngineEditor(model: model, target: target)
         }

@@ -72,7 +72,7 @@ struct GeneralSettings: View {
                 SoftwareUpdateSettings(update: softwareUpdate)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 #endif

@@ -474,6 +474,51 @@ struct PageLayerTests {
         }
     }
 
+    /// The Settings window: the standard toolbar on every pane, one surface with no line beside the
+    /// sidebar, rows as tall as the browser window's, and every pane within the window's width.
+    @Test func settingsHasAStandardToolbarOnOneSurface() async throws {
+        let settings = AppEnvironment.settings
+        settings.set(SettingsPane.general.rawValue, forKey: SettingsView.paneStorageKey)
+        defer { settings.removeObject(forKey: SettingsView.paneStorageKey) }
+        let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
+        let before = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+        menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title.hasPrefix("Settings") }))
+        func opened() -> NSWindow? { NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible } }
+        try await Self.waitUntil("Settings opens") { opened() != nil }
+        let window = try #require(opened())
+        // Its saved frame is the person's too.
+        window.setFrameAutosaveName("")
+        defer { window.close() }
+
+        try await Self.waitUntil("it has the standard toolbar") { window.toolbarStyle == .unified && window.toolbar != nil }
+        #expect(window.titlebarSeparatorStyle == .none)
+        let split = try #require(Self.splitController(in: window.contentView))
+        let edges = split.splitView.subviews.filter {
+            ["NSSplitDividerView", "_NSSplitViewShadowView"].contains(NSStringFromClass(type(of: $0)))
+        }
+        #expect(edges.count == 2)
+        try await Self.waitUntil("the sidebar's edge is see-through") { edges.allSatisfy { $0.alphaValue == 0 } }
+
+        func table(in view: NSView?) -> NSTableView? {
+            guard let view else { return nil }
+            return view as? NSTableView ?? view.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        let panes = try #require(table(in: sidebar.viewController.view))
+        #expect(panes.rect(ofRow: 0).height == 40)
+        #expect(panes.selectionHighlightStyle == .none)
+
+        let top = window.contentLayoutRect.maxY
+        for pane in SettingsPane.allCases where pane != .iCloud {
+            settings.set(pane.rawValue, forKey: SettingsView.paneStorageKey)
+            try await Self.waitUntil("\(pane) shows") { window.title == pane.title }
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(window.toolbar != nil && window.contentLayoutRect.maxY == top, "\(pane)'s toolbar is as tall")
+            let view = sidebar.viewController.view
+            #expect(view.convert(view.bounds, to: nil).minX >= 0, "\(pane) leaves the sidebar in the window")
+        }
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {
