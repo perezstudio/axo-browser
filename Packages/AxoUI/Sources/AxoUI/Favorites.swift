@@ -25,7 +25,19 @@ extension BrowserModel {
     /// Whether a favorite's page has moved away from its home page.
     public func favoriteHasLeftHome(_ favorite: Favorite) -> Bool {
         guard let url = pool.state(for: favorite.id)?.url else { return false }
-        return url != favorite.url
+        return !Self.isSameAddress(url, favorite.url)
+    }
+
+    /// Whether two addresses are the same page: a site's root is, with and without its slash,
+    /// which a page reports and a favorite may not have.
+    static func isSameAddress(_ a: URL, _ b: URL) -> Bool {
+        func withRoot(_ url: URL) -> URL {
+            guard url.host() != nil, url.path().isEmpty,
+                  var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            components.percentEncodedPath = "/"
+            return components.url ?? url
+        }
+        return a == b || withRoot(a) == withRoot(b)
     }
 
     /// Shows favorite number `index` (0-based), as ⌘1–⌘9 do.
@@ -115,6 +127,22 @@ extension BrowserModel {
         var order = favorites
         order.remove(at: index)
         await moveFavorite(id, after: target > 0 ? order[target - 1].id : nil)
+    }
+
+    #if os(macOS)
+    /// A click on a favorite's tile, the `clickCount`th in a row: shows it, and a double-click
+    /// takes its page back to the favorite's address, as in Arc. `nil` is a press from the
+    /// keyboard or VoiceOver.
+    func clickFavorite(_ id: Favorite.ID, clickCount: Int?) {
+        select(id)
+        if clickCount == 2 { goToFavoriteHome(id) }
+    }
+    #endif
+
+    /// Takes a favorite's page back to its home page, unless it's there.
+    public func goToFavoriteHome(_ id: Favorite.ID) {
+        guard let favorite = favorites.first(where: { $0.id == id }), favoriteHasLeftHome(favorite) else { return }
+        pool.load(favorite.url, in: id)
     }
 
     /// Makes a favorite's current page its home page.

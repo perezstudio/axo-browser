@@ -1875,8 +1875,23 @@ final class AxoUITests: XCTestCase {
         app.typeKey("1", modifierFlags: .command)
         expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tile)
         waitForExpectations(timeout: 5)
-        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: app.descendants(matching: .any)["sidebarAddressBar"])
+        let address = app.descendants(matching: .any)["sidebarAddressBar"]
+        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: address)
         waitForExpectations(timeout: 5)
+
+        // Away from its page, a double-click on the tile takes it back.
+        app.typeKey("l", modifierFlags: .command)
+        let field = app.textFields["commandField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
+        waitForExpectations(timeout: 5)
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(page("Archive") + "\n")
+        expectation(for: NSPredicate(format: "value CONTAINS 'Archive'"), evaluatedWith: address)
+        waitForExpectations(timeout: 10)
+        tile.doubleClick()
+        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: address)
+        waitForExpectations(timeout: 10)
 
         app.buttons["newSpaceButton"].click()
         let nameField = app.textFields["spaceNameField"]

@@ -666,6 +666,50 @@ struct PageLayerTests {
         }
     }
 
+    /// A real double-click on a favorite's tile takes its page back to the favorite's address, and
+    /// a single click leaves it where it is.
+    @Test func doubleClickingAFavoriteTakesItHome() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        if split.splitViewItems.first(where: { $0.behavior == .sidebar })?.isCollapsed == true { split.toggleSidebar(nil) }
+        let home = URL(string: "data:text/html,<title>Home</title>")!
+        let elsewhere = URL(string: "data:text/html,<title>Elsewhere</title>")!
+        await model.openTab(url: home)
+        let id = try #require(model.selectedTabID)
+        await model.addToFavorites(id)
+        #expect(model.favorites.map(\.id) == [id], "Its tile is the grid's only one")
+        func state() -> WebTabState? { model.pool.state(for: id) }
+        try await Self.waitUntil("the home page loads") { state()?.title == "Home" && state()?.isLoading == false }
+        model.pool.load(elsewhere, in: id)
+        try await Self.waitUntil("the other page loads") { state()?.title == "Elsewhere" && state()?.isLoading == false }
+
+        func dropArea(in view: NSView?) -> NSView? {
+            guard let view else { return nil }
+            if String(describing: type(of: view)).contains("DropView"), !view.visibleRect.isEmpty { return view }
+            return view.subviews.lazy.compactMap { dropArea(in: $0) }.first
+        }
+        try await Self.waitUntil("the tile shows") { (dropArea(in: window.contentView)?.frame.height ?? 0) > 40 }
+        try await Task.sleep(for: .milliseconds(500))
+        let area = try #require(dropArea(in: window.contentView))
+        let point = area.convert(NSPoint(x: area.bounds.midX, y: area.bounds.midY), to: nil)
+        func click(_ count: Int) throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        try click(1)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(state()?.url == elsewhere)
+        try click(1)
+        try click(2)
+        try await Self.waitUntil("the favorite is home") { state()?.url == home && state()?.title == "Home" }
+        await model.removeFavorite(id)
+    }
+
     /// Closed right after switching sections and opened again from a page, the search of the
     /// section showing has the keyboard, not that of the one left, which takes it along when it
     /// goes.

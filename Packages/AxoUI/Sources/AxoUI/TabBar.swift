@@ -111,7 +111,9 @@ private struct FavoritesGroup: View {
             ForEach(favorites) { favorite in
                 let title = BrowserModel.title(of: favorite)
                 let isSelected = model.selectedTabID == favorite.id
-                Button { model.select(favorite.id) } label: {
+                Button {
+                    model.clickFavorite(favorite.id, clickCount: SidebarClick.count(of: NSApp.currentEvent))
+                } label: {
                     TabIcon(image: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)))
                         .frame(width: 28, height: 24)
                         .background { if isSelected { ActiveSurface(shape: RoundedRectangle(cornerRadius: 6)) } }
@@ -121,6 +123,7 @@ private struct FavoritesGroup: View {
                 .help(title)
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityAction(named: "Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
                 .accessibilityAction(named: "Move Left") { Task { await model.moveFavorite(favorite.id, by: -1) } }
                 .accessibilityAction(named: "Move Right") { Task { await model.moveFavorite(favorite.id, by: 1) } }
                 .contextMenu {

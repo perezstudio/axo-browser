@@ -106,6 +106,57 @@ struct FavoritesModelTests {
         #expect(saved.title == "archive")
     }
 
+    #if os(macOS)
+    /// A double-click's two clicks: the first shows the favorite, the second takes it home.
+    @Test func aDoubleClickTakesAFavoriteHome() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func page(_ name: String) throws -> URL {
+            let url = directory.appending(path: "\(name).html")
+            try "<title>\(name)</title>".write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        let home = try page("inbox")
+        await model.openTab(url: home)
+        let id = try #require(model.selectedTabID)
+        // WebKit can refuse a second file asked for while the first one is still loading.
+        try await waitUntil { model.pool.state(for: id)?.title == "inbox" && model.pool.state(for: id)?.isLoading == false }
+        await model.addToFavorites(id)
+        let other = try await openTab("other")
+        let elsewhere = try page("archive")
+        model.pool.load(elsewhere, in: id)
+        try await waitUntil { model.pool.state(for: id)?.title == "archive" && model.pool.state(for: id)?.isLoading == false }
+
+        model.clickFavorite(id, clickCount: 1)
+        #expect(model.selectedTabID == id)
+        model.clickFavorite(id, clickCount: nil)
+        #expect(model.pool.state(for: id)?.url == elsewhere, "One click, or the keyboard, only shows it")
+        model.clickFavorite(id, clickCount: 2)
+        try await waitUntil { model.pool.state(for: id)?.title == "inbox" && model.pool.state(for: id)?.isLoading == false }
+        #expect(model.pool.state(for: id)?.url == home)
+        #expect(model.selectedTabID == id)
+
+        // On its home page, there's nowhere to go: the page isn't loaded again.
+        model.goToFavoriteHome(id)
+        #expect(model.pool.state(for: id)?.isLoading == false)
+        // A tab isn't a favorite.
+        model.goToFavoriteHome(other)
+        #expect(model.pool.state(for: other)?.url?.path() != home.path())
+    }
+    #endif
+
+    /// Otherwise a favorite saved without the slash would always look away from home, and a
+    /// double-click would load it again.
+    @Test func aSitesRootIsHomeWithAndWithoutItsSlash() throws {
+        func same(_ a: String, _ b: String) -> Bool { BrowserModel.isSameAddress(URL(string: a)!, URL(string: b)!) }
+        #expect(same("https://example.com", "https://example.com/"))
+        #expect(same("https://example.com?q=1", "https://example.com/?q=1"))
+        #expect(!same("https://example.com/a", "https://example.com/a/"), "Two pages, for a server")
+        #expect(!same("https://example.com", "http://example.com/"))
+        #expect(!same("https://example.com", "https://example.com/#top"))
+    }
+
     @Test func favoritesReorderAndOpenByNumber() async throws {
         let profileID = try #require(model.space).profileID
         let a = try await store.favorites.add(url: URL(string: "http://127.0.0.1:9/a")!, profileID: profileID)

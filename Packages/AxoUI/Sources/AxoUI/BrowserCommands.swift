@@ -165,6 +165,12 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(model?.selectedTab == nil)
+            // As a double-click on its tile does.
+            Button("Go to Favorite Page") {
+                guard let model, let id = model.selectedFavorite?.id else { return }
+                model.goToFavoriteHome(id)
+            }
+            .disabled(model?.selectedFavorite.map { model?.favoriteHasLeftHome($0) == true } != true)
             if let favorites = model?.favorites, !favorites.isEmpty {
                 Divider()
                 ForEach(Array(favorites.prefix(9).enumerated()), id: \.element.id) { index, favorite in
