@@ -33,6 +33,8 @@ nonisolated struct BoardColumnLayout: Equatable {
 
     static let rowHeight: CGFloat = 36
     static let dividerHeight: CGFloat = 16
+    /// How far in a folder's rows are.
+    static let indent: CGFloat = 16
 
     let spaceID: Space.ID
     let rows: [Row]
@@ -106,6 +108,15 @@ nonisolated struct BoardColumnLayout: Equatable {
         rows.filter { $0.isPinned == pinned && $0.parent == parent }.map(\.item)
     }
 
+    /// Where a tab goes to move one row up or down among the rows beside it, for a menu.
+    func place(moving tabID: AxoCore.Tab.ID, down: Bool) -> TabPlace? {
+        guard let row = rows.first(where: { $0.item == .tab(tabID) }) else { return nil }
+        let level = level(pinned: row.isPinned, parent: row.parent)
+        guard let index = level.firstIndex(of: row.item), level.indices.contains(index + (down ? 1 : -1)) else { return nil }
+        let position: TabPlace.Position = down ? .after(level[index + 1]) : index > 1 ? .after(level[index - 2]) : .start
+        return place(pinned: row.isPinned, in: row.parent, position)
+    }
+
     private func isThere(_ item: PinnedItem, _ place: TabPlace) -> Bool {
         let level = level(pinned: place.isPinned, parent: place.folderID)
         guard let index = level.firstIndex(of: item) else { return false }
@@ -126,6 +137,7 @@ final class BoardTabDrag {
     struct Item: Equatable {
         let id: AxoCore.Tab.ID
         let title: String
+        let icon: PlatformImage?
         let spaceID: Space.ID
         let isSplit: Bool
         /// From the row's corner to where it was taken.
@@ -147,6 +159,8 @@ final class BoardTabDrag {
     private(set) var item: Item?
     private(set) var location = CGPoint.zero
     private(set) var drop: BoardDrop?
+    /// Where ``drop``'s mark is, in the board's coordinates, which scrolling moves.
+    private(set) var markFrame: CGRect?
     /// Which way the board scrolls for a pointer near its left or right edge: -1, 0, or 1.
     private(set) var boardScroll = 0
     /// Which way the list under the pointer scrolls, near its top or bottom.
@@ -155,7 +169,9 @@ final class BoardTabDrag {
     private(set) var listScrollSpaceID: Space.ID?
 
     @ObservationIgnored private(set) var columns: [Space.ID: Column] = [:]
-    @ObservationIgnored var boardWidth: CGFloat = 0
+    /// The board's size: a tab let go outside it, over the Library's rail or the page, goes back,
+    /// also where a column is scrolled out of sight.
+    @ObservationIgnored var boardSize = CGSize.zero
     /// The gesture going on does nothing more: it began on no tab, or was cancelled.
     @ObservationIgnored private var isIgnored = false
     /// The tab was let go and is moving to its place, which its copy waits for.
@@ -190,7 +206,8 @@ final class BoardTabDrag {
     // MARK: The drag
 
     /// Follows the pointer, starting a drag if the gesture began on a tab's row of `spaceID`.
-    func move(from start: CGPoint, to location: CGPoint, in spaceID: Space.ID, title: (AxoCore.Tab.ID) -> String) {
+    func move(from start: CGPoint, to location: CGPoint, in spaceID: Space.ID,
+              title: (AxoCore.Tab.ID) -> String, icon: (AxoCore.Tab.ID) -> PlatformImage? = { _ in nil }) {
         guard !isIgnored else { return }
         if item == nil || isLanding {
             guard let column = columns[spaceID], let row = column.layout.row(at: start.y - column.contentTop),
@@ -201,7 +218,7 @@ final class BoardTabDrag {
             isLanding = false
             let y = start.y - column.contentTop
             let top = column.layout.rowTop(at: y) ?? y
-            item = Item(id: id, title: title(id), spaceID: spaceID, isSplit: row.isSplit,
+            item = Item(id: id, title: title(id), icon: icon(id), spaceID: spaceID, isSplit: row.isSplit,
                         grab: CGSize(width: start.x - column.list.minX - SidebarFill.rowInset, height: y - top))
         }
         self.location = location
@@ -241,6 +258,7 @@ final class BoardTabDrag {
         isLanding = false
         if item != nil { item = nil }
         if drop != nil { drop = nil }
+        if markFrame != nil { markFrame = nil }
         stopScrolling()
     }
 
@@ -253,7 +271,8 @@ final class BoardTabDrag {
     /// Where it would land now, also as columns scroll under a still pointer.
     private func update() {
         guard let item, !isLanding else { return }
-        let column = columns.values.first { $0.list.width > 0 && ($0.list.minX..<$0.list.maxX).contains(location.x) }
+        let isOverBoard = CGRect(origin: .zero, size: boardSize).contains(location)
+        let column = !isOverBoard ? nil : columns.values.first { $0.list.width > 0 && ($0.list.minX..<$0.list.maxX).contains(location.x) }
         let new = column.flatMap { column -> BoardDrop? in
             // A split's tabs stay together, in their Space.
             if item.isSplit, column.layout.spaceID != item.spaceID { return nil }
@@ -266,11 +285,18 @@ final class BoardTabDrag {
             } else {
                 max(location.y - column.contentTop, 0)
             }
-            return column.layout.drop(at: y, dragging: item.id)
+            guard let drop = column.layout.drop(at: y, dragging: item.id) else { return nil }
+            guard case .line(let line, let depth) = drop.mark else { return drop }
+            // At the edge of what's in sight when the place itself is scrolled away.
+            let top = column.list.minY - column.contentTop
+            let shown = min(max(line, top), max(top, top + column.list.height - 1))
+            return BoardDrop(place: drop.place, mark: .line(y: shown, depth: depth))
         }
         if new != drop { drop = new }
+        let frame = column.flatMap { column in new.map { Self.frame(of: $0.mark, in: column) } }
+        if frame != markFrame { markFrame = frame }
 
-        let board = boardWidth > 0 ? Self.direction(location.x, in: 0...boardWidth) : 0
+        let board = boardSize.width > 0 ? Self.direction(location.x, in: 0...boardSize.width) : 0
         if board != boardScroll { boardScroll = board }
         let list = column.map { column in
             let range = column.list.minY...column.list.maxY
@@ -279,6 +305,19 @@ final class BoardTabDrag {
         if list != listScroll { listScroll = list }
         let scrolled = list == 0 ? nil : column?.layout.spaceID
         if scrolled != listScrollSpaceID { listScrollSpaceID = scrolled }
+    }
+
+    private static func frame(of mark: BoardDrop.Mark, in column: Column) -> CGRect {
+        let row = column.list.insetBy(dx: SidebarFill.rowInset, dy: 0)
+        func leading(_ depth: Int) -> CGFloat { CGFloat(depth) * BoardColumnLayout.indent }
+        switch mark {
+        case .line(let y, let depth):
+            let x = leading(depth) + SidebarFill.rowPadding
+            // Inside the list at its very top.
+            return CGRect(x: row.minX + x, y: column.contentTop + max(y - 1, 0), width: max(row.width - x, 0), height: 2)
+        case .folder(let y, let depth):
+            return CGRect(x: row.minX + leading(depth), y: column.contentTop + y, width: max(row.width - leading(depth), 0), height: BoardColumnLayout.rowHeight)
+        }
     }
 
     private static func direction(_ point: CGFloat, in range: ClosedRange<CGFloat>) -> Int {
@@ -295,11 +334,12 @@ extension BoardColumnLayout {
 
 extension BrowserModel {
     /// Moves a tab on the board, one move at a time with the sidebar's own drops.
-    func moveBoardTab(_ tabID: AxoCore.Tab.ID, from spaceID: Space.ID, to place: TabPlace) async {
+    /// `message` tells VoiceOver of a move within the Space, which posts no notice.
+    func moveBoardTab(_ tabID: AxoCore.Tab.ID, from spaceID: Space.ID, to place: TabPlace, saying message: String? = nil) async {
         let previous = sidebarMoveTask
         let task = Task { [weak self] in
             await previous?.value
-            await self?.moveTab(tabID, from: spaceID, to: place)
+            await self?.moveTab(tabID, from: spaceID, to: place, saying: message)
         }
         sidebarMoveTask = task
         await task.value
@@ -332,7 +372,9 @@ struct BoardTabDragging: ViewModifier {
             // Before the rows' buttons, so letting go over the row a drag began on isn't a click.
             .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .spacesBoard)
                 .updating($isDragging) { _, isDragging, _ in isDragging = true }
-                .onChanged { drag.move(from: $0.startLocation, to: $0.location, in: spaceID, title: title(of:)) }
+                .onChanged { drag.move(from: $0.startLocation, to: $0.location, in: spaceID, title: title(of:), icon: {
+                        model.boardTab($0, in: spaceID).flatMap(model.favicon(for:))
+                    }) }
                 .onEnded { _ in
                     guard let (tab, place) = drag.release() else { return }
                     Task {
@@ -365,36 +407,72 @@ extension BrowserModel {
     }
 }
 
-/// Shows where a dragged tab would land in a column.
-struct BoardDropMark: View {
+/// What dragging a row on the board does, for the keyboard and VoiceOver.
+struct BoardTabMenu: View {
+    let model: BrowserModel
+    let space: Space
+    let tab: AxoCore.Tab
+    let isSplit: Bool
+    let pinnedTree: [PinnedNode]
     let drag: BoardTabDrag
-    let spaceID: Space.ID
 
     var body: some View {
-        if let drop = drag.drop, drop.place.spaceID == spaceID {
-            GeometryReader { proxy in
-                switch drop.mark {
-                case .line(let y, let depth):
-                    let leading = inset(depth)
-                    Capsule()
-                        .fill(.tint)
-                        .frame(width: max(proxy.size.width - leading, 0), height: 2)
-                        // Inside the list at its very top and bottom.
-                        .offset(x: leading, y: max(y - 1, 0))
-                case .folder(let y, let depth):
-                    let leading = inset(depth) - SidebarFill.rowPadding
-                    RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-                        .strokeBorder(.tint, lineWidth: 2)
-                        .frame(width: max(proxy.size.width - leading, 0), height: BoardColumnLayout.rowHeight)
-                        .offset(x: leading, y: y)
+        let title = TabRow.displayTitle(for: tab)
+        let layout = drag.columns[space.id]?.layout
+        let up = layout?.place(moving: tab.id, down: false), down = layout?.place(moving: tab.id, down: true)
+        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") {
+            move(to: TabPlace(spaceID: space.id, isPinned: !tab.isPinned), saying: "\(tab.isPinned ? "Unpinned" : "Pinned") \(title)")
+        }
+        Button("Move Up") { if let up { move(to: up, saying: "Moved \(title) up") } }.disabled(up == nil)
+        Button("Move Down") { if let down { move(to: down, saying: "Moved \(title) down") } }.disabled(down == nil)
+        let folders = PinnedNode.flattenedFolders(pinnedTree)
+        if !folders.isEmpty {
+            Menu("Move to Folder") {
+                if tab.folderID != nil {
+                    Button("Pinned (No Folder)") {
+                        move(to: TabPlace(spaceID: space.id, isPinned: true), saying: "Moved \(title) out of its folder")
+                    }
+                    Divider()
+                }
+                ForEach(folders, id: \.folder.id) { entry in
+                    Button(entry.path) {
+                        move(to: TabPlace(spaceID: space.id, isPinned: true, folderID: entry.folder.id), saying: "Moved \(title) to \(entry.folder.name)")
+                    }
+                    .disabled(entry.folder.id == tab.folderID)
                 }
             }
+        }
+        // A split stays in its Space.
+        if !isSplit, !model.spacesToMoveTabs(from: space).isEmpty {
+            Divider()
+            Menu("Move to Space") { MoveToSpaceItems(model: model, tabID: tab.id, boardSpace: space) }
+        }
+    }
+
+    private func move(to place: TabPlace, saying message: String) {
+        Task { await model.moveBoardTab(tab.id, from: space.id, to: place, saying: message) }
+    }
+}
+
+/// Shows where a dragged tab would land: a line between rows, or an outline around a folder's.
+/// Over the board, not in the columns, so the tab's copy never hides it.
+struct BoardDropMark: View {
+    let drag: BoardTabDrag
+
+    var body: some View {
+        if let frame = drag.markFrame, let mark = drag.drop?.mark {
+            Group {
+                switch mark {
+                case .line: Capsule().fill(.tint)
+                case .folder: RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous).strokeBorder(.tint, lineWidth: 2)
+                }
+            }
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
     }
-
-    private func inset(_ depth: Int) -> CGFloat { SidebarFill.rowPadding + CGFloat(depth) * 16 }
 }
 
 /// Fades the row being dragged, whose copy is under the pointer.
@@ -409,7 +487,6 @@ struct BoardDraggedRow: ViewModifier {
 
 /// The dragged tab's copy under the pointer.
 struct BoardTabCopy: View {
-    let model: BrowserModel
     let drag: BoardTabDrag
 
     var body: some View {
@@ -417,7 +494,7 @@ struct BoardTabCopy: View {
             let shape = RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
             HStack(spacing: 10) {
                 Group {
-                    if let favicon = model.boardTab(item.id, in: item.spaceID).flatMap(model.favicon(for:)) {
+                    if let favicon = item.icon {
                         SiteIcon(image: favicon)
                     } else {
                         Image(axoSymbol: "globe").foregroundStyle(.secondary)
@@ -432,8 +509,6 @@ struct BoardTabCopy: View {
             .background(.regularMaterial, in: shape)
             .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
             .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-            // The line it would land on shows through.
-            .opacity(0.8)
             .offset(x: drag.location.x - item.grab.width, y: drag.location.y - item.grab.height)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

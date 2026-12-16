@@ -244,9 +244,10 @@ struct SpacesBoard: View {
             .modifier(BoardAutoScroll(drag: tabDrag, spaceID: nil))
             .onAppear { if let id = model.space?.id { scroller.scrollTo(id, anchor: .center) } }
         }
-        .overlay(alignment: .topLeading) { BoardTabCopy(model: model, drag: tabDrag) }
+        .overlay(alignment: .topLeading) { BoardTabCopy(drag: tabDrag) }
+        .overlay(alignment: .topLeading) { BoardDropMark(drag: tabDrag) }
         .coordinateSpace(.spacesBoard)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabDrag.boardWidth = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { tabDrag.boardSize = $0 }
         // A moved tab's notice, with Undo: the page's own would be under the board.
         .overlay(alignment: .bottom) { NoticeView(model: model) }
         .onChange(of: model.spaces.map(\.id)) { _, order in drag.ordersChanged(to: order) }
@@ -478,7 +479,6 @@ private struct SpaceColumn: View {
                     }
                 }
             }
-            .overlay(alignment: .topLeading) { BoardDropMark(drag: tabDrag, spaceID: space.id) }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .spacesBoard).minY } action: { tabDrag.setContentTop($0, of: space.id) }
             .padding(.horizontal, SidebarFill.rowInset)
             // A lazy stack gets an element of its own, which needs a name.
@@ -513,11 +513,8 @@ private struct SpaceColumn: View {
             Task { await model.openFromBoard(pane.id, in: space.id) }
         }
         .modifier(BoardDraggedRow(drag: tabDrag, tabID: tab.id))
-        // What a drag does, for the keyboard and VoiceOver.
         .contextMenu {
-            if panes == nil, !model.spacesToMoveTabs(from: space).isEmpty {
-                Menu("Move to Space") { MoveToSpaceItems(model: model, tabID: tab.id, boardSpace: space) }
-            }
+            BoardTabMenu(model: model, space: space, tab: tab, isSplit: panes != nil, pinnedTree: rows.pinnedTree, drag: tabDrag)
         }
     }
 

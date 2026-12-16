@@ -76,7 +76,7 @@ struct BoardTabDragTests {
     /// Two columns side by side, their lists from 44 to 444 on a 600 pt board.
     private func makeDrag(second: UUID, split: Bool = false) -> BoardTabDrag {
         let drag = BoardTabDrag()
-        drag.boardWidth = 600
+        drag.boardSize = CGSize(width: 600, height: 500)
         drag.setLayout(BoardColumnLayout(spaceID: space, rows: [.init(item: .tab(a), isSplit: split), .init(item: .tab(b))]))
         drag.setLayout(BoardColumnLayout(spaceID: second, rows: [.init(item: .tab(p))]))
         for (id, x) in [(space, CGFloat(40)), (second, 302)] {
@@ -96,6 +96,8 @@ struct BoardTabDragTests {
         drag.move(from: CGPoint(x: 60, y: 54), to: CGPoint(x: 400, y: 75), in: space) { _ in "" }
         let target = TabPlace(spaceID: second, isPinned: false, position: .after(.tab(p)))
         #expect(drag.drop?.place == target)
+        let mark = try #require(drag.markFrame)
+        #expect(mark.midY == 80 && mark.height == 2 && mark.minX > 302 && mark.maxX < 552, "Under the row, inside the column")
         // Between columns there's nowhere to go.
         drag.move(from: CGPoint(x: 60, y: 54), to: CGPoint(x: 296, y: 75), in: space) { _ in "" }
         #expect(drag.drop == nil)
@@ -105,12 +107,13 @@ struct BoardTabDragTests {
         drag.gestureEnded()
         #expect(drag.item == item, "Its copy waits for the move")
         drag.landed(item)
-        #expect(drag.item == nil && drag.drop == nil)
+        #expect(drag.item == nil && drag.drop == nil && drag.markFrame == nil)
     }
 
     /// SwiftUI reports where a column is before its rows.
     @Test func aColumnsPlaceCanComeBeforeItsRows() {
         let drag = BoardTabDrag()
+        drag.boardSize = CGSize(width: 600, height: 500)
         drag.setContentTop(44, of: space)
         drag.setList(CGRect(x: 40, y: 44, width: 250, height: 400), of: space)
         drag.setLayout(BoardColumnLayout(spaceID: space, rows: [.init(item: .tab(a)), .init(item: .tab(b))]))
@@ -134,6 +137,46 @@ struct BoardTabDragTests {
         #expect(drag.boardScroll == -1)
         #expect(drag.release() == nil, "No column there")
         #expect(drag.item == nil && drag.boardScroll == 0)
+    }
+
+    /// A column can be scrolled out from under the board's edges, over the rail or the page.
+    @Test func aTabLetGoOutsideTheBoardGoesBack() {
+        let second = UUID()
+        let drag = makeDrag(second: second)
+        drag.setList(CGRect(x: -230, y: 44, width: 250, height: 400), of: second)
+        let start = CGPoint(x: 60, y: 54)
+        drag.move(from: start, to: CGPoint(x: 10, y: 75), in: space) { _ in "" }
+        #expect(drag.drop?.place.spaceID == second, "The part in sight takes it")
+        for point in [CGPoint(x: -30, y: 75), CGPoint(x: 60, y: -20), CGPoint(x: 60, y: 520)] {
+            drag.move(from: start, to: point, in: space) { _ in "" }
+            #expect(drag.item != nil && drag.drop == nil)
+        }
+        drag.setList(CGRect(x: 590, y: 44, width: 250, height: 400), of: second)
+        drag.move(from: start, to: CGPoint(x: 620, y: 75), in: space) { _ in "" }
+        #expect(drag.boardScroll == 1, "It still scrolls")
+        #expect(drag.release() == nil && drag.item == nil)
+    }
+
+    /// Over a long column's name or footer, the line is at the edge of what's in sight.
+    @Test func theLineStaysInSight() {
+        let second = UUID()
+        let drag = makeDrag(second: second)
+        drag.setLayout(BoardColumnLayout(spaceID: second, rows: (0..<30).map { _ in .init(item: .tab(UUID())) }))
+        drag.setContentTop(-56, of: second)
+        let start = CGPoint(x: 60, y: 54)
+        drag.move(from: start, to: CGPoint(x: 400, y: 20), in: space) { _ in "" }
+        #expect(drag.drop == BoardDrop(place: TabPlace(spaceID: second, isPinned: true, position: .start), mark: .line(y: 100, depth: 0)))
+        drag.move(from: start, to: CGPoint(x: 400, y: 470), in: space) { _ in "" }
+        #expect(drag.drop == BoardDrop(place: TabPlace(spaceID: second, isPinned: false), mark: .line(y: 499, depth: 0)))
+    }
+
+    @Test func aMenuMovesATabOneRow() {
+        #expect(layout.place(moving: p, down: false) == nil && layout.place(moving: b, down: true) == nil)
+        #expect(layout.place(moving: p, down: true) == place(true, .after(.folder(folder))))
+        #expect(layout.place(moving: b, down: false) == place(false, .start))
+        #expect(layout.place(moving: inFolder, down: true) == nil, "Alone in its folder")
+        let three = BoardColumnLayout(spaceID: space, rows: [a, b, p].map { .init(item: .tab($0)) })
+        #expect(three.place(moving: p, down: false) == place(false, .after(.tab(a))))
     }
 
     @Test func aSplitStaysInItsSpace() {
@@ -313,6 +356,32 @@ struct BoardTabDragTests {
         // A drop from a Space the tab isn't in anymore.
         await model.moveBoardTab(t, from: work.id, to: TabPlace(spaceID: work.id, isPinned: true))
         #expect(try await model.store.tab(id: t)?.isPinned == false)
+    }
+
+    /// iCloud moving one of a split's tabs to another Space leaves the other alone in it.
+    @Test func aTabAloneInItsSplitMovesFromAnySpace() async throws {
+        let (model, _) = try await makeModel()
+        let home = try #require(model.space)
+        let t = try await open("a", in: model), u = try await open("b", in: model)
+        await model.createSpace(name: "Work")
+        let work = try #require(model.space)
+        _ = try await model.store.addToSplit(u, with: t)
+        try await model.store.database.writer.write { db in
+            try db.execute(sql: "UPDATE tab SET splitID = NULL, spaceID = ? WHERE id = ?", arguments: [work.id, u])
+        }
+        #expect(try await model.store.tab(id: t)?.splitID != nil)
+        await model.moveBoardTab(t, from: home.id, to: TabPlace(spaceID: work.id, isPinned: false, position: .start))
+        #expect(try await paths(work.id, model) == ["a", "b"])
+    }
+
+    @Test func movesWithinASpaceAreAnnounced() async throws {
+        let (model, _) = try await makeModel()
+        let home = try #require(model.space)
+        let t = try await open("a", in: model)
+        var said: [String] = []
+        model.announce = { said.append($0) }
+        await model.moveBoardTab(t, from: home.id, to: TabPlace(spaceID: home.id, isPinned: true), saying: "Pinned a")
+        #expect(said == ["Pinned a"] && model.pinnedTree.map(\.item) == [.tab(t)])
     }
 
     @Test func moveToSpaceOffersEveryOtherSpaceFromItsColumn() async throws {

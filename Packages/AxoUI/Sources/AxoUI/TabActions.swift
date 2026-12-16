@@ -109,7 +109,8 @@ extension BrowserModel {
     /// again there with that profile's, without its back and forward history. If it was selected,
     /// the tab next to it is selected. A tab that left `source` meanwhile stays where it is, and
     /// a split's tab never leaves its Space, which would break the split up.
-    func moveTab(_ id: AxoCore.Tab.ID, from sourceID: Space.ID, to place: TabPlace) async {
+    /// `message` is announced once a move within its Space is saved.
+    func moveTab(_ id: AxoCore.Tab.ID, from sourceID: Space.ID, to place: TabPlace, saying message: String? = nil) async {
         let shownID = space?.id
         guard let source = spaces.first(where: { $0.id == sourceID }),
               let destination = spaces.first(where: { $0.id == place.spaceID }) else { return }
@@ -120,6 +121,7 @@ extension BrowserModel {
             do {
                 try await store.placeTab(id: id, at: place)
                 if space?.id == sourceID { try await refreshSidebar() }
+                if let message { announce(message) }
             } catch {
                 report(error, "Axo couldn't move the tab.")
             }
@@ -127,7 +129,12 @@ extension BrowserModel {
             return
         }
 
-        guard shownID == sourceID ? split(of: id) == nil : tab.splitID == nil else { return }
+        // A tab iCloud left alone in its split isn't one, as in the sidebar.
+        if shownID == sourceID {
+            guard split(of: id) == nil else { return }
+        } else if let splitID = tab.splitID {
+            guard let others = try? await store.tabs(in: sourceID), !others.contains(where: { $0.splitID == splitID && $0.id != id }) else { return }
+        }
         let order = visibleTabOrder
         let wasSelected = shownID == sourceID ? selectedTabID == id : selectedTabBySpace[sourceID] == id
         let changesProfile = destination.profileID != source.profileID
