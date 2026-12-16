@@ -281,7 +281,15 @@ private struct LibraryHeader<Accessory: View>: View {
         .padding(.trailing, SidebarFill.rowInset)
         .frame(height: SidebarTopRow.height)
         // Once it's open (a swipe that goes back never takes the keyboard), what's typed searches.
-        .onChange(of: library.isOpen, initial: true) { if library.isOpen { isFocused = true } }
+        .task(id: library.isOpen) {
+            guard library.isOpen else { return }
+            // Asked again if what had the keyboard kept it, which SwiftUI then reports as false.
+            for _ in 0..<10 {
+                isFocused = true
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled || isFocused { return }
+            }
+        }
     }
 }
 
