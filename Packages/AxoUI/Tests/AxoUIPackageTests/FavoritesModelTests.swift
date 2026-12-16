@@ -146,6 +146,17 @@ struct FavoritesModelTests {
     }
     #endif
 
+    /// Otherwise a favorite saved without the slash would always look away from home, and a
+    /// double-click would load it again.
+    @Test func aSitesRootIsHomeWithAndWithoutItsSlash() throws {
+        func same(_ a: String, _ b: String) -> Bool { BrowserModel.isSameAddress(URL(string: a)!, URL(string: b)!) }
+        #expect(same("https://example.com", "https://example.com/"))
+        #expect(same("https://example.com?q=1", "https://example.com/?q=1"))
+        #expect(!same("https://example.com/a", "https://example.com/a/"), "Two pages, for a server")
+        #expect(!same("https://example.com", "http://example.com/"))
+        #expect(!same("https://example.com", "https://example.com/#top"))
+    }
+
     @Test func favoritesReorderAndOpenByNumber() async throws {
         let profileID = try #require(model.space).profileID
         let a = try await store.favorites.add(url: URL(string: "http://127.0.0.1:9/a")!, profileID: profileID)

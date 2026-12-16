@@ -123,6 +123,7 @@ private struct FavoritesGroup: View {
                 .help(title)
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityAction(named: "Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
                 .accessibilityAction(named: "Move Left") { Task { await model.moveFavorite(favorite.id, by: -1) } }
                 .accessibilityAction(named: "Move Right") { Task { await model.moveFavorite(favorite.id, by: 1) } }
                 .contextMenu {

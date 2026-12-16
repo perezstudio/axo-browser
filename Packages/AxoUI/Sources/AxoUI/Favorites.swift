@@ -25,7 +25,19 @@ extension BrowserModel {
     /// Whether a favorite's page has moved away from its home page.
     public func favoriteHasLeftHome(_ favorite: Favorite) -> Bool {
         guard let url = pool.state(for: favorite.id)?.url else { return false }
-        return url != favorite.url
+        return !Self.isSameAddress(url, favorite.url)
+    }
+
+    /// Whether two addresses are the same page: a site's root is, with and without its slash,
+    /// which a page reports and a favorite may not have.
+    static func isSameAddress(_ a: URL, _ b: URL) -> Bool {
+        func withRoot(_ url: URL) -> URL {
+            guard url.host() != nil, url.path().isEmpty,
+                  var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            components.percentEncodedPath = "/"
+            return components.url ?? url
+        }
+        return a == b || withRoot(a) == withRoot(b)
     }
 
     /// Shows favorite number `index` (0-based), as ⌘1–⌘9 do.

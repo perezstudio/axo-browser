@@ -198,6 +198,7 @@ private struct FavoriteTile: View {
         .accessibilityValue(hasLeftHome ? "Away from favorite page" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("favoriteTile")
+        .accessibilityAction(named: "Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
         .accessibilityAction(named: "Move Left") { Task { await model.moveFavorite(favorite.id, by: -1) } }
         .accessibilityAction(named: "Move Right") { Task { await model.moveFavorite(favorite.id, by: 1) } }
         .contextMenu {

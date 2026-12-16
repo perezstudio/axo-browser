@@ -162,9 +162,11 @@ enum SidebarClick {
     }
 
     /// Which click in a row `event` is (2 for a double-click's second), or `nil` when it isn't
-    /// a click: AppKit raises an exception when another event is asked.
-    static func count(of event: NSEvent?) -> Int? {
-        isClick(event?.type) ? event?.clickCount : nil
+    /// a click (AppKit raises an exception when another event is asked) or isn't a new one: an
+    /// app's current event stays the last one, so a press from VoiceOver finds an older click.
+    static func count(of event: NSEvent?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int? {
+        guard let event, isClick(event.type), now - event.timestamp < 1 else { return nil }
+        return event.clickCount
     }
 }
 
