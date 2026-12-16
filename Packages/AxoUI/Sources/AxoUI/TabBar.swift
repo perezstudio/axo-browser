@@ -111,7 +111,9 @@ private struct FavoritesGroup: View {
             ForEach(favorites) { favorite in
                 let title = BrowserModel.title(of: favorite)
                 let isSelected = model.selectedTabID == favorite.id
-                Button { model.select(favorite.id) } label: {
+                Button {
+                    model.clickFavorite(favorite.id, clickCount: SidebarClick.count(of: NSApp.currentEvent))
+                } label: {
                     TabIcon(image: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)))
                         .frame(width: 28, height: 24)
                         .background { if isSelected { ActiveSurface(shape: RoundedRectangle(cornerRadius: 6)) } }

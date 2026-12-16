@@ -160,6 +160,12 @@ enum SidebarClick {
     static func isClick(_ type: NSEvent.EventType?) -> Bool {
         type == .leftMouseDown || type == .leftMouseUp
     }
+
+    /// Which click in a row `event` is (2 for a double-click's second), or `nil` when it isn't
+    /// a click: AppKit raises an exception when another event is asked.
+    static func count(of event: NSEvent?) -> Int? {
+        isClick(event?.type) ? event?.clickCount : nil
+    }
 }
 
 #endif

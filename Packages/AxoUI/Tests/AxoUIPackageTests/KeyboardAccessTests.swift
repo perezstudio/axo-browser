@@ -100,6 +100,17 @@ struct KeyboardAccessTests {
         #expect(!SidebarClick.isClick(nil), "No event: VoiceOver's action, or SwiftUI writing back")
         #expect(!SidebarClick.isClick(.rightMouseDown), "A context menu")
     }
+
+    /// Asking a key press for its click count raises an exception.
+    @Test func onlyClicksAreCounted() throws {
+        let click = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                       context: nil, eventNumber: 0, clickCount: 2, pressure: 0)
+        #expect(SidebarClick.count(of: click) == 2)
+        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
+        #expect(SidebarClick.count(of: try #require(key)) == nil)
+        #expect(SidebarClick.count(of: nil) == nil)
+    }
     #endif
 
     // MARK: Selection

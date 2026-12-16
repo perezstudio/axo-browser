@@ -185,7 +185,7 @@ private struct FavoriteTile: View {
     var body: some View {
         let hasLeftHome = model.favoriteHasLeftHome(favorite)
         Button {
-            model.select(favorite.id)
+            model.clickFavorite(favorite.id, clickCount: SidebarClick.count(of: NSApp.currentEvent))
         } label: {
             FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
                              // While a new tab is being chosen, New Tab's row is the active one.
@@ -229,6 +229,9 @@ struct FavoriteContextMenu: View {
     let isLive: Bool
 
     var body: some View {
+        // As a double-click on the tile does.
+        Button("Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
+            .disabled(!hasLeftHome)
         Button("Make This Page the Favorite") { Task { await model.setFavoriteHome(favorite.id) } }
             .disabled(!hasLeftHome)
         Button("Move to Pinned Tabs") { Task { await model.moveFavoriteToPinned(favorite.id) } }

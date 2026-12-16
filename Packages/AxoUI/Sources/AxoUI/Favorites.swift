@@ -117,6 +117,22 @@ extension BrowserModel {
         await moveFavorite(id, after: target > 0 ? order[target - 1].id : nil)
     }
 
+    #if os(macOS)
+    /// A click on a favorite's tile, the `clickCount`th in a row: shows it, and a double-click
+    /// takes its page back to the favorite's address, as in Arc. `nil` is a press from the
+    /// keyboard or VoiceOver.
+    func clickFavorite(_ id: Favorite.ID, clickCount: Int?) {
+        select(id)
+        if clickCount == 2 { goToFavoriteHome(id) }
+    }
+    #endif
+
+    /// Takes a favorite's page back to its home page, unless it's there.
+    public func goToFavoriteHome(_ id: Favorite.ID) {
+        guard let favorite = favorites.first(where: { $0.id == id }), favoriteHasLeftHome(favorite) else { return }
+        pool.load(favorite.url, in: id)
+    }
+
     /// Makes a favorite's current page its home page.
     public func setFavoriteHome(_ id: Favorite.ID) async {
         guard let url = pool.state(for: id)?.url else { return }
