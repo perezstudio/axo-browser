@@ -2,15 +2,18 @@ import SwiftUI
 
 // Mac only; iPhone and iPad have their own chrome.
 #if os(macOS)
-/// The bar at the top of the Settings window's card, styled as the page's control bar is
-/// (``ControlBar``): the pane's title in a glass capsule where the address would be, and the
-/// pane's own buttons as glass circles after it. Like the control bar, it stands in for the
-/// window's toolbar, so dragging it moves the window and a double click zooms it.
+/// The bar at the top of the Settings window's card, as tall as the page's control bar
+/// (``ControlBar``): the pane's title at its left, plain text as a Mac window's title is, and the
+/// pane's own buttons as glass circles at its end. It stands in for the window's toolbar, so
+/// dragging it moves the window and a double click zooms it.
 struct SettingsHeader<Buttons: View>: ViewModifier {
     /// The pane the bar is for.
     let pane: SettingsPane
     /// The pane's buttons, at the bar's end.
     @ViewBuilder let buttons: Buttons
+
+    /// Where the title starts: in line with the edge of a grouped form's sections.
+    private let titleInset: CGFloat = 20
 
     func body(content: Content) -> some View {
         // Stacked rather than an inset, so what scrolls is cut at the bar's bottom.
@@ -24,21 +27,18 @@ struct SettingsHeader<Buttons: View>: ViewModifier {
         GlassEffectContainer {
             HStack(spacing: SidebarTopRow.spacing) {
                 Text(pane.title)
-                    .fontWeight(.medium)
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: ControlBar.addressMaxWidth)
-                    .frame(height: SidebarGlassButtonStyle.side)
-                    .glassEffect(.regular, in: .capsule)
                     // Only a title: the window still moves from here.
                     .allowsHitTesting(false)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("settingsTitle")
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 buttons
                     .modifier(SidebarGlassButtonStyle())
             }
-            .padding(.horizontal, ControlBar.horizontalPadding)
+            .padding(.leading, titleInset)
+            .padding(.trailing, ControlBar.horizontalPadding)
         }
         .frame(height: ControlBar.height)
         .background { WindowDragArea() }
