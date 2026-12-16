@@ -9,6 +9,8 @@ import AppKit
 public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
     /// The downloads since Axo opened.
     case downloads
+    /// Every Space side by side (``SpacesBoard``).
+    case spaces
     /// Archived tabs, from every Space.
     case archive
 
@@ -18,6 +20,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .downloads: "Downloads"
+        case .spaces: "Spaces"
         case .archive: "Archived Tabs"
         }
     }
@@ -26,6 +29,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
     var symbolName: String {
         switch self {
         case .downloads: "arrow.down.circle"
+        case .spaces: "rectangle.stack"
         case .archive: "archivebox"
         }
     }
@@ -72,7 +76,12 @@ public final class LibraryState {
     }
 
     /// The slide's spring, the Spaces' pages' own.
-    private static let spring = Animation.spring(duration: 0.3, bounce: 0)
+    static let spring = Animation.spring(duration: 0.3, bounce: 0)
+
+    /// Shows another section, sliding to its width.
+    func choose(_ section: LibrarySection) {
+        withAnimation(animates() ? Self.spring : nil) { self.section = section }
+    }
 
     /// Moves it under the fingers.
     func drag(to amount: Double) {
@@ -113,22 +122,26 @@ nonisolated enum LibraryLayout {
     static let railWidth: CGFloat = 100
     /// The narrowest its content gets: an archived tab's title and site.
     static let minimumContentWidth: CGFloat = 290
+    /// How far a swipe over the rail goes to slide the Library away, about a sidebar's width.
+    static let railSwipe: CGFloat = 250
     /// How much of the page stays in view, to click to go back.
     static let visiblePage: CGFloat = 80
     /// How much further right than the sidebar it reaches, at least, so the page moves.
     static let reach: CGFloat = 48
 
-    /// How wide it is in a window `window` wide with a sidebar `sidebar` wide.
-    static func width(window: CGFloat, sidebar: CGFloat) -> CGFloat {
-        let wanted = max(railWidth + minimumContentWidth, sidebar + reach)
+    /// How wide it is in a window `window` wide with a sidebar `sidebar` wide. The Spaces board
+    /// takes all but a sliver of the page.
+    static func width(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .archive) -> CGFloat {
+        var wanted = max(railWidth + minimumContentWidth, sidebar + reach)
+        if section == .spaces { wanted = max(wanted, window - visiblePage) }
         guard window > 0 else { return wanted }
         return max(railWidth, min(wanted, max(sidebar, window - visiblePage)))
     }
 
     /// How far the page moves right to make room once it's open: from the sidebar's edge to the
     /// Library's. The page only moves; it keeps its size, so nothing on it lays out again.
-    static func pageShift(window: CGFloat, sidebar: CGFloat) -> CGFloat {
-        max(0, width(window: window, sidebar: sidebar) - sidebar)
+    static func pageShift(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .archive) -> CGFloat {
+        max(0, width(window: window, sidebar: sidebar, section: section) - sidebar)
     }
 }
 
@@ -186,8 +199,8 @@ extension BrowserModel {
     public func showLibrary(_ section: LibrarySection? = nil) {
         // First run covers the window, and a page filling the screen has no room beside it.
         guard firstRun == nil, fullscreenTabID == nil else { return }
-        if let section { library.section = section }
         let wasOpen = library.isOpen
+        if let section { if wasOpen { library.choose(section) } else { library.section = section } }
         library.settle(open: true)
         guard !wasOpen else { return }
         if peek != nil { closePeek() }

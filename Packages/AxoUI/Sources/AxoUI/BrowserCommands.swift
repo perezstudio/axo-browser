@@ -327,6 +327,8 @@ public struct BrowserCommands: Commands {
                 .disabled(model == nil)
             Button("Rename Space…") { model?.beginRenameSpace() }
                 .disabled(model?.space == nil)
+            Button("Show All Spaces") { model?.showLibrary(.spaces) }
+                .disabled(model == nil)
             Button("Edit Space Theme…") {
                 guard let model, let space = model.space else { return }
                 // A sheet on the window: the sidebar's popover has nothing to hang from while

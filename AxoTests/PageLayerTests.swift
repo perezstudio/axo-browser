@@ -567,6 +567,51 @@ struct PageLayerTests {
         model.hideLibrary()
     }
 
+    /// The Spaces board takes all but a sliver of the page, and stays open under New Space's
+    /// sheet, also with the sidebar hidden (which presents the sheet).
+    @Test func theSpacesBoardTakesTheWindowAndKeepsUnderSheets() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        await model.openTab(url: URL(string: "data:text/html,<title>Board%20page</title><body>page")!)
+        let tabID = try #require(model.selectedTabID)
+        defer {
+            model.isCreatingSpace = false
+            model.hideLibrary()
+            if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        }
+        for hidden in [false, true] {
+            if hidden { split.toggleSidebar(nil) }
+            try await Self.waitUntil("the sidebar is \(hidden ? "hidden" : "shown")") { sidebar.isCollapsed == hidden && Self.pageFrame(in: window) != nil }
+            model.showLibrary(.spaces)
+            try await Self.waitUntil("80 pt of the page's side stay") {
+                Self.pageFrame(in: window).map { abs($0.minX - (window.frame.width - 72)) < 1 } ?? false
+            }
+            // The theme editor hangs from a column, so it goes with the board.
+            // Before the sheet: a window getting the keyboard back as one closes can take a
+            // popover with it.
+            model.beginEditingTheme(for: try #require(model.space).id, in: .board)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.themeEditing?.isOpen == true)
+            model.showLibrary(.archive)
+            try await Self.waitUntil("the theme editor closes") { model.themeEditing == nil }
+            model.showLibrary(.spaces)
+            model.isCreatingSpace = true
+            try await Self.waitUntil("New Space's sheet opens") { window.sheets.count == 1 }
+            #expect(model.library.isOpen)
+            model.isCreatingSpace = false
+            try await Self.waitUntil("the sheet closes") { window.sheets.isEmpty }
+            #expect(model.library.isOpen)
+            // Site Settings hangs from what the Library covers.
+            model.isShowingSiteSettings = true
+            try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
+            model.isShowingSiteSettings = false
+        }
+        await model.closeTab(tabID)
+    }
+
     /// SwiftUI can add an element with no role for a modifier's layer, such as one over the
     /// address bar, which the accessibility audit (UI tests only) fails on every screen.
     @Test func everyElementInTheWindowHasARole() async throws {
@@ -689,6 +734,13 @@ struct PageLayerTests {
             // Long enough for the Library to have slid away.
             try await Task.sleep(for: .milliseconds(500))
         }
+        // The Spaces board has no search to take it.
+        window.makeFirstResponder(shown)
+        #expect(window.firstResponder === shown)
+        model.showLibrary(.spaces)
+        try await Self.waitUntil("the list gave up the keyboard") { window.firstResponder !== shown }
+        model.hideLibrary()
+        try await Task.sleep(for: .milliseconds(500))
         await model.closeTab(tabID)
     }
 
@@ -730,6 +782,15 @@ struct PageLayerTests {
             try await Self.waitUntil("Esc closed \(section)") { !model.library.isOpen }
             try await Task.sleep(for: .milliseconds(500))
         }
+        // The theme editor hanging from the board has Esc to itself.
+        defer { model.closeThemeEditor(save: false) }
+        model.showLibrary(.spaces)
+        try await Task.sleep(for: .milliseconds(700))
+        model.beginEditingTheme(for: try #require(model.space).id, in: .board)
+        try await Task.sleep(for: .milliseconds(300))
+        try pressEscape()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.library.isOpen, "Esc went to the theme editor")
     }
 
     /// SwiftUI gives a lazy stack an element of its own, which the accessibility audit (UI tests
@@ -759,7 +820,10 @@ struct PageLayerTests {
             model.pool.downloads.cancel(download)
             model.pool.downloads.remove(download)
         }
-        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow")] {
+        // One left open, for the board's columns.
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Column</title>")))
+        let tabID = try #require(model.selectedTabID)
+        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
             model.showLibrary(section)
             try await Self.waitUntil("\(row) is in the tree") {
                 seen = []
@@ -768,6 +832,8 @@ struct PageLayerTests {
             }
             #expect(unnamed(in: window) == 0, "In \(section)")
         }
+        model.hideLibrary()
+        await model.closeTab(tabID)
     }
 
     /// The shown page's frame in window coordinates.

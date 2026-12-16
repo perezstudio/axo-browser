@@ -246,8 +246,13 @@ public final class BrowserModel {
     @ObservationIgnored private var splitsObservationTask: Task<Void, Never>?
     /// The pane each split last had focused, so selecting the split's row returns to it.
     @ObservationIgnored var focusedPaneBySplit: [TabSplit.ID: AxoCore.Tab.ID] = [:]
+    /// The last Space dropped in a new place, being saved (``moveSpace(_:to:)``).
+    @ObservationIgnored var spaceMoveTask: Task<Void, Never>?
+    /// How many Space moves are being saved, and the order they come to, which reads of the
+    /// Spaces keep meanwhile.
+    @ObservationIgnored var spaceMoves: (count: Int, order: [Space.ID]) = (0, [])
     /// The tab each Space had selected, so switching back returns to it.
-    @ObservationIgnored private var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
+    @ObservationIgnored var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
     /// The Space a switch is reading the records of, before showing it.
     @ObservationIgnored private(set) var spaceBeingShown: Space.ID?
     /// Every other Space's sidebar rows, kept ready for a swipe between Spaces (#84).
@@ -596,7 +601,7 @@ public final class BrowserModel {
         guard space == nil else { return }
         do {
             let first = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             let initial = spaces.first { $0.id == initialSpaceID } ?? first
             try await show(initial)
             let pending = pendingExternalURLs
@@ -679,7 +684,7 @@ public final class BrowserModel {
             let created = try await store.createSpace(name: name, profileID: profileID)
             if let icon { try await store.setSpaceAppearance(id: created.id, color: nil, icon: icon) }
             if let theme { try await store.setSpaceTheme(id: created.id, theme: theme) }
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             // Shown with its icon and theme, whose records are now in `spaces`.
             try await show(spaces.first { $0.id == created.id } ?? created)
         } catch {
@@ -691,7 +696,7 @@ public final class BrowserModel {
     public func renameSpace(_ id: Space.ID, to name: String) async {
         do {
             try await store.renameSpace(id: id, to: name)
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id { space = spaces.first { $0.id == id } }
         } catch {
             report(error, "Axo couldn't rename the Space.")
@@ -711,9 +716,9 @@ public final class BrowserModel {
                 onTabEvent?(.closed(tabID))
             }
             selectedTabBySpace[id] = nil
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id {
-                try await show(spaces[min(index, spaces.count - 1)])
+                try await show(spaces[min(index, spaces.count - 1)], leavingLibrary: false)
             }
             announce("Deleted \(name)")
         } catch {
@@ -746,9 +751,9 @@ public final class BrowserModel {
             target = first
         } else {
             target = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
         }
-        try await show(target)
+        try await show(target, leavingLibrary: false)
         announce("Switched to \(target.name)")
     }
 
@@ -776,7 +781,7 @@ public final class BrowserModel {
         guard space?.id == fresh.id, space?.profileID == fresh.profileID, let selectedTabID,
               !tabs.contains(where: { $0.id == selectedTabID }),
               !favorites.contains(where: { $0.id == selectedTabID }) else { return }
-        select(visibleTabOrder.first)
+        select(visibleTabOrder.first, leavingLibrary: false)
     }
 
     /// Reads the Spaces and follows the shown one's changes, dropping a read that a newer one
@@ -788,7 +793,7 @@ public final class BrowserModel {
         let generation = spacesReadGeneration
         let fresh = try await store.spaces()
         guard generation == spacesReadGeneration else { return false }
-        spaces = fresh
+        spaces = inMovedOrder(fresh)
         endFirstRunIfSpacesChanged()
         try await followShownSpace()
         return true
@@ -798,7 +803,9 @@ public final class BrowserModel {
     /// records are read first and then shown together, with no suspension between, so the
     /// sidebar never draws the new Space with the old one's rows (its page slides in already
     /// filled, #84).
-    private func show(_ target: Space, selectingTab: Bool = true) async throws {
+    ///
+    /// `leavingLibrary` false keeps the Library open, when the window moves on by itself.
+    private func show(_ target: Space, selectingTab: Bool = true, leavingLibrary: Bool = true) async throws {
         hideTabPreview()
         // The old Space's list may never say its scrolling stopped once it's hidden.
         isSidebarScrolling = false
@@ -823,7 +830,7 @@ public final class BrowserModel {
             // when the Space it showed is gone too.
             spaceBeingShown = nil
             if space == nil, let first = spaces.first {
-                try await show(first)
+                try await show(first, leavingLibrary: leavingLibrary)
             } else {
                 try await followShownSpace()
             }
@@ -847,7 +854,7 @@ public final class BrowserModel {
         let remembered = selectedTabBySpace[target.id].flatMap { id in
             tabs.first { $0.id == id }?.id ?? favorites.first { $0.id == id }?.id
         }
-        select(selectingTab ? (remembered ?? tabs.first?.id) : nil)
+        select(selectingTab ? (remembered ?? tabs.first?.id) : nil, leavingLibrary: leavingLibrary)
         observeTabs(in: target.id)
         await loadSavedFavicons()
         onSpaceChange?(target.id)
@@ -916,11 +923,17 @@ public final class BrowserModel {
 
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
+        select(id, leavingLibrary: true)
+    }
+
+    /// ``select(_:)``, keeping the Library open with `leavingLibrary` false: when the window
+    /// shows another tab by itself, such as after deleting the shown Space from the board.
+    private func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
         // The page chosen shows, not the Library beside it, and gets back the keyboard the
         // Library took from it.
-        let leavesLibrary = library.isOpen
-        hideLibrary(focusingPage: false)
+        let leavesLibrary = leavingLibrary && library.isOpen
+        if leavingLibrary { hideLibrary(focusingPage: false) }
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false

@@ -57,6 +57,8 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
     /// Whether a swipe past the first Space opens the Library: not from the floating sidebar,
     /// which goes when the pointer leaves it.
     var opensLibrary = false
+    /// How far a whole swipe goes, or nil for this view's width.
+    var swipeWidth: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeNSView(context: Context) -> CatcherView {
@@ -69,6 +71,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         context.coordinator.model = model
         context.coordinator.state = state
         context.coordinator.opensLibrary = opensLibrary
+        context.coordinator.swipeWidth = swipeWidth
         context.coordinator.reduceMotion = reduceMotion
     }
 
@@ -100,6 +103,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         var model: BrowserModel
         var state: SidebarSwipeState?
         var opensLibrary = false
+        var swipeWidth: CGFloat?
         var reduceMotion = false
         private var monitor: Any?
         private weak var view: NSView?
@@ -270,7 +274,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             model.hideTabPreview()
             var lock = SwipeAxisLock()
             _ = lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
-            pending = (lock, swipe, view.bounds.width, fingerDelta(event))
+            pending = (lock, swipe, swipeWidth ?? view.bounds.width, fingerDelta(event))
             // The gesture's first event always reaches the list, which needs it to start
             // scrolling (its bounce and momentum follow from it); only later sideways movement
             // waits for the decision.
