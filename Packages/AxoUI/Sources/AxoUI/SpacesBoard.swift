@@ -64,7 +64,14 @@ final class BoardDrag {
     /// The Spaces changed: their places aren't the drag's anymore, so the columns go back and the
     /// rest of the drag does nothing.
     func ordersChanged(to order: [Space.ID]) {
-        guard let spaceID, order != self.order else { return }
+        guard order != self.order else { return }
+        cancel()
+    }
+
+    /// Puts the columns back; the rest of the drag does nothing. Esc closes the Library in the
+    /// middle of one, and letting go as it slides away mustn't move the Space.
+    func cancel() {
+        guard let spaceID else { return }
         reset()
         cancelledID = spaceID
     }
@@ -235,7 +242,7 @@ struct SpacesBoard: View {
         .task { await model.loadSpacePreviews() }
         // Nothing here takes typing, and what's covered mustn't.
         .onChange(of: model.library.isOpen, initial: true) {
-            if model.library.isOpen { NSApp.keyWindowUnderCommandBar?.makeFirstResponder(nil) }
+            if model.library.isOpen { NSApp.keyWindowUnderCommandBar?.makeFirstResponder(nil) } else { drag.cancel() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Spaces")

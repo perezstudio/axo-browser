@@ -1,6 +1,7 @@
 import AppKit
 import AxoCore
 import AxoUI
+import AxoWeb
 import Testing
 import WebKit
 @testable import Axo
@@ -754,23 +755,42 @@ struct PageLayerTests {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
         defer { model.hideLibrary() }
-        func pressEscape(_ flags: NSEvent.ModifierFlags = []) throws {
+        func pressEscape(_ flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false) throws {
             let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                                                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                       context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                                                      isARepeat: false, keyCode: 53))
+                                                      isARepeat: isARepeat, keyCode: 53))
             NSApp.postEvent(event, atStart: false)
+        }
+        // As macOS adds its own to a full-screen window, for the toolbar.
+        let child = NSWindow(contentRect: NSRect(x: window.frame.minX, y: window.frame.minY, width: 20, height: 20),
+                             styleMask: .borderless, backing: .buffered, defer: false)
+        child.isReleasedWhenClosed = false
+        window.addChildWindow(child, ordered: .above)
+        defer {
+            window.removeChildWindow(child)
+            child.close()
         }
         for section in LibrarySection.allCases {
             model.showLibrary(section)
             try await Task.sleep(for: .milliseconds(700))
             try pressEscape(.shift)
+            try pressEscape(isARepeat: true)
             try await Task.sleep(for: .milliseconds(200))
-            #expect(model.library.isOpen, "Only a bare Esc, in \(section)")
+            #expect(model.library.isOpen, "Only a bare Esc, newly pressed, in \(section)")
             try pressEscape()
             try await Self.waitUntil("Esc closed \(section)") { !model.library.isOpen }
             try await Task.sleep(for: .milliseconds(500))
         }
+        // The theme editor hanging from the board has Esc to itself.
+        defer { model.closeThemeEditor(save: false) }
+        model.showLibrary(.spaces)
+        try await Task.sleep(for: .milliseconds(700))
+        model.beginEditingTheme(for: try #require(model.space).id, in: .board)
+        try await Task.sleep(for: .milliseconds(300))
+        try pressEscape()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.library.isOpen, "Esc went to the theme editor")
     }
 
     /// SwiftUI gives a lazy stack an element of its own, which the accessibility audit (UI tests
@@ -794,11 +814,16 @@ struct PageLayerTests {
         }
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
         await model.closeTab(try #require(model.selectedTabID))
-        defer { model.hideLibrary() }
+        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil) {}
+        defer {
+            model.hideLibrary()
+            model.pool.downloads.cancel(download)
+            model.pool.downloads.remove(download)
+        }
         // One left open, for the board's columns.
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Column</title>")))
         let tabID = try #require(model.selectedTabID)
-        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.spaces, "boardTabRow")] {
+        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
             model.showLibrary(section)
             try await Self.waitUntil("\(row) is in the tree") {
                 seen = []

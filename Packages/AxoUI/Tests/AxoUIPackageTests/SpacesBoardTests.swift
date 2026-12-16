@@ -91,6 +91,22 @@ struct SpacesBoardTests {
         #expect(drag.spaceID == nil && drag.offset(of: ids[0]) == 0)
     }
 
+    /// Closing the Library cancels a drag: letting go afterwards moves nothing.
+    @Test func aCancelledDragMovesNothing() {
+        let ids = (0..<3).map { _ in UUID() }
+        let drag = BoardDrag(step: 100)
+        drag.cancel()
+        drag.move(ids[0], by: 120, in: ids)
+        #expect(drag.spaceID == ids[0], "With no drag there's nothing to cancel")
+        drag.cancel()
+        #expect(ids.map(drag.offset(of:)) == [0, 0, 0])
+        drag.move(ids[0], by: 150, in: ids)
+        #expect(drag.drop() == nil)
+        drag.gestureEnded()
+        drag.move(ids[0], by: 150, in: ids)
+        #expect(drag.drop()?.index == 2)
+    }
+
     /// The board hears of the deletion first, then the dragged column's handle goes, with no end
     /// of its gesture.
     @Test func deletingTheDraggedSpaceLeavesTheNextDragWorking() {
