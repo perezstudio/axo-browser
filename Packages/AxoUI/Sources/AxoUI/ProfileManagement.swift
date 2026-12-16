@@ -93,10 +93,9 @@ extension BrowserModel {
             do {
                 for try await profiles in observation {
                     guard let self else { return }
-                    // Also ones deleted on another device.
-                    let deleted = Set(allProfiles.map(\.id)).subtracting(profiles.map(\.id))
                     allProfiles = profiles
-                    if !deleted.isEmpty { await pool.downloads.removeDownloads(ofDeletedProfiles: deleted) }
+                    // Also for ones deleted on another device, before this first heard of them too.
+                    await pool.downloads.removeDownloads(ofProfilesOtherThan: Set(profiles.map(\.id)))
                 }
             } catch {
                 self?.logger.error("Profile observation failed: \(error)")

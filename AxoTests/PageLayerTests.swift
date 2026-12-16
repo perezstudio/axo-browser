@@ -608,6 +608,8 @@ struct PageLayerTests {
             model.isShowingSiteSettings = true
             try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
             model.isShowingSiteSettings = false
+            // A popover still closing could take the next round's with it.
+            try await Self.waitUntil("Site Settings' popover is gone") { (window.childWindows ?? []).isEmpty }
         }
         await model.closeTab(tabID)
     }

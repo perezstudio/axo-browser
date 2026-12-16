@@ -33,6 +33,22 @@ struct ProfileManagementTests {
         #expect(model.spaces(using: try #require(model.space).profileID).count == 1)
     }
 
+    /// A profile deleted on another device goes from the store alone, and the model only notices.
+    @Test func aProfileDeletedElsewhereTakesItsDownloadsAlong() async throws {
+        let home = try #require(model.space)
+        let work = try #require(await model.addProfile(named: "Work"))
+        let downloads = model.pool.downloads
+        downloads.remember(in: store.downloads)
+        _ = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: work.id) {}
+        let kept = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: home.profileID) {}
+        try await waitUntil { model.allProfiles.count == 2 }
+        #expect(downloads.items.count == 2)
+
+        try await store.deleteProfile(id: work.id)
+        try await waitUntil { downloads.items.map(\.id) == [kept.id] }
+        #expect(kept.isActive)
+    }
+
     @Test func deletingAProfileMovesItsSpacesAndRemovesItsData() async throws {
         let home = try #require(model.space)
         let work = try #require(await model.addProfile(named: "Work"))

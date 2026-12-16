@@ -209,7 +209,7 @@ public final class SyncStore: Sendable {
     /// If this Mac's only Space is untouched (it hasn't come from iCloud and has no pinned tabs
     /// or folders) and iCloud brought other Spaces, the untouched Space's open tabs, splits, and
     /// link rules move to the first synced Space, and the untouched Space and its profile (if
-    /// nothing else uses it) are removed. Then every local row is queued to send.
+    /// nothing else uses it) are removed, the profile's downloads moving to that Space's. Then every local row is queued to send.
     ///
     /// - Returns: The removed Space's ID and the Space its tabs moved to, if it merged.
     @discardableResult

@@ -51,10 +51,8 @@ struct LibraryPopovers: ViewModifier {
             .onChange(of: FloatingSidebar.hangsFromSidebar(model)) {
                 if FloatingSidebar.hangsFromSidebar(model) { model.hideLibrary(focusingPage: false) }
             }
-            // As a click outside it does, keeping what the person chose.
-            .onChange(of: model.hasLostBoardThemeEditor) {
-                if model.hasLostBoardThemeEditor { model.closeThemeEditor(save: true) }
-            }
+            // Its Space was deleted; leaving the board closes it on its own (`onLeaveBoard`).
+            .onChange(of: model.hasLostBoardThemeEditor) { model.closeLostBoardThemeEditor() }
     }
 }
 

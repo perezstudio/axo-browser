@@ -256,17 +256,29 @@ public final class DownloadManager {
     /// where they are. The store deleted their records with the profile, unless it moved them to
     /// another one (iCloud's first sync merging profiles); those stay, in their new profile.
     public func removeDownloads(ofDeletedProfiles ids: Set<Profile.ID>) async {
+        await removeDownloads { ids.contains($0) }
+    }
+
+    /// ``removeDownloads(ofDeletedProfiles:)`` for every profile but the ones there are.
+    public func removeDownloads(ofProfilesOtherThan ids: Set<Profile.ID>) async {
+        await removeDownloads { !ids.contains($0) }
+    }
+
+    private func removeDownloads(where isDeleted: @escaping @MainActor (Profile.ID) -> Bool) async {
         let previous = storeWork, store = store
         let work = Task {
+            // Earlier launches' downloads are in the list by then.
             await previous?.value
+            guard items.contains(where: { isDeleted($0.profileID) }) else { return }
             var kept: [UUID: Profile.ID] = [:]
             if let store {
                 // Unread, it's better to keep a row too many until the next launch.
                 guard let records = try? await store.all() else { return }
                 kept = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.profileID) })
             }
-            for item in items where ids.contains(item.profileID) {
-                if let profileID = kept[item.id], !ids.contains(profileID) {
+            for item in items where isDeleted(item.profileID) {
+                // A record's profile exists, or the record would have gone with it.
+                if let profileID = kept[item.id] {
                     item.profileID = profileID
                     save(item)
                 } else {

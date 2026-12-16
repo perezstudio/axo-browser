@@ -452,6 +452,7 @@ public final class BrowserModel {
             self?.saveFavicon(data, for: pageURL, tabID: tabID)
         }
         prompts.onChange = { [weak self] prompt in self?.currentPrompt = prompt }
+        library.onLeaveBoard = { [weak self] in self?.closeLostBoardThemeEditor() }
         pool.permissionStore = SitePermissionAdapter(store: store.sitePermissions)
         pool.downloads.onEnd = { [weak self] item in
             switch item.state {

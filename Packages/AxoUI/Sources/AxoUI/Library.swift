@@ -82,6 +82,10 @@ public final class LibraryState {
     /// Whether it's drawn: from the first movement in until it has slid away.
     private(set) var isPresented = false
 
+    /// Called once the Spaces board is no longer what it shows. What hangs from the board goes
+    /// with it here, not in a view's `onChange`, which can miss a change (see ``progress``).
+    @ObservationIgnored var onLeaveBoard: () -> Void = {}
+
     /// Whether it moves; off with Reduce Motion.
     @ObservationIgnored var animates: () -> Bool = {
         #if os(macOS)
@@ -107,6 +111,7 @@ public final class LibraryState {
     /// Shows another section, sliding to its width.
     func choose(_ section: LibrarySection) {
         withAnimation(animates() ? Self.spring : nil) { self.section = section }
+        if section != .spaces { onLeaveBoard() }
     }
 
     /// Moves it under the fingers.
@@ -122,7 +127,7 @@ public final class LibraryState {
     /// Opens or closes it, sliding the rest of the way.
     func settle(open: Bool) {
         isOpen = open
-        if open { isPresented = true }
+        if open { isPresented = true } else { onLeaveBoard() }
         let target: Double = open ? 1 : 0
         guard progress != target else {
             isPresented = open
