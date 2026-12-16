@@ -1597,6 +1597,11 @@ public final class BrowserModel {
     // MARK: Extensions
 
     #if os(macOS)
+    /// The window an extension's popup shows in when its button isn't on screen. Tests whose
+    /// model has no window of its own set it to none: a popover in another model's window closes
+    /// whatever popover is open there.
+    @ObservationIgnored public var extensionPopupWindow: () -> NSWindow? = { NSApp.keyWindowUnderCommandBar }
+
     /// Shows an extension's popup under its toolbar button (or the window's top edge if the
     /// button isn't on screen).
     public func presentExtensionPopup(_ popover: NSPopover, extensionID: String) {
@@ -1604,7 +1609,7 @@ public final class BrowserModel {
             // The window's appearance, not the Space theme's the sidebar may have (#67).
             popover.appearance = window.effectiveAppearance
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        } else if let content = NSApp.keyWindowUnderCommandBar?.contentView {
+        } else if let content = extensionPopupWindow()?.contentView {
             let top = NSRect(x: content.bounds.maxX - 60, y: content.bounds.maxY - 1, width: 1, height: 1)
             popover.show(relativeTo: top, of: content, preferredEdge: .minY)
         }
