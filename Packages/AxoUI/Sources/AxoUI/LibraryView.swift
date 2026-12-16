@@ -260,7 +260,6 @@ private struct LibraryHeader<Accessory: View>: View {
     let library: LibraryState
     let prompt: String
     @Binding var query: String
-    @FocusState private var isFocused: Bool
     @ViewBuilder let accessory: Accessory
 
     var body: some View {
@@ -269,7 +268,9 @@ private struct LibraryHeader<Accessory: View>: View {
                 Image(axoSymbol: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
-                    .focused($isFocused)
+                    // Once it's open (a swipe that goes back never takes the keyboard), what's
+                    // typed searches.
+                    .background { SearchFieldFocus(takesKeyboard: library.isOpen).accessibilityHidden(true) }
                     .accessibilityLabel(prompt)
                     .accessibilityIdentifier("librarySearchField")
             }
@@ -280,15 +281,57 @@ private struct LibraryHeader<Accessory: View>: View {
         }
         .padding(.trailing, SidebarFill.rowInset)
         .frame(height: SidebarTopRow.height)
-        // Once it's open (a swipe that goes back never takes the keyboard), what's typed searches.
-        .task(id: library.isOpen) {
-            guard library.isOpen else { return }
-            // Asked again if what had the keyboard kept it, which SwiftUI then reports as false.
-            for _ in 0..<10 {
-                isFocused = true
-                try? await Task.sleep(for: .milliseconds(50))
-                if Task.isCancelled || isFocused { return }
+    }
+}
+
+/// Gives the text field it's behind the keyboard when `takesKeyboard` turns on. Through AppKit:
+/// SwiftUI's own request sometimes gave it to nothing while `@FocusState` said it had worked.
+struct SearchFieldFocus: NSViewRepresentable {
+    let takesKeyboard: Bool
+
+    func makeNSView(context: Context) -> FocusView { FocusView() }
+    func updateNSView(_ view: FocusView, context: Context) { view.takesKeyboard = takesKeyboard }
+
+    final class FocusView: NSView {
+        private var task: Task<Void, Never>?
+
+        var takesKeyboard = false {
+            didSet {
+                guard takesKeyboard != oldValue else { return }
+                task?.cancel()
+                guard takesKeyboard else { return }
+                // On a later turn, once SwiftUI has made the field and finished its update.
+                task = Task { [weak self] in
+                    for _ in 0..<50 {
+                        await Task.yield()
+                        guard !Task.isCancelled, let self else { return }
+                        if self.focusField() { return }
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                }
             }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Whether the field has the keyboard now.
+        private func focusField() -> Bool {
+            guard let window, let field = nearestField() else { return false }
+            return field.currentEditor() != nil || window.makeFirstResponder(field)
+        }
+
+        /// The editable field under the nearest view above this one that has any.
+        private func nearestField() -> NSTextField? {
+            func field(in view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable { return field }
+                return view.subviews.lazy.compactMap(field(in:)).first
+            }
+            var next = superview
+            while let view = next {
+                if let found = field(in: view) { return found }
+                next = view.superview
+            }
+            return nil
         }
     }
 }
