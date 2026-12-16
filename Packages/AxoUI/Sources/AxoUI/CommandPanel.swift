@@ -302,6 +302,7 @@ struct CommandPanelView: View {
         .accessibilityElement(children: .contain)
         // VoiceOver stays in the bar while it's open, like a sheet.
         .accessibilityAddTraits(.isModal)
+        .accessibilityLabel("Command Bar")
         .accessibilityIdentifier("commandBar")
     }
 
