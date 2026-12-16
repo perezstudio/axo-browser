@@ -696,6 +696,62 @@ struct PageLayerTests {
         ((window.firstResponder as? NSTextView)?.delegate as? NSTextField)?.placeholderString
     }
 
+    /// A bare Esc closes the Library, in each section, whatever has the keyboard: the menu bar
+    /// never gets it from a search field. Sent through the app, as a key press is.
+    @Test func escapeClosesTheLibrary() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        defer { model.hideLibrary() }
+        func pressEscape(_ flags: NSEvent.ModifierFlags = []) throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                      isARepeat: false, keyCode: 53))
+            NSApp.postEvent(event, atStart: false)
+        }
+        for section in LibrarySection.allCases {
+            model.showLibrary(section)
+            try await Task.sleep(for: .milliseconds(700))
+            try pressEscape(.shift)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(model.library.isOpen, "Only a bare Esc, in \(section)")
+            try pressEscape()
+            try await Self.waitUntil("Esc closed \(section)") { !model.library.isOpen }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// SwiftUI gives a lazy stack an element of its own, which the accessibility audit (UI tests
+    /// only) fails when it has no name.
+    @Test func theLibrarysListsHaveNames() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        var seen: Set<String> = []
+        func unnamed(in object: Any?, depth: Int = 0) -> Int {
+            guard depth < 45 else { return 0 }
+            if let identifier = value("accessibilityIdentifier", of: object) as? String { seen.insert(identifier) }
+            let isLazyStack = value("accessibilityRole", of: object) as? String == "AXOpaqueProviderGroup"
+            let own = isLazyStack && (value("accessibilityLabel", of: object) as? String ?? "").isEmpty ? 1 : 0
+            return (value("accessibilityChildren", of: object) as? [Any] ?? []).reduce(own) { $0 + unnamed(in: $1, depth: depth + 1) }
+        }
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
+        await model.closeTab(try #require(model.selectedTabID))
+        defer { model.hideLibrary() }
+        model.showLibrary(.archive)
+        try await Self.waitUntil("the archived tab is in the tree") {
+            seen = []
+            _ = unnamed(in: window)
+            return seen.contains("restoreTabButton")
+        }
+        #expect(unnamed(in: window) == 0)
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {

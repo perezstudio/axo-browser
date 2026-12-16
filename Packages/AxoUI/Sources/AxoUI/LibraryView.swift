@@ -157,6 +157,7 @@ struct LibraryView: View {
         // The theme's appearance, for the text and fills; the theme itself is drawn already.
         .modifier(SpaceThemeModifier(model: model, drawsBackground: false))
         .background { SidebarSwipeCatcher(model: model, state: nil) }
+        .background { LibraryEscape(model: model).accessibilityHidden(true) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Library")
         // Everything else in the window is covered or out of reach.
@@ -322,6 +323,57 @@ struct SearchFieldFocus: NSViewRepresentable {
     }
 }
 
+/// Closes the Library on Esc. Its menu item has the key too, but the menu bar is only offered a
+/// bare Esc a web page hands back, and here a search field, or nothing, has the keyboard.
+private struct LibraryEscape: NSViewRepresentable {
+    let model: BrowserModel
+
+    func makeNSView(context: Context) -> EscapeView { EscapeView(model: model) }
+    func updateNSView(_ view: EscapeView, context: Context) { view.model = model }
+    static func dismantleNSView(_ view: EscapeView, coordinator: ()) { view.stop() }
+
+    final class EscapeView: NSView {
+        var model: BrowserModel
+        private var monitor: Any?
+
+        init(model: BrowserModel) {
+            self.model = model
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) isn't used") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            // Local monitors run on the main thread, for events of this app.
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { @MainActor [weak self] event in
+                guard let self, self.closesLibrary(event) else { return event }
+                self.model.hideLibrary()
+                return nil
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Whether a key press is a bare Esc meant for the Library: not for a sheet or popover
+        /// over it, nor for text an input method is composing.
+        private func closesLibrary(_ event: NSEvent) -> Bool {
+            guard event.keyCode == 53, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+                  model.library.isOpen, let window, event.window === window, window.attachedSheet == nil,
+                  !(window.childWindows ?? []).contains(where: \.isVisible) else { return false }
+            return (window.firstResponder as? NSTextView)?.hasMarkedText() != true
+        }
+    }
+}
+
 /// What a section says with nothing to list.
 private struct LibraryEmpty: View {
     let symbol: String
@@ -368,6 +420,9 @@ private struct LibraryDownloads: View {
                         ForEach(items) { DownloadRow(item: $0, downloads: downloads) }
                     }
                     .padding(.bottom, SidebarFill.rowInset)
+                    // A lazy stack gets an element of its own, which needs a name.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Downloads")
                 }
             }
         }
@@ -469,6 +524,9 @@ private struct LibraryArchive: View {
             }
             .padding(.trailing, SidebarFill.rowInset)
             .padding(.bottom, SidebarFill.rowInset)
+            // A lazy stack gets an element of its own, which needs a name.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Archived Tabs")
         }
         .accessibilityIdentifier("archivedTabs")
     }
