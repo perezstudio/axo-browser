@@ -37,8 +37,8 @@ final class BoardDrag {
     private(set) var translation: CGFloat = 0
     /// The columns' order as the drag began, which it ends with if it changes.
     @ObservationIgnored private var order: [Space.ID] = []
-    /// The rest of a drag that was cancelled does nothing.
-    @ObservationIgnored private var isCancelled = false
+    /// The Space whose drag was cancelled: the rest of that drag does nothing.
+    @ObservationIgnored private var cancelledID: Space.ID?
     /// From one column's start to the next one's.
     let step: CGFloat
 
@@ -46,7 +46,7 @@ final class BoardDrag {
 
     /// Follows the pointer, starting a drag if there's none.
     func move(_ id: Space.ID, by translation: CGFloat, in order: [Space.ID]) {
-        guard !isCancelled, order.contains(id) else { return }
+        guard cancelledID == nil, order.contains(id) else { return }
         if spaceID != id {
             spaceID = id
             self.order = order
@@ -64,15 +64,21 @@ final class BoardDrag {
     /// The Spaces changed: their places aren't the drag's anymore, so the columns go back and the
     /// rest of the drag does nothing.
     func ordersChanged(to order: [Space.ID]) {
-        guard spaceID != nil, order != self.order else { return }
+        guard let spaceID, order != self.order else { return }
         reset()
-        isCancelled = true
+        cancelledID = spaceID
     }
 
     /// The gesture is over, however it ended.
     func gestureEnded() {
         reset()
-        isCancelled = false
+        cancelledID = nil
+    }
+
+    /// A Space's handle is gone, and its gesture with it: no end is reported for one. The board
+    /// has cancelled the drag already when the Space was deleted.
+    func handleDisappeared(of id: Space.ID) {
+        if spaceID == id || cancelledID == id { gestureEnded() }
     }
 
     private func reset() {
@@ -169,6 +175,11 @@ extension BrowserModel {
         }
         spaceMoveTask = task
         return task
+    }
+
+    /// Spaces as read, in the order the moves still being saved come to.
+    func inMovedOrder(_ fresh: [Space]) -> [Space] {
+        spaceMoves.count > 0 ? Self.spaces(fresh, inOrder: spaceMoves.order) : fresh
     }
 
     /// `spaces` with those in `order` in that order, and any others where they are.
@@ -273,7 +284,7 @@ private struct BoardHandle: View {
                     }
                 })
             .onChange(of: isDragging) { if !isDragging { drag.gestureEnded() } }
-            .onDisappear { if drag.spaceID == spaceID { drag.gestureEnded() } }
+            .onDisappear { drag.handleDisappeared(of: spaceID) }
             .help("Drag to reorder")
             // The menu's Move Left and Move Right do this without the pointer.
             .accessibilityHidden(true)

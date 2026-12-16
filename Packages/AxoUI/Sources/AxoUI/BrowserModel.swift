@@ -601,7 +601,7 @@ public final class BrowserModel {
         guard space == nil else { return }
         do {
             let first = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             let initial = spaces.first { $0.id == initialSpaceID } ?? first
             try await show(initial)
             let pending = pendingExternalURLs
@@ -684,7 +684,7 @@ public final class BrowserModel {
             let created = try await store.createSpace(name: name, profileID: profileID)
             if let icon { try await store.setSpaceAppearance(id: created.id, color: nil, icon: icon) }
             if let theme { try await store.setSpaceTheme(id: created.id, theme: theme) }
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             // Shown with its icon and theme, whose records are now in `spaces`.
             try await show(spaces.first { $0.id == created.id } ?? created)
         } catch {
@@ -696,7 +696,7 @@ public final class BrowserModel {
     public func renameSpace(_ id: Space.ID, to name: String) async {
         do {
             try await store.renameSpace(id: id, to: name)
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id { space = spaces.first { $0.id == id } }
         } catch {
             report(error, "Axo couldn't rename the Space.")
@@ -716,7 +716,7 @@ public final class BrowserModel {
                 onTabEvent?(.closed(tabID))
             }
             selectedTabBySpace[id] = nil
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id {
                 try await show(spaces[min(index, spaces.count - 1)], leavingLibrary: false)
             }
@@ -751,7 +751,7 @@ public final class BrowserModel {
             target = first
         } else {
             target = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
         }
         try await show(target, leavingLibrary: false)
         announce("Switched to \(target.name)")
@@ -793,7 +793,7 @@ public final class BrowserModel {
         let generation = spacesReadGeneration
         let fresh = try await store.spaces()
         guard generation == spacesReadGeneration else { return false }
-        spaces = spaceMoves.count > 0 ? Self.spaces(fresh, inOrder: spaceMoves.order) : fresh
+        spaces = inMovedOrder(fresh)
         endFirstRunIfSpacesChanged()
         try await followShownSpace()
         return true

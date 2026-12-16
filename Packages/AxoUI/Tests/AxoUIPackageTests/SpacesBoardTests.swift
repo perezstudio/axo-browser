@@ -91,6 +91,37 @@ struct SpacesBoardTests {
         #expect(drag.spaceID == nil && drag.offset(of: ids[0]) == 0)
     }
 
+    /// The board hears of the deletion first, then the dragged column's handle goes, with no end
+    /// of its gesture.
+    @Test func deletingTheDraggedSpaceLeavesTheNextDragWorking() {
+        let ids = (0..<3).map { _ in UUID() }
+        let drag = BoardDrag(step: 100)
+        drag.move(ids[0], by: 120, in: ids)
+        let left = [ids[1], ids[2]]
+        drag.ordersChanged(to: left)
+        drag.handleDisappeared(of: ids[0])
+        drag.move(ids[1], by: 100, in: left)
+        #expect(drag.drop()?.index == 1)
+        // Another column's handle going doesn't end a drag.
+        drag.move(ids[1], by: 100, in: left)
+        drag.handleDisappeared(of: ids[2])
+        #expect(drag.spaceID == ids[1])
+    }
+
+    /// Deleting a Space while a move is being saved keeps the others where they were moved.
+    @Test func deletingMidMoveKeepsTheNewOrder() async throws {
+        let (model, _) = try await makeModel(["B", "C", "D"])
+        let ids = model.spaces.map(\.id)
+        let save = try #require(model.moveSpace(ids[2], to: 0))
+        // As read before the move is saved.
+        let read = model.spaces.sorted { ids.firstIndex(of: $0.id)! < ids.firstIndex(of: $1.id)! }.filter { $0.id != ids[3] }
+        #expect(model.inMovedOrder(read).map(\.id) == [ids[2], ids[0], ids[1]])
+        await model.deleteSpace(ids[3])
+        await save.value
+        #expect(model.spaces.map(\.id) == [ids[2], ids[0], ids[1]])
+        #expect(model.inMovedOrder(read) == read, "Nothing being saved")
+    }
+
     // MARK: Going to tabs
 
     @Test func aSplitOpensOnItsLastFocusedPane() async throws {
