@@ -1774,7 +1774,8 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Home"].exists, "It lists the Spaces that use it")
         XCTAssertFalse(app.buttons["deleteProfileButton"].isEnabled, "The only profile can't be deleted")
         let title = app.staticTexts["settingsTitle"], header = app.descendants(matching: .any)["settingsHeader"]
-        XCTAssertEqual(title.value as? String, "Profiles")
+        // A heading's text is its label; plain text's is its value.
+        XCTAssertTrue([title.label, title.value as? String].contains("Profiles"), "\(title.label) \(String(describing: title.value))")
         XCTAssertEqual(title.frame.minX, header.frame.minX + 20, accuracy: 2, "The title is at the header's left")
 
         // A new profile comes with its first Space (#176).
