@@ -138,6 +138,8 @@ struct SidebarRowLabelStyle: LabelStyle {
     static let trailingPadding: CGFloat = 0
     #endif
 
+    /// How far the icon moves, for the list the row is in.
+    var leadingPadding = Self.leadingPadding
     @Environment(\.sidebarIconColor) private var iconColor
 
     func makeBody(configuration: Configuration) -> some View {
@@ -149,7 +151,7 @@ struct SidebarRowLabelStyle: LabelStyle {
             configuration.title
         }
         // The icon goes where the list would draw a folder's caret.
-        .padding(.leading, Self.leadingPadding)
+        .padding(.leading, leadingPadding)
         .padding(.trailing, Self.trailingPadding)
     }
 }
@@ -309,6 +311,8 @@ enum SidebarCaret {
     /// Where the list starts a top-level row's content, from the sidebar's edge, with the column
     /// (9 of it): `PageLayerTests` measures it.
     static let contentStart: CGFloat = 25
+    /// Where a list that never holds folders, such as Settings' panes, starts it.
+    static let plainContentStart: CGFloat = 16
     /// How far from the sidebar's other edge it ends.
     static let contentEnd: CGFloat = 16
     /// How far a Space's ••• dots sit from the middle of their button, so they end where titles

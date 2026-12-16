@@ -79,7 +79,7 @@ struct SyncSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .confirmationDialog("Turn off iCloud sync?", isPresented: $isConfirmingTurnOff) {
             Button("Turn Off") { sync.isEnabled = false }
             Button("Cancel", role: .cancel) {}

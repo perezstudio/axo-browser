@@ -112,7 +112,7 @@ struct LinkRoutingSettings: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(isPresented: $isAddingDomain) {
             AddDomainRouteSheet(model: model)
         }

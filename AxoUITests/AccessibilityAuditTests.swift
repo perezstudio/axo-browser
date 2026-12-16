@@ -96,10 +96,12 @@ final class AccessibilityAuditTests: XCTestCase {
                     // The split view's sidebar column, which holds the address bar, or above the
                     // page (#170) the sidebar's top row without one.
                     if children.contains(where: { ["sidebarAddressBar", "sidebarAddressField", "addressField", "sidebarTopRow"].contains($0.identifier) }) { return true }
-                    // Settings' sidebar column, which holds the list of panes in a scroll view,
-                    // and the host of its search field. VoiceOver reads the list and the field.
-                    if children.count == 1, children[0].elementType == .scrollView,
-                       children[0].children.contains(where: { $0.identifier == "settingsPaneList" }) { return true }
+                    // Settings' sidebar column, which holds the window's controls and the list of
+                    // panes in a scroll view, and the host of its search field. VoiceOver reads
+                    // the controls, the list, and the field.
+                    let besideControls = children.filter { $0.identifier != "settingsWindowControls" }
+                    if besideControls.count == 1, besideControls[0].elementType == .scrollView,
+                       besideControls[0].children.contains(where: { $0.identifier == "settingsPaneList" }) { return true }
                     if children.count == 1, children[0].elementType == .searchField { return true }
                     // A Settings pane that lists items beside a form (Spaces, Profiles), which
                     // fills the detail column. VoiceOver reads its list, buttons, and form.

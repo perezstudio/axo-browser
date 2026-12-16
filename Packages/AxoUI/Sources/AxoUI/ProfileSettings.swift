@@ -17,28 +17,16 @@ struct ProfileSettings: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(model.allProfiles, selection: $selection) { profile in
-                    Text(profile.name)
-                        .tag(profile.id)
-                }
-                .accessibilityLabel("Profiles")
-                .accessibilityIdentifier("profileList")
-                Divider()
-                HStack(spacing: 0) {
-                    Button("Add Profile", axoSymbol: "plus") { isAdding = true }
-                        .accessibilityIdentifier("addProfileButton")
-                    Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
-                        .disabled(selected == nil || model.allProfiles.count < 2)
-                        .accessibilityIdentifier("deleteProfileButton")
-                    Spacer()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .padding(6)
+            List(model.allProfiles, selection: $selection) { profile in
+                SettingsListRow(isSelected: profile.id == selection) { Text(profile.name) }
+                    .tag(profile.id)
             }
+            .accessibilityLabel("Profiles")
+            .accessibilityIdentifier("profileList")
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background { ListHighlightRemover().accessibilityHidden(true) }
             .frame(width: 180)
-            Divider()
             if let profile = selected {
                 ProfileDetail(model: model, profile: profile)
                     .id(profile.id)
@@ -50,6 +38,15 @@ struct ProfileSettings: View {
                 }
             }
         }
+        .modifier(SettingsHeader(pane: .profiles) {
+            Button("Add Profile", axoSymbol: "plus") { isAdding = true }
+                .help("Add Profile")
+                .accessibilityIdentifier("addProfileButton")
+            Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
+                .help("Delete Profile")
+                .disabled(selected == nil || model.allProfiles.count < 2)
+                .accessibilityIdentifier("deleteProfileButton")
+        })
         .onAppear {
             if let asked = model.websitePermissionsRequest?.profileID { selection = asked }
             if selection == nil { selection = model.space?.profileID }
@@ -121,7 +118,7 @@ private struct ProfileDetail: View {
                     .accessibilityIdentifier("clearWebsiteDataButton")
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task {
             extensionCount = await model.extensionManagement?.installedExtensions(profileID: profile.id).count
         }
