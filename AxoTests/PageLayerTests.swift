@@ -546,9 +546,11 @@ struct PageLayerTests {
         }
         let content = try #require(window.contentView)
         let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search Archived Tabs" })
-        let place = field.convert(field.bounds, to: nil)
-        #expect(place.minX > 100 && place.maxX < aside.minX)
-        #expect(window.frame.height - place.midY < 40)
+        // AppKit can place it a moment after the page stops.
+        try await Self.waitUntil("the field is in its place") {
+            let place = field.convert(field.bounds, to: nil)
+            return place.minX > 100 && place.maxX < aside.minX && window.frame.height - place.midY < 40
+        }
         try await Self.waitUntil("what's typed searches") { field.currentEditor() != nil }
 
         model.hideLibrary()
@@ -608,6 +610,8 @@ struct PageLayerTests {
             model.isShowingSiteSettings = true
             try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
             model.isShowingSiteSettings = false
+            // A popover still closing could take the next round's with it.
+            try await Self.waitUntil("Site Settings' popover is gone") { (window.childWindows ?? []).isEmpty }
         }
         await model.closeTab(tabID)
     }

@@ -44,6 +44,7 @@ struct ChromiumExtensionBridgeTests {
         model.extensionPopupWindow = { nil }
         await model.start()
         bridge = ChromiumExtensionBridge(model: model, engine: engine, store: store)
+        bridge.bringDevToolsForward = { $0.orderFront(nil) }
         profileID = try #require(model.space?.profileID)
     }
 
@@ -316,6 +317,8 @@ struct ChromiumExtensionBridgeTests {
         let controller = try #require(bridge.devToolsWindows.first)
         defer { controller.window.close() }
         #expect(controller.window.title == "DevTools - example.com/")
+        #expect(controller.window.isVisible)
+        #expect(!controller.window.isKeyWindow, "Never takes the keyboard from the window other tests use")
         #expect(devTools.view.superview === controller.window.contentView)
         #expect(devTools.view.frame == controller.window.contentView?.bounds)
         devTools.title = "DevTools - example.com/next"

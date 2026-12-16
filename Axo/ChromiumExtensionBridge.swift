@@ -411,6 +411,8 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
 
     /// The DevTools windows open now.
     private(set) var devToolsWindows: [DevToolsWindowController] = []
+    /// How a DevTools window comes forward, when not as usual (unit tests never take the keyboard).
+    @ObservationIgnored var bringDevToolsForward: ((NSWindow) -> Void)?
 
     /// Shows DevTools in a window of its own, kept until it closes.
     func showDevToolsWindow(_ devTools: ChromiumDevToolsWindow) {
@@ -421,6 +423,7 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
             self?.devToolsWindows.removeAll { $0 === closed }
         }
         devToolsWindows.append(controller)
+        if let bringDevToolsForward { controller.bringForward = bringDevToolsForward }
         controller.show()
     }
 
