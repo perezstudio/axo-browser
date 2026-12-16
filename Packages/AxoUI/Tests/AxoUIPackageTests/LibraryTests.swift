@@ -80,6 +80,10 @@ struct LibraryTests {
         // A narrow window keeps some of the page in view.
         #expect(LibraryLayout.width(window: 420, sidebar: 0) == 340)
         #expect(LibraryLayout.pageShift(window: 300, sidebar: 250) == 0)
+        // The Spaces board takes all but a sliver of the page.
+        #expect(LibraryLayout.width(window: 1200, sidebar: 250, section: .spaces) == 1120)
+        #expect(LibraryLayout.pageShift(window: 1200, sidebar: 250, section: .spaces) == 870)
+        #expect(LibraryLayout.width(window: 420, sidebar: 0, section: .spaces) == 340)
     }
 
     /// Whatever shows a page, or asks for a field beside it, closes the Library.

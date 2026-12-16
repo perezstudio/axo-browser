@@ -247,7 +247,9 @@ public final class BrowserModel {
     /// The pane each split last had focused, so selecting the split's row returns to it.
     @ObservationIgnored var focusedPaneBySplit: [TabSplit.ID: AxoCore.Tab.ID] = [:]
     /// The tab each Space had selected, so switching back returns to it.
-    @ObservationIgnored private var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
+    /// The last Space dropped in a new place, being saved (``moveSpace(_:to:)``).
+    @ObservationIgnored var spaceMoveTask: Task<Void, Never>?
+    @ObservationIgnored var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
     /// The Space a switch is reading the records of, before showing it.
     @ObservationIgnored private(set) var spaceBeingShown: Space.ID?
     /// Every other Space's sidebar rows, kept ready for a swipe between Spaces (#84).

@@ -1991,6 +1991,47 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
+    /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, and
+    /// a column moves from its menu and by its handle.
+    @MainActor
+    func testSpacesBoard() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage("data:text/html,<title>Axolotl</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 10))
+        app.buttons["newSpaceButton"].click()
+        let name = app.textFields["spaceNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Second")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Second"].waitForExistence(timeout: 5))
+
+        app.buttons["libraryButton"].click()
+        let section = app.buttons["librarySection.spaces"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
+        let home = app.buttons["Go to Home"], second = app.buttons["Go to Second"]
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertLessThan(home.frame.minX, second.frame.minX)
+
+        app.descendants(matching: .any)["Second Options"].firstMatch.click()
+        app.windows.firstMatch.menuItems["Move Left"].click()
+        expectation(for: NSPredicate { _, _ in second.frame.minX < home.frame.minX }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        // Back, by the handle at its column's bottom left.
+        let window = app.windows.firstMatch
+        let handle = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: second.frame.minX - window.frame.minX + 2, dy: window.frame.height - 28))
+        handle.click(forDuration: 0.3, thenDragTo: handle.withOffset(CGVector(dx: 260, dy: 0)))
+        expectation(for: NSPredicate { _, _ in home.frame.minX < second.frame.minX }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+
+        app.buttons.matching(NSPredicate(format: "identifier == 'boardTabRow' AND label == 'Axolotl'")).firstMatch.click()
+        XCTAssertTrue(section.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5), "Its Space shows")
+    }
+
     /// Create a folder with ⌃⌘N, move a tab into it from the context menu, and collapse it.
     @MainActor
     func testFoldersHoldPinnedTabs() throws {

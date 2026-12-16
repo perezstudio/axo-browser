@@ -339,8 +339,8 @@ public struct BrowserWindow: View {
                 showDownloadsInLibrary()
                 // Above the page, the control bar shows Downloads, Site Settings, and the summary
                 // itself; the card isn't brought in there.
-                if FloatingSidebar.isHolding(model) { model.hideLibrary(focusingPage: false) }
-                if FloatingSidebar.isHolding(model), floatsSidebar, navigationBarPlacement == .sidebar {
+                if FloatingSidebar.hangsFromSidebar(model) { model.hideLibrary(focusingPage: false) }
+                if FloatingSidebar.isHolding(model), floatsSidebar, !model.library.isOpen, navigationBarPlacement == .sidebar {
                     isSidebarFloating = true
                 } else {
                     letFloatingSidebarGo()

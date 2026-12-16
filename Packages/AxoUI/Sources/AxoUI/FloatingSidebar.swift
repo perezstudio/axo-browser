@@ -63,11 +63,18 @@ struct FloatingSidebar: View {
     /// Whether something the sidebar shows is open, so the card stays while it is (and comes in
     /// for it, when it opened from a menu): its popovers and sheets, or editing the address in it.
     static func isHolding(_ model: BrowserModel) -> Bool {
-        model.isShowingDownloads || model.isShowingSiteSettings || model.isShowingSummary || model.isShowingConnectionInfo
+        hangsFromSidebar(model)
             || model.isCreatingSpace || model.themeEditing != nil || model.spaceToRename != nil
             || model.namingRequest != nil || model.pendingExtensionInstall != nil
             || model.isShowingExtensions || model.importSession != nil || model.customizationDraft != nil
             || (model.isCommandBarVisible && model.isAddressEditedInSidebar)
+    }
+
+    /// Whether a popover that hangs from the sidebar or the bars above the page is open, which
+    /// the Library gives way to: it covers them. A sheet on the window isn't one.
+    static func hangsFromSidebar(_ model: BrowserModel) -> Bool {
+        model.isShowingDownloads || model.isShowingSiteSettings || model.isShowingSummary || model.isShowingConnectionInfo
+            || (model.themeEditing.map { $0.isOpen && ($0.placement == .sidebar || $0.placement == .spaceName) } ?? false)
     }
 
     /// Whether `window` shows something the card may have opened that the model doesn't know of:

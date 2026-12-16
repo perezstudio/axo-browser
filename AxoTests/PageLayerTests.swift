@@ -562,6 +562,39 @@ struct PageLayerTests {
         model.hideLibrary()
     }
 
+    /// The Spaces board takes all but a sliver of the page, and stays open under New Space's
+    /// sheet, also with the sidebar hidden (which presents the sheet).
+    @Test func theSpacesBoardTakesTheWindowAndKeepsUnderSheets() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        await model.openTab(url: URL(string: "data:text/html,<title>Board%20page</title><body>page")!)
+        let tabID = try #require(model.selectedTabID)
+        defer {
+            model.isCreatingSpace = false
+            model.hideLibrary()
+            if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        }
+        for hidden in [false, true] {
+            if hidden { split.toggleSidebar(nil) }
+            try await Self.waitUntil("the sidebar is \(hidden ? "hidden" : "shown")") { sidebar.isCollapsed == hidden && Self.pageFrame(in: window) != nil }
+            model.showLibrary(.spaces)
+            try await Self.waitUntil("80 pt of the page's side stay") {
+                Self.pageFrame(in: window).map { abs($0.minX - (window.frame.width - 72)) < 1 } ?? false
+            }
+            model.isCreatingSpace = true
+            try await Self.waitUntil("New Space's sheet opens") { window.sheets.count == 1 }
+            #expect(model.library.isOpen)
+            model.isCreatingSpace = false
+            try await Self.waitUntil("the sheet closes") { window.sheets.isEmpty }
+            #expect(model.library.isOpen)
+            model.hideLibrary()
+        }
+        await model.closeTab(tabID)
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {

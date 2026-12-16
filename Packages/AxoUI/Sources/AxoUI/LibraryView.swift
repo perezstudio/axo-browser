@@ -23,7 +23,7 @@ struct LibraryLayer: View {
 
     var body: some View {
         let library = model.library
-        let width = LibraryLayout.width(window: canvas.frame.width, sidebar: sidebarWidth)
+        let width = LibraryLayout.width(window: canvas.frame.width, sidebar: sidebarWidth, section: library.section)
         ZStack {
             if library.isPresented {
                 LibraryView(model: model, showsWindowControls: showsWindowControls)
@@ -118,7 +118,7 @@ struct LibraryPageShift: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
-            .offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth))
+            .offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth, section: library.section))
     }
 }
 
@@ -129,7 +129,7 @@ struct LibraryNoticeShift: ViewModifier {
     let sidebarWidth: CGFloat
 
     func body(content: Content) -> some View {
-        content.offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth) / 2)
+        content.offset(x: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth, section: library.section) / 2)
     }
 }
 
@@ -142,9 +142,16 @@ struct LibraryView: View {
         HStack(spacing: 0) {
             rail
                 .frame(width: LibraryLayout.railWidth)
+                // Over the board, swiping scrolls its columns; the rail swipes the Library away.
+                .background {
+                    if model.library.section == .spaces {
+                        SidebarSwipeCatcher(model: model, state: nil, swipeWidth: LibraryLayout.railSwipe)
+                    }
+                }
             Group {
                 switch model.library.section {
                 case .downloads: LibraryDownloads(model: model)
+                case .spaces: SpacesBoard(model: model)
                 case .archive: LibraryArchive(model: model)
                 }
             }
@@ -152,7 +159,9 @@ struct LibraryView: View {
         }
         // The theme's appearance, for the text and fills; the theme itself is drawn already.
         .modifier(SpaceThemeModifier(model: model, drawsBackground: false))
-        .background { SidebarSwipeCatcher(model: model, state: nil) }
+        .background {
+            if model.library.section != .spaces { SidebarSwipeCatcher(model: model, state: nil) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Library")
         // Everything else in the window is covered or out of reach.
@@ -178,7 +187,7 @@ struct LibraryView: View {
             VStack(spacing: 12) {
                 ForEach(LibrarySection.allCases) { section in
                     LibraryRailButton(section: section, isSelected: model.library.section == section) {
-                        model.library.section = section
+                        model.library.choose(section)
                     }
                 }
             }
