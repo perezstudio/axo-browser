@@ -620,6 +620,45 @@ struct PageLayerTests {
         }
     }
 
+    /// The sidebar's list is out of reach under the open Library: with the keyboard there before,
+    /// the Library's search still gets it, also after switching sections, and the list taking
+    /// focus or writing its selection back never closes the Library.
+    @Test func theLibraryKeepsTheKeyboardFromTheListUnderIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Under</title>")))
+        func table(in view: NSView?) -> NSTableView? {
+            guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if let table = view as? NSTableView { return table }
+            for subview in view.subviews { if let found = table(in: subview) { return found } }
+            return nil
+        }
+        func searches() -> Bool { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let list = try #require(table(in: window.contentView))
+        for _ in 0..<2 {
+            #expect(window.makeFirstResponder(list))
+            try await Task.sleep(for: .milliseconds(200))
+            model.showLibrary(.archive)
+            defer { model.hideLibrary() }
+            try await Self.waitUntil("the search has the keyboard") { searches() }
+            for section in [LibrarySection.downloads, .archive] {
+                model.showLibrary(section)
+                try await Task.sleep(for: .milliseconds(500))
+                #expect(model.library.isOpen)
+                #expect(searches())
+            }
+            // Given it anyway, the list's selection changes nothing.
+            window.makeFirstResponder(list)
+            list.deselectAll(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.library.isOpen)
+            #expect(!list.acceptsFirstResponder, "AppKit doesn't offer it the keyboard")
+            model.hideLibrary()
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(list.acceptsFirstResponder, "It takes the keyboard again")
+        }
+    }
+
     /// The shown page's frame in window coordinates.
     private static func pageFrame(in window: NSWindow) -> CGRect? {
         func find(_ view: NSView) -> NSView? {
