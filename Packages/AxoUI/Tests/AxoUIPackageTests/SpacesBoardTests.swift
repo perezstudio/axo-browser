@@ -51,7 +51,58 @@ struct SpacesBoardTests {
         #expect(model.moveSpace(UUID(), to: 0) == nil)
     }
 
+    /// Reads of the Spaces while moves are being saved keep the order they come to.
+    @Test func readsMidMoveKeepTheNewOrder() async throws {
+        let (model, _) = try await makeModel(["B", "C"])
+        let ids = model.spaces.map(\.id)
+        let save = try #require(model.moveSpace(ids[2], to: 0))
+        try await model.refreshSpaces()
+        #expect(model.spaces.map(\.id) == [ids[2], ids[0], ids[1]])
+        await save.value
+        #expect(model.spaceMoves.count == 0)
+
+        // One that arrived meanwhile keeps its place; a deleted one is gone.
+        let spaces = model.spaces
+        let mixed = BrowserModel.spaces(spaces, inOrder: [spaces[2].id, UUID(), spaces[0].id])
+        #expect(mixed.map(\.id) == [spaces[2].id, spaces[1].id, spaces[0].id])
+    }
+
+    @Test func aDragEndsWhenTheSpacesChange() {
+        let ids = (0..<3).map { _ in UUID() }
+        let drag = BoardDrag(step: 100)
+        drag.move(ids[0], by: 120, in: ids)
+        #expect(ids.map(drag.offset(of:)) == [120, -100, 0])
+        drag.ordersChanged(to: ids)
+        #expect(drag.spaceID == ids[0], "Nothing changed")
+
+        // The dragged Space's neighbor is deleted: everything goes back, and the rest of the
+        // drag does nothing.
+        let left = [ids[0], ids[2]]
+        drag.ordersChanged(to: left)
+        #expect(left.map(drag.offset(of:)) == [0, 0])
+        drag.move(ids[0], by: 150, in: left)
+        #expect(drag.spaceID == nil && drag.drop() == nil)
+
+        // The next one works.
+        drag.gestureEnded()
+        drag.move(ids[0], by: 150, in: left)
+        let drop = drag.drop()
+        #expect(drop?.id == ids[0] && drop?.index == 1)
+        #expect(drag.spaceID == nil && drag.offset(of: ids[0]) == 0)
+    }
+
     // MARK: Going to tabs
+
+    @Test func aSplitOpensOnItsLastFocusedPane() async throws {
+        let (model, _) = try await makeModel([])
+        let split = UUID(), space = UUID()
+        let panes = ["a", "b"].map { AxoCore.Tab(spaceID: space, url: url($0), title: $0, sortKey: $0, splitID: split) }
+        #expect(model.boardPane(of: panes, row: panes[0]).id == panes[0].id)
+        model.focusedPaneBySplit[split] = panes[1].id
+        #expect(model.boardPane(of: panes, row: panes[0]).id == panes[1].id)
+        model.focusedPaneBySplit[split] = UUID()
+        #expect(model.boardPane(of: panes, row: panes[0]).id == panes[0].id, "Closed since")
+    }
 
     @Test func aTabOfAnotherSpaceOpensThere() async throws {
         let (model, _) = try await makeModel([])
@@ -77,10 +128,11 @@ struct SpacesBoardTests {
         let (model, _) = try await makeModel([])
         let home = try #require(model.space).id
         await model.openTab(url: url("a"))
-        let first = model.selectedTabID
+        await model.openTab(url: url("b"))
+        let last = model.selectedTabID
         await model.createSpace(name: "Second")
         await model.openFromBoard(UUID(), in: home)
-        #expect(model.space?.id == home && model.selectedTabID == first)
+        #expect(model.space?.id == home && model.selectedTabID == last)
     }
 
     @Test func aSpacesNameGoesThereAndTheShownOnesClosesTheLibrary() async throws {
@@ -112,13 +164,38 @@ struct SpacesBoardTests {
         let (model, _) = try await makeModel(["Second"])
         let home = model.spaces[0]
         let theme = SpaceTheme(colors: [ThemeColor(red: 0.2, green: 0.4, blue: 0.8)])
-        #expect(model.boardTheme(of: home) == nil)
+        #expect(model.sidebarTheme(of: home) == nil)
         model.beginEditingTheme(for: home.id, in: .board)
         model.previewTheme(theme)
-        #expect(model.boardTheme(of: home) == theme)
-        #expect(model.boardTheme(of: model.spaces[1]) == nil)
+        #expect(model.sidebarTheme(of: home) == theme)
+        #expect(model.sidebarTheme(of: model.spaces[1]) == nil)
         model.closeThemeEditor(save: false)
-        #expect(model.boardTheme(of: home) == nil)
+        #expect(model.sidebarTheme(of: home) == nil)
+    }
+
+    @Test func theBoardsThemeEditorIsLostWithItsColumn() async throws {
+        let (model, _) = try await makeModel(["Second"])
+        let home = model.spaces[0].id
+        model.showLibrary(.spaces)
+        model.beginEditingTheme(for: home, in: .board)
+        #expect(!model.hasLostBoardThemeEditor)
+        model.showLibrary(.archive)
+        #expect(model.hasLostBoardThemeEditor)
+        model.showLibrary(.spaces)
+        #expect(!model.hasLostBoardThemeEditor)
+        await model.deleteSpace(home)
+        #expect(model.hasLostBoardThemeEditor)
+        model.closeThemeEditor(save: true)
+        #expect(model.themeEditing == nil)
+    }
+
+    /// Deleting the shown Space from its column leaves the board open on the others.
+    @Test func deletingTheShownSpaceKeepsTheBoard() async throws {
+        let (model, _) = try await makeModel(["Second"])
+        let shown = try #require(model.space).id
+        model.showLibrary(.spaces)
+        await model.deleteSpace(shown)
+        #expect(model.space?.id != shown && model.library.isOpen)
     }
 
     #if os(macOS)

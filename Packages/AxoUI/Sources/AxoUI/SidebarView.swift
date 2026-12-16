@@ -375,7 +375,8 @@ struct SpaceMenuItems: View {
 
     var body: some View {
         // From the keyboard too (Full Keyboard Access), not only a click on the name.
-        if space.id == model.space?.id, !model.pinnedTree.isEmpty {
+        // The Library's board always shows them.
+        if themePlacement != .board, space.id == model.space?.id, !model.pinnedTree.isEmpty {
             let isCollapsed = model.isPinnedCollapsed(space.id)
             Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") { model.togglePinnedCollapsed(space.id) }
             Divider()

@@ -41,6 +41,23 @@ struct LibraryLayer: View {
     }
 }
 
+/// Keeps popovers and the Library apart, in every layout: one that hangs from what the Library
+/// covers closes it, and the board's theme editor closes with its column.
+struct LibraryPopovers: ViewModifier {
+    let model: BrowserModel
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: FloatingSidebar.hangsFromSidebar(model)) {
+                if FloatingSidebar.hangsFromSidebar(model) { model.hideLibrary(focusingPage: false) }
+            }
+            // As a click outside it does, keeping what the person chose.
+            .onChange(of: model.hasLostBoardThemeEditor) {
+                if model.hasLostBoardThemeEditor { model.closeThemeEditor(save: true) }
+            }
+    }
+}
+
 /// Opens the Library from the left of the sidebar's footer, with the navigation bar in the
 /// sidebar: a box in a glass circle like the footer's others, tinted while downloads run. The
 /// Library's back button takes its place.

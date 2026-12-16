@@ -28,6 +28,71 @@ nonisolated struct BoardReorder: Equatable {
     }
 }
 
+/// A drag of one of the board's columns. Only what moves reads it (``BoardColumnMotion``), so a
+/// drag redraws no columns.
+@Observable
+final class BoardDrag {
+    /// The column being dragged.
+    private(set) var spaceID: Space.ID?
+    private(set) var translation: CGFloat = 0
+    /// The columns' order as the drag began, which it ends with if it changes.
+    @ObservationIgnored private var order: [Space.ID] = []
+    /// The rest of a drag that was cancelled does nothing.
+    @ObservationIgnored private var isCancelled = false
+    /// From one column's start to the next one's.
+    let step: CGFloat
+
+    init(step: CGFloat) { self.step = step }
+
+    /// Follows the pointer, starting a drag if there's none.
+    func move(_ id: Space.ID, by translation: CGFloat, in order: [Space.ID]) {
+        guard !isCancelled, order.contains(id) else { return }
+        if spaceID != id {
+            spaceID = id
+            self.order = order
+        }
+        self.translation = translation
+    }
+
+    /// Ends the drag, returning the place to move its Space to.
+    func drop() -> (id: Space.ID, index: Int)? {
+        defer { reset() }
+        guard let spaceID, let reorder else { return nil }
+        return (spaceID, reorder.target)
+    }
+
+    /// The Spaces changed: their places aren't the drag's anymore, so the columns go back and the
+    /// rest of the drag does nothing.
+    func ordersChanged(to order: [Space.ID]) {
+        guard spaceID != nil, order != self.order else { return }
+        reset()
+        isCancelled = true
+    }
+
+    /// The gesture is over, however it ended.
+    func gestureEnded() {
+        reset()
+        isCancelled = false
+    }
+
+    private func reset() {
+        if spaceID != nil { spaceID = nil }
+        if translation != 0 { translation = 0 }
+        order = []
+    }
+
+    private var reorder: BoardReorder? {
+        guard let spaceID, let index = order.firstIndex(of: spaceID) else { return nil }
+        return BoardReorder(index: index, count: order.count, step: step, translation: translation)
+    }
+
+    /// How far a Space's column is moved.
+    func offset(of id: Space.ID) -> CGFloat {
+        guard let reorder, let index = order.firstIndex(of: id) else { return 0 }
+        return reorder.offset(of: index)
+    }
+}
+
 extension BrowserModel {
     /// Every Space's rows for the Library's board, in order: the shown Space's live ones, and
     /// the others' kept ones.
@@ -35,28 +100,37 @@ extension BrowserModel {
         spaces.map { ($0, $0.id == space?.id ? shownSpaceRows : spacePreviews[$0.id]) }
     }
 
-    /// A Space's theme as the board draws it: the editor's draft while it's being edited.
-    func boardTheme(of space: Space) -> SpaceTheme? {
-        if let editing = themeEditing, editing.spaceID == space.id { return editing.draft }
-        return space.theme
+    /// Whether the board's theme editor is open with its column gone: the Library closed or
+    /// shows another section, or the Space was deleted.
+    var hasLostBoardThemeEditor: Bool {
+        guard let editing = themeEditing, editing.isOpen, editing.placement == .board else { return false }
+        return !library.isOpen || library.section != .spaces || !spaces.contains { $0.id == editing.spaceID }
     }
 
     /// Goes to a tab from the board, in its own Space, closing the Library.
     func openFromBoard(_ tabID: AxoCore.Tab.ID, in spaceID: Space.ID) async {
         if space?.id != spaceID {
-            // The Space opens on it, not on the tab it showed last.
+            // The Space opens on it, not on the tab it showed last, unless it was closed
+            // meanwhile.
+            let isThere = (try? await store.tabs(in: spaceID))?.contains { $0.id == tabID } ?? false
             let last = selectedTabBySpace[spaceID]
-            selectedTabBySpace[spaceID] = tabID
+            if isThere { selectedTabBySpace[spaceID] = tabID }
             await selectSpace(spaceID)
             guard space?.id == spaceID else {
                 selectedTabBySpace[spaceID] = last
                 return
             }
         }
-        // Closed meanwhile: the Space shows what it shows.
         if selectedTabID != tabID, tabs.contains(where: { $0.id == tabID }) { select(tabID) }
         hideLibrary()
         focusPage()
+    }
+
+    /// The pane a split's row opens from the board: the one that last had focus, as from the
+    /// sidebar, or the row's own tab.
+    func boardPane(of panes: [AxoCore.Tab], row: AxoCore.Tab) -> AxoCore.Tab {
+        guard let splitID = row.splitID, let last = focusedPaneBySplit[splitID] else { return row }
+        return panes.first { $0.id == last } ?? row
     }
 
     /// Goes to a Space from the board, closing the Library.
@@ -83,15 +157,26 @@ extension BrowserModel {
         announce("Moved \(space.name) to position \(index + 1) of \(moved.count)")
         let anchor = index > 0 ? moved[index - 1].id : nil
         let last = spaceMoveTask
+        spaceMoves = (spaceMoves.count + 1, moved.map(\.id))
         let task = Task {
             // One at a time, in order: each is placed after its neighbor as it was then.
             await last?.value
             await moveSpace(spaceID, after: anchor)
-            // The saved order, also if saving failed.
+            spaceMoves.count -= 1
+            // The saved order, also if saving failed. Until the last move is saved, reads keep
+            // the order they come to.
             _ = try? await refreshSpaces()
         }
         spaceMoveTask = task
         return task
+    }
+
+    /// `spaces` with those in `order` in that order, and any others where they are.
+    static func spaces(_ spaces: [Space], inOrder order: [Space.ID]) -> [Space] {
+        let known = order.compactMap { id in spaces.first { $0.id == id } }
+        var next = known.makeIterator()
+        let ids = Set(known.map(\.id))
+        return spaces.map { ids.contains($0.id) ? next.next() ?? $0 : $0 }
     }
 }
 
@@ -102,9 +187,8 @@ extension BrowserModel {
 /// handle to another place, and + makes a new Space.
 struct SpacesBoard: View {
     let model: BrowserModel
-    @State private var drag: (id: Space.ID, reorder: BoardReorder)?
+    @State private var drag = BoardDrag(step: Self.columnWidth + Self.spacing)
     @State private var profiles: [Profile] = []
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let columnWidth: CGFloat = 250
     static let spacing: CGFloat = 12
@@ -115,14 +199,10 @@ struct SpacesBoard: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: Self.spacing) {
                     ForEach(Array(columns.enumerated()), id: \.element.space.id) { index, column in
-                        let isDragged = drag?.id == column.space.id
                         SpaceColumn(model: model, space: column.space, rows: column.rows, index: index, count: columns.count,
-                                    profiles: profiles, isDragged: isDragged, handle: handle(for: column.space.id, at: index, of: columns.count))
+                                    profiles: profiles, drag: drag)
                             .frame(width: Self.columnWidth)
-                            .offset(x: drag?.reorder.offset(of: index) ?? 0)
-                            // The dragged one stays with the pointer; the others slide.
-                            .animation(isDragged || reduceMotion ? nil : .spring(duration: 0.25, bounce: 0), value: drag?.reorder.target)
-                            .zIndex(isDragged ? 1 : 0)
+                            .modifier(BoardColumnMotion(drag: drag, spaceID: column.space.id))
                             .id(column.space.id)
                     }
                     Button { model.isCreatingSpace = true } label: { Label("New Space", axoSymbol: "plus") }
@@ -138,6 +218,7 @@ struct SpacesBoard: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onAppear { if let id = model.space?.id { scroller.scrollTo(id, anchor: .center) } }
         }
+        .onChange(of: model.spaces.map(\.id)) { _, order in drag.ordersChanged(to: order) }
         .task(id: model.spaces.map(\.profileID)) { profiles = await model.profiles() }
         // The other Spaces' rows, in case something changed them meanwhile.
         .task { await model.loadSpacePreviews() }
@@ -149,52 +230,81 @@ struct SpacesBoard: View {
         .accessibilityLabel("Spaces")
         .accessibilityIdentifier("spacesBoard")
     }
+}
 
-    private func handle(for id: Space.ID, at index: Int, of count: Int) -> some Gesture {
-        // In the window's coordinates: the handle moves with its column.
-        DragGesture(minimumDistance: 3, coordinateSpace: .global)
-            .onChanged { value in
-                var reorder = drag?.id == id ? drag!.reorder
-                    : BoardReorder(index: index, count: count, step: Self.columnWidth + Self.spacing)
-                reorder.translation = value.translation.width
-                drag = (id, reorder)
-            }
-            .onEnded { _ in
-                guard let reorder = drag?.reorder else { return }
-                // The columns take their new places and lose their offsets together, so only the
-                // dragged one moves, the rest of the way into its gap.
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0)) {
-                    drag = nil
-                    model.moveSpace(id, to: reorder.target)
-                }
-            }
+/// Moves a column while one is dragged: the dragged one stays with the pointer, the others slide.
+private struct BoardColumnMotion: ViewModifier {
+    let drag: BoardDrag
+    let spaceID: Space.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let isDragged = drag.spaceID == spaceID
+        let offset = drag.offset(of: spaceID)
+        content
+            .offset(x: offset)
+            .animation(isDragged || reduceMotion ? nil : .spring(duration: 0.25, bounce: 0), value: offset)
+            .zIndex(isDragged ? 1 : 0)
+    }
+}
+
+/// The handle a column is dragged by.
+private struct BoardHandle: View {
+    let model: BrowserModel
+    let spaceID: Space.ID
+    let drag: BoardDrag
+    /// Goes back to false however the gesture ends, also when it's cancelled.
+    @GestureState private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(axoSymbol: "arrow.up.and.down.and.arrow.left.and.right")
+            .frame(width: 28, height: 28)
+            .contentShape(.rect)
+            // In the window's coordinates: the handle moves with its column.
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($isDragging) { _, isDragging, _ in isDragging = true }
+                .onChanged { drag.move(spaceID, by: $0.translation.width, in: model.spaces.map(\.id)) }
+                .onEnded { _ in
+                    // The columns take their new places and lose their offsets together, so only
+                    // the dragged one moves, the rest of the way into its gap.
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0)) {
+                        if let drop = drag.drop() { model.moveSpace(drop.id, to: drop.index) }
+                    }
+                })
+            .onChange(of: isDragging) { if !isDragging { drag.gestureEnded() } }
+            .onDisappear { if drag.spaceID == spaceID { drag.gestureEnded() } }
+            .help("Drag to reorder")
+            // The menu's Move Left and Move Right do this without the pointer.
+            .accessibilityHidden(true)
     }
 }
 
 /// One Space on the board.
-private struct SpaceColumn<Handle: Gesture>: View {
+private struct SpaceColumn: View {
     let model: BrowserModel
     let space: Space
     let rows: SpaceSidebarPreview?
     let index: Int
     let count: Int
     let profiles: [Profile]
-    let isDragged: Bool
-    let handle: Handle
+    let drag: BoardDrag
     /// Folders opened or closed here, apart from the sidebar's own.
     @State private var toggledFolders: Set<Folder.ID> = []
     @Environment(\.windowColorScheme) private var windowColorScheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isShown: Bool { space.id == model.space?.id }
 
     var body: some View {
         let systemIsDark = (windowColorScheme ?? colorScheme) == .dark
         // Solid: the column lies on the window's theme, whose colors would show through.
-        let theme = model.boardTheme(of: space)?.resolved(
+        let theme = model.sidebarTheme(of: space)?.resolved(
             systemIsDark: systemIsDark, reduceTransparency: true, increaseContrast: contrast == .increased)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let isDragged = drag.spaceID == space.id
         VStack(spacing: 0) {
             header
             list
@@ -254,7 +364,7 @@ private struct SpaceColumn<Handle: Gesture>: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Edit Theme")
-            .accessibilityLabel("Edit Theme")
+            .accessibilityLabel("Edit Theme of \(space.name)")
             .accessibilityIdentifier("boardThemeButton")
             .modifier(ThemeEditorPopover(model: model, isPresented: isEditingTheme))
         }
@@ -296,7 +406,7 @@ private struct SpaceColumn<Handle: Gesture>: View {
             .frame(maxWidth: 90)
             .fixedSize(horizontal: true, vertical: false)
             .help("Profile: \(profile.name)")
-            .accessibilityLabel("Profile")
+            .accessibilityLabel("Profile of \(space.name)")
             .accessibilityValue(profile.name)
             .accessibilityIdentifier("boardProfileMenu")
         }
@@ -344,8 +454,7 @@ private struct SpaceColumn<Handle: Gesture>: View {
 
     private func row(_ tab: AxoCore.Tab, panes: [AxoCore.Tab]?, rows: SpaceSidebarPreview, depth: Int) -> some View {
         BoardTabRow(model: model, tab: tab, panes: panes, isShowing: isShown && rows.holdsSelection(tab.id), depth: depth) {
-            // A split opens on the pane that had the keyboard last, when that's one of its own.
-            let pane = panes?.first { $0.id == rows.selectedTabID } ?? tab
+            let pane = panes.map { model.boardPane(of: $0, row: tab) } ?? tab
             Task { await model.openFromBoard(pane.id, in: space.id) }
         }
     }
@@ -363,13 +472,7 @@ private struct SpaceColumn<Handle: Gesture>: View {
 
     private var footer: some View {
         HStack {
-            Image(axoSymbol: "arrow.up.and.down.and.arrow.left.and.right")
-                .frame(width: 28, height: 28)
-                .contentShape(.rect)
-                .gesture(handle)
-                .help("Drag to reorder")
-                // The menu's Move Left and Move Right do this without the pointer.
-                .accessibilityHidden(true)
+            BoardHandle(model: model, spaceID: space.id, drag: drag)
             Spacer()
             Menu {
                 moves
@@ -390,10 +493,14 @@ private struct SpaceColumn<Handle: Gesture>: View {
         .padding(6)
     }
 
+    private func move(to index: Int) {
+        withAnimation(reduceMotion ? nil : .default) { _ = model.moveSpace(space.id, to: index) }
+    }
+
     @ViewBuilder
     private var moves: some View {
-        if index > 0 { Button("Move Left") { withAnimation { _ = model.moveSpace(space.id, to: index - 1) } } }
-        if index < count - 1 { Button("Move Right") { withAnimation { _ = model.moveSpace(space.id, to: index + 1) } } }
+        if index > 0 { Button("Move Left") { move(to: index - 1) } }
+        if index < count - 1 { Button("Move Right") { move(to: index + 1) } }
     }
 }
 
@@ -459,6 +566,7 @@ private struct BoardTabRow: View {
 
     var body: some View {
         let title = (panes ?? [tab]).map(TabRow.displayTitle(for:)).joined(separator: " | ")
+        let addresses = (panes ?? [tab]).map(\.url.absoluteString)
         BoardRow(title: title, isShowing: isShowing, depth: depth, action: action) {
             if let favicon = model.favicon(for: tab) {
                 SiteIcon(image: favicon)
@@ -466,7 +574,10 @@ private struct BoardTabRow: View {
                 Image(axoSymbol: "globe").modifier(BoardIconColor())
             }
         }
+        // A long address (a `data:` page's) would fill the screen.
+        .help(([title] + addresses.map { String($0.prefix(200)) }).joined(separator: "\n"))
         .accessibilityLabel(title)
+        .accessibilityCustomContent(Text(panes == nil ? "Address" : "Addresses"), Text(verbatim: addresses.formatted(.list(type: .and))))
         .accessibilityAddTraits(isShowing ? .isSelected : [])
         .accessibilityIdentifier("boardTabRow")
     }

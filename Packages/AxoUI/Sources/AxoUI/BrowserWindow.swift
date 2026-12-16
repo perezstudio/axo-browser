@@ -197,6 +197,7 @@ public struct BrowserWindow: View {
         )) {
             SpaceThemeEditor(model: model)
         }
+        .modifier(LibraryPopovers(model: model))
         .environment(\.themeCanvas, themeCanvas)
         .environment(\.sidebarSwipe, sidebarSwipe)
         .modifier(SpacePagesFollower(model: model, pages: sidebarSwipe))
@@ -339,7 +340,6 @@ public struct BrowserWindow: View {
                 showDownloadsInLibrary()
                 // Above the page, the control bar shows Downloads, Site Settings, and the summary
                 // itself; the card isn't brought in there.
-                if FloatingSidebar.hangsFromSidebar(model) { model.hideLibrary(focusingPage: false) }
                 if FloatingSidebar.isHolding(model), floatsSidebar, !model.library.isOpen, navigationBarPlacement == .sidebar {
                     isSidebarFloating = true
                 } else {

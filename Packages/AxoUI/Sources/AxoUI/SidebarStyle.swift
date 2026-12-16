@@ -226,7 +226,10 @@ extension BrowserModel {
     /// The theme whose first color a Space goes by in the sidebar: the editor's draft while it's
     /// being edited, so what's drawn with it changes as the person edits.
     func sidebarTheme(of space: Space) -> SpaceTheme? {
-        space.id == self.space?.id ? shownTheme : space.theme
+        if space.id == self.space?.id { return shownTheme }
+        // Another Space's, edited from the Library's board.
+        if let themeEditing, themeEditing.spaceID == space.id { return themeEditing.draft }
+        return space.theme
     }
 
     /// The color a Space goes by in the sidebar: its theme's first (``sidebarTheme(of:)``), or

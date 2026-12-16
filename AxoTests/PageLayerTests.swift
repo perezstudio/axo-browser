@@ -590,7 +590,16 @@ struct PageLayerTests {
             model.isCreatingSpace = false
             try await Self.waitUntil("the sheet closes") { window.sheets.isEmpty }
             #expect(model.library.isOpen)
-            model.hideLibrary()
+            // The theme editor hangs from a column, so it goes with the board.
+            model.beginEditingTheme(for: try #require(model.space).id, in: .board)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(model.themeEditing?.isOpen == true)
+            model.showLibrary(.archive)
+            try await Self.waitUntil("the theme editor closes") { model.themeEditing == nil }
+            // Site Settings hangs from what the Library covers.
+            model.isShowingSiteSettings = true
+            try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
+            model.isShowingSiteSettings = false
         }
         await model.closeTab(tabID)
     }
