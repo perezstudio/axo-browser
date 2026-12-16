@@ -7,7 +7,6 @@ import SwiftUI
 /// The sidebar: the address bar, the Space's pinned tabs, and its other tabs.
 struct SidebarView: View {
     let model: BrowserModel
-    @State private var isShowingArchive = false
     @AppStorage(NavigationBarPlacement.storageKey) private var navigationBarPlacement = NavigationBarPlacement.sidebar
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     @AppStorage(AddressBarSettings.showsSidebarAddressBarKey) private var showsAddressBar = true
@@ -29,14 +28,10 @@ struct SidebarView: View {
         // The Space's list runs under the footer's inset, to the sidebar's bottom (its own
         // room at the end keeps the last rows clear of the footer, ``SpacePage``).
         .ignoresSafeArea(.container, edges: .bottom)
-        .modifier(BrowserSheets(model: model, isShowingArchive: $isShowingArchive))
+        .modifier(BrowserSheets(model: model))
         // Two-finger swipes over the favorites and tabs move between Spaces (not over the
         // address bar, which stays put).
-        .background { SidebarSwipeCatcher(model: model, state: swipe) }
-        // Initially too: the archive can be open from the other layout (tabs at the top) when
-        // the sidebar comes back.
-        .onChange(of: model.isShowingArchive, initial: true) { isShowingArchive = model.isShowingArchive }
-        .onChange(of: isShowingArchive) { if !isShowingArchive { model.isShowingArchive = false } }
+        .background { SidebarSwipeCatcher(model: model, state: swipe, opensLibrary: !isFloatingSidebar) }
         // Slide to the shown Space's page when it changes some other way (the keyboard, the
         // dots, the menu); after a swipe the pages are already there.
         .onChange(of: model.space?.id, initial: true) {
@@ -380,7 +375,8 @@ struct SpaceMenuItems: View {
 
     var body: some View {
         // From the keyboard too (Full Keyboard Access), not only a click on the name.
-        if space.id == model.space?.id, !model.pinnedTree.isEmpty {
+        // The Library's board always shows them.
+        if themePlacement != .board, space.id == model.space?.id, !model.pinnedTree.isEmpty {
             let isCollapsed = model.isPinnedCollapsed(space.id)
             Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") { model.togglePinnedCollapsed(space.id) }
             Divider()
@@ -510,7 +506,8 @@ struct SidebarTabRow: View {
         // A row that goes (its tab closed) may never say the pointer left.
         .onDisappear { model.endTabPreview(rowTabIDs) }
         // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
-        .sidebarRowBackground(isSelected: isSelected, isHovering: isHovering)
+        // While a new tab is being chosen, New Tab's row is the active one.
+        .sidebarRowBackground(isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering)
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
         // which redraws when it changes.
         .contextMenu { TabContextMenu(model: model, tab: tab, media: media) }

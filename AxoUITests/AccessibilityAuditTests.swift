@@ -430,6 +430,12 @@ final class AccessibilityAuditTests: XCTestCase {
         app.typeKey("a", modifierFlags: [.command, .shift])
         sleep(1)
         try audit(app, "archived tabs")
+        app.buttons["librarySection.downloads"].click()
+        sleep(1)
+        try audit(app, "library downloads")
+        app.buttons["librarySection.spaces"].click()
+        sleep(1)
+        try audit(app, "library spaces")
         app.typeKey(.escape, modifierFlags: [])
 
         app.typeKey("e", modifierFlags: [.command, .shift])

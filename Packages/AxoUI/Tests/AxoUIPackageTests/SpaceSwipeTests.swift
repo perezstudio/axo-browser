@@ -150,4 +150,22 @@ struct SpaceSwipeTests {
         #expect(place(1, offset: -50, profiles: [home, other]) == .init(), "Another profile's slide in with their page")
         #expect(place(0, offset: 0) == .init(), "At rest")
     }
+
+    /// Going back past the first Space opens the Library, where there is one.
+    @Test func theLibraryComesBeforeTheFirstSpace() {
+        let first = SpaceSwipe(index: 0, count: 3, opensLibrary: true)
+        #expect(first.canGoPrevious)
+        #expect(first.target(endingAt: 0.3) == SpaceSwipe.library)
+        #expect(first.target(endingAt: 0.1) == nil)
+        #expect(first.target(endingAt: -0.3) == 1)
+        #expect(first.offset(for: 0.5, width: 200) == 100, "It follows the fingers, with no resistance")
+        // Only from the first one.
+        #expect(SpaceSwipe(index: 1, count: 3, opensLibrary: true).target(endingAt: 0.3) == 0)
+        // With one Space there's nothing to switch to, but the Library is there.
+        #expect(SpaceSwipe.mayTrack(isBeginning: true, hasPreciseDeltas: true, spaceCount: 1, opensLibrary: true))
+        #expect(!SpaceSwipe.mayTrack(isBeginning: true, hasPreciseDeltas: true, spaceCount: 1))
+        let only = SpaceSwipe(index: 0, count: 1, opensLibrary: true)
+        #expect(only.target(endingAt: 0.3) == SpaceSwipe.library)
+        #expect(only.target(endingAt: -0.9) == nil)
+    }
 }

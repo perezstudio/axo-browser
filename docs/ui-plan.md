@@ -84,7 +84,7 @@ The board: Sidebar interactions. Each demo is a behavior to build, with the boar
 The boards: Floating command bar, Proposed 1.0 window.
 
 - [x] **Narrow results while typing (#122), ranking (#121), menu commands (#123).** In the order set earlier (#122, #121, #123). A typed address is learned for the page it commits, and menu items run once the page has focus back.
-- [ ] **Command bar as a native floating panel (#87).** The board's floating bar, in browser and mini windows.
+- [ ] **Command bar as a native floating panel (#87).** The board's floating bar, in browser and mini windows. First part done (December 2026): in browser windows it's a see-through panel of its own (`CommandPanel`), styled as Arc's, centered over the whole window, closing when anything else takes the keyboard. Left: mini windows, and what the field above the page does with suggestions.
 - [x] **History menus on Back and Forward (#112).** Right-click Back or Forward for a menu of the tab's earlier or later pages, nearest first, with their icons; hold the button (or use VoiceOver's Show History) for the same list in a popover. Chromium reads the page's `NavigationController` (API 38).
 - [x] **Google as the default search engine (#172).** Replace the DuckDuckGo placeholder in `AddressInput` with Google, keeping Bing and DuckDuckGo for the Search pane (#132) to offer (decision 6). Small; can go any time.
 
@@ -113,6 +113,11 @@ The boards: Settings, Extensions window, iCloud sync.
 
 The boards: Downloads and empty states, History and mini windows, First run, New Space and profile, Import from another browser, Error pages and warnings, Page full screen, File panels, Screen Time limits, Picture in Picture.
 
+- [ ] **The Library.** The area before the first Space, as in Arc, with only Downloads, Spaces, and History/Archived Tabs (asked for December 2026). Decided: a swipe right past the first Space or ⌃⌘L opens it; it opens on the section used last; archived tabs come from every Space, with a filter, and go back to their own; a box in the footer opens it, in place of the footer's Downloads button; the Archived Tabs sheet goes; no deleting history until #59. One PR per step:
+  - [x] The Library itself, with Downloads and Archived Tabs.
+  - [x] Spaces: a board of columns in each Space's colors; click a tab to go to it, drag columns to reorder, + for a new Space.
+  - [ ] History beside the archive (the current profile's, each page once, by day, with search), and downloads remembered after quitting (local only).
+  - [ ] Dragging tabs between Spaces on the board.
 - [ ] **Downloads and empty states, History and mini windows.** Check the built lists and mini windows against their boards; build the empty states with the Axo character in the Space's color. One PR per board.
 - [x] **First run (#175).** New: the welcome on Blush, Import (Arc found or nothing to import), Set up a Space, and one persistent glass card whose tint takes the Space's color, with the board's animations. No profile step; people start in Default.
 - [x] **New Space and New Profile (#176).** The + by the Space dots, File › New Space…, and Settings › Profiles, with the theme picker and the New Profile slide-in.

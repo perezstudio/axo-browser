@@ -103,6 +103,10 @@ struct SearchSuggestionModelTests {
         let pauses = pauses
         model.suggestionSleep = { _ in await pauses.wait() }
         await model.start()
+        // Read after launch, on a later turn: until then suggestions count as off, and what's typed
+        // sends nothing, so a test typing at once could wait for a request that never comes.
+        let started = model
+        try await waitUntil { started.allProfiles.contains { $0.id == started.space?.profileID } }
     }
 
     private var suggestions: [String] {

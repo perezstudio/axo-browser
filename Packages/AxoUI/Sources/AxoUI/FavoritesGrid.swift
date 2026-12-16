@@ -185,10 +185,11 @@ private struct FavoriteTile: View {
     var body: some View {
         let hasLeftHome = model.favoriteHasLeftHome(favorite)
         Button {
-            model.select(favorite.id)
+            model.clickFavorite(favorite.id, clickCount: SidebarClick.count(of: NSApp.currentEvent))
         } label: {
             FavoriteTileFace(favicon: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)),
-                             isSelected: isSelected, isHovering: isHovering, hasLeftHome: hasLeftHome)
+                             // While a new tab is being chosen, New Tab's row is the active one.
+                             isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering, hasLeftHome: hasLeftHome)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
@@ -197,6 +198,7 @@ private struct FavoriteTile: View {
         .accessibilityValue(hasLeftHome ? "Away from favorite page" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("favoriteTile")
+        .accessibilityAction(named: "Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
         .accessibilityAction(named: "Move Left") { Task { await model.moveFavorite(favorite.id, by: -1) } }
         .accessibilityAction(named: "Move Right") { Task { await model.moveFavorite(favorite.id, by: 1) } }
         .contextMenu {
@@ -228,6 +230,9 @@ struct FavoriteContextMenu: View {
     let isLive: Bool
 
     var body: some View {
+        // As a double-click on the tile does.
+        Button("Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
+            .disabled(!hasLeftHome)
         Button("Make This Page the Favorite") { Task { await model.setFavoriteHome(favorite.id) } }
             .disabled(!hasLeftHome)
         Button("Move to Pinned Tabs") { Task { await model.moveFavoriteToPinned(favorite.id) } }

@@ -106,18 +106,18 @@ public final class BrowserModel {
     public internal(set) var themeEditing: ThemeEditing?
     /// The live state of the selected tab's web view.
     public private(set) var selectedPage: WebTabState?
-    /// Whether Peek or the command bar covers the window's pages. Their link status labels hide
+    /// Whether Peek, the Library, or the command bar covers the window's pages. Their link status labels hide
     /// then: the cover takes the pointer, so the engine never says it left the link. An address
     /// edited in the sidebar covers nothing.
-    public var arePagesCovered: Bool { peek != nil || isFloatingSidebarShown || (isCommandBarVisible && !isAddressEditedInSidebar) }
+    public var arePagesCovered: Bool { peek != nil || isFloatingSidebarShown || library.isOpen || (isCommandBarVisible && !isAddressEditedInSidebar) }
     /// Incremented to ask the address field to take focus.
     public private(set) var addressFocusRequest = 0
     /// A problem worth telling the user about, such as the database failing to open.
     public var alertMessage: String?
     /// Whether the downloads list is open.
     public var isShowingDownloads = false
-    /// Whether the archived tabs list is open.
-    public var isShowingArchive = false
+    /// The Library, the area before the first Space (downloads and archived tabs).
+    public let library = LibraryState()
     /// Whether the New Space sheet is open.
     public var isCreatingSpace = false
     /// Whether Axo is the default browser, as of the last check. `nil` when there's no way to
@@ -125,6 +125,16 @@ public final class BrowserModel {
     public private(set) var isDefaultBrowser: Bool?
     /// Whether the command bar is showing.
     public private(set) var isCommandBarVisible = false
+    /// Closes the Mac's command bar panel at once, rather than on SwiftUI's next update, so what a
+    /// result does next finds the browser window key. Set while the panel is open.
+    @ObservationIgnored var closeCommandPanel: (() -> Void)?
+    /// Whether the command bar is choosing what a new tab opens (⌘T), not editing an address or
+    /// filling a split view. New Tab's row in the sidebar is the active one meanwhile, as in Arc.
+    var isChoosingNewTab: Bool {
+        isCommandBarVisible && commandBarEditedTabID == nil && pendingSplitAnchor == nil
+    }
+    /// Counts the times the command bar was opened.
+    private(set) var commandBarOpenCount = 0
     /// What's typed in the command bar.
     public private(set) var commandQuery = ""
     /// The tab whose address the command bar is editing (``editAddress()``), or `nil` when it's
@@ -236,8 +246,13 @@ public final class BrowserModel {
     @ObservationIgnored private var splitsObservationTask: Task<Void, Never>?
     /// The pane each split last had focused, so selecting the split's row returns to it.
     @ObservationIgnored var focusedPaneBySplit: [TabSplit.ID: AxoCore.Tab.ID] = [:]
+    /// The last Space dropped in a new place, being saved (``moveSpace(_:to:)``).
+    @ObservationIgnored var spaceMoveTask: Task<Void, Never>?
+    /// How many Space moves are being saved, and the order they come to, which reads of the
+    /// Spaces keep meanwhile.
+    @ObservationIgnored var spaceMoves: (count: Int, order: [Space.ID]) = (0, [])
     /// The tab each Space had selected, so switching back returns to it.
-    @ObservationIgnored private var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
+    @ObservationIgnored var selectedTabBySpace: [Space.ID: AxoCore.Tab.ID] = [:]
     /// The Space a switch is reading the records of, before showing it.
     @ObservationIgnored private(set) var spaceBeingShown: Space.ID?
     /// Every other Space's sidebar rows, kept ready for a swipe between Spaces (#84).
@@ -586,7 +601,7 @@ public final class BrowserModel {
         guard space == nil else { return }
         do {
             let first = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             let initial = spaces.first { $0.id == initialSpaceID } ?? first
             try await show(initial)
             let pending = pendingExternalURLs
@@ -669,7 +684,7 @@ public final class BrowserModel {
             let created = try await store.createSpace(name: name, profileID: profileID)
             if let icon { try await store.setSpaceAppearance(id: created.id, color: nil, icon: icon) }
             if let theme { try await store.setSpaceTheme(id: created.id, theme: theme) }
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             // Shown with its icon and theme, whose records are now in `spaces`.
             try await show(spaces.first { $0.id == created.id } ?? created)
         } catch {
@@ -681,7 +696,7 @@ public final class BrowserModel {
     public func renameSpace(_ id: Space.ID, to name: String) async {
         do {
             try await store.renameSpace(id: id, to: name)
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id { space = spaces.first { $0.id == id } }
         } catch {
             report(error, "Axo couldn't rename the Space.")
@@ -701,9 +716,9 @@ public final class BrowserModel {
                 onTabEvent?(.closed(tabID))
             }
             selectedTabBySpace[id] = nil
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
             if space?.id == id {
-                try await show(spaces[min(index, spaces.count - 1)])
+                try await show(spaces[min(index, spaces.count - 1)], leavingLibrary: false)
             }
             announce("Deleted \(name)")
         } catch {
@@ -736,9 +751,9 @@ public final class BrowserModel {
             target = first
         } else {
             target = try await store.bootstrap()
-            spaces = try await store.spaces()
+            spaces = inMovedOrder(try await store.spaces())
         }
-        try await show(target)
+        try await show(target, leavingLibrary: false)
         announce("Switched to \(target.name)")
     }
 
@@ -766,7 +781,7 @@ public final class BrowserModel {
         guard space?.id == fresh.id, space?.profileID == fresh.profileID, let selectedTabID,
               !tabs.contains(where: { $0.id == selectedTabID }),
               !favorites.contains(where: { $0.id == selectedTabID }) else { return }
-        select(visibleTabOrder.first)
+        select(visibleTabOrder.first, leavingLibrary: false)
     }
 
     /// Reads the Spaces and follows the shown one's changes, dropping a read that a newer one
@@ -778,7 +793,7 @@ public final class BrowserModel {
         let generation = spacesReadGeneration
         let fresh = try await store.spaces()
         guard generation == spacesReadGeneration else { return false }
-        spaces = fresh
+        spaces = inMovedOrder(fresh)
         endFirstRunIfSpacesChanged()
         try await followShownSpace()
         return true
@@ -788,7 +803,9 @@ public final class BrowserModel {
     /// records are read first and then shown together, with no suspension between, so the
     /// sidebar never draws the new Space with the old one's rows (its page slides in already
     /// filled, #84).
-    private func show(_ target: Space, selectingTab: Bool = true) async throws {
+    ///
+    /// `leavingLibrary` false keeps the Library open, when the window moves on by itself.
+    private func show(_ target: Space, selectingTab: Bool = true, leavingLibrary: Bool = true) async throws {
         hideTabPreview()
         // The old Space's list may never say its scrolling stopped once it's hidden.
         isSidebarScrolling = false
@@ -813,7 +830,7 @@ public final class BrowserModel {
             // when the Space it showed is gone too.
             spaceBeingShown = nil
             if space == nil, let first = spaces.first {
-                try await show(first)
+                try await show(first, leavingLibrary: leavingLibrary)
             } else {
                 try await followShownSpace()
             }
@@ -837,7 +854,7 @@ public final class BrowserModel {
         let remembered = selectedTabBySpace[target.id].flatMap { id in
             tabs.first { $0.id == id }?.id ?? favorites.first { $0.id == id }?.id
         }
-        select(selectingTab ? (remembered ?? tabs.first?.id) : nil)
+        select(selectingTab ? (remembered ?? tabs.first?.id) : nil, leavingLibrary: leavingLibrary)
         observeTabs(in: target.id)
         await loadSavedFavicons()
         onSpaceChange?(target.id)
@@ -906,7 +923,17 @@ public final class BrowserModel {
 
     /// Shows the tab with `id`, or nothing if `id` is `nil`.
     public func select(_ id: AxoCore.Tab.ID?) {
+        select(id, leavingLibrary: true)
+    }
+
+    /// ``select(_:)``, keeping the Library open with `leavingLibrary` false: when the window
+    /// shows another tab by itself, such as after deleting the shown Space from the board.
+    private func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
+        // The page chosen shows, not the Library beside it, and gets back the keyboard the
+        // Library took from it.
+        let leavesLibrary = leavingLibrary && library.isOpen
+        if leavingLibrary { hideLibrary(focusingPage: false) }
         // The connection's details and Site Settings are the tab being left's.
         if id != selectedTabID {
             isShowingConnectionInfo = false
@@ -934,6 +961,7 @@ public final class BrowserModel {
         if previous != id { onTabEvent?(.activated(id, previous: previous)) }
         rememberFocusedPane()
         activateSelectedTab()
+        if leavesLibrary { focusPage() }
     }
 
     /// Asks the pool for the selected tab's page, so its state is ready for the toolbar.
@@ -1009,6 +1037,8 @@ public final class BrowserModel {
     /// navigation bar in the sidebar, the window answers by opening the command bar to edit the
     /// address (``editAddress()``).
     public func focusAddressField() {
+        hideLibrary(focusingPage: false)
+        leaveCommandBar()
         addressFocusRequest += 1
     }
 
@@ -1573,7 +1603,7 @@ public final class BrowserModel {
             // The window's appearance, not the Space theme's the sidebar may have (#67).
             popover.appearance = window.effectiveAppearance
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        } else if let content = NSApp.keyWindow?.contentView {
+        } else if let content = NSApp.keyWindowUnderCommandBar?.contentView {
             let top = NSRect(x: content.bounds.maxX - 60, y: content.bounds.maxY - 1, width: 1, height: 1)
             popover.show(relativeTo: top, of: content, preferredEdge: .minY)
         }
@@ -1586,6 +1616,7 @@ public final class BrowserModel {
     public func showCommandBar() {
         refreshDefaultBrowserStatus()
         isCommandBarVisible = true
+        commandBarOpenCount += 1
         commandQuery = ""
         // Indexed on the first letter typed, not on every ⌘T or ⌘L.
         indexedMenuCommands = nil
@@ -1606,7 +1637,14 @@ public final class BrowserModel {
         pendingSplitAnchor = nil
         commandBarEditedTabID = nil
         isAddressEditedInSidebar = false
+        closeCommandPanel?()
         if wasVisible, focusingPage { focusPage() }
+    }
+
+    /// Closes the command bar for a field in the window that's about to take the keyboard, which
+    /// the bar's panel would keep. An address being edited in the sidebar stays.
+    private func leaveCommandBar() {
+        if isCommandBarVisible, !isAddressEditedInSidebar { hideCommandBar(focusingPage: false) }
     }
 
     /// Updates the query and its results: typed-text, tab, and action rows right away, then
@@ -1790,7 +1828,7 @@ public final class BrowserModel {
         case .newSpace: isCreatingSpace = true
         case .newFolder: beginNewFolder()
         case .reopenClosedTab: await reopenLastClosedTab()
-        case .showArchivedTabs: isShowingArchive = true
+        case .showArchivedTabs: showLibrary(.archive)
         case .showDownloads: isShowingDownloads = true
         case .pinTab: if let id = selectedTabID { await setPinned(true, tabID: id) }
         case .unpinTab: if let id = selectedTabID { await setPinned(false, tabID: id) }
@@ -1822,6 +1860,8 @@ public final class BrowserModel {
     /// Shows the find bar (or focuses it if it's already showing).
     public func showFindBar() {
         guard selectedTabID != nil else { return }
+        hideLibrary(focusingPage: false)
+        leaveCommandBar()
         isFindBarVisible = true
         findFocusRequest += 1
     }

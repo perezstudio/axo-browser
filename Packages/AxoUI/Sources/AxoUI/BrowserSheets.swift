@@ -2,18 +2,14 @@ import SwiftUI
 
 // Mac only; iPhone and iPad have their own chrome.
 #if os(macOS)
-/// The sheets the window's tabs present (the archive, extensions, import, folder and Space
+/// The sheets the window's tabs present (extensions, import, folder and Space
 /// names, a site's customization), in whichever layout shows the tabs: the sidebar's, or the
 /// tab bar's with tabs at the top (#136), which has no sidebar to present them.
 struct BrowserSheets: ViewModifier {
     let model: BrowserModel
-    @Binding var isShowingArchive: Bool
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $isShowingArchive) {
-                ArchivedTabsView(model: model).windowAppearance()
-            }
             .sheet(item: Binding(get: { model.pendingExtensionInstall }, set: { if $0 == nil { Task { await model.cancelExtensionInstall() } } })) { prompt in
                 ExtensionInstallSheet(model: model, prompt: prompt).windowAppearance()
             }

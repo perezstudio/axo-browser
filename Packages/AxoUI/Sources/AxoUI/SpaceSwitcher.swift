@@ -3,7 +3,7 @@ import SwiftUI
 
 // The Mac sidebar's footer; iPhone and iPad switch Spaces from a menu.
 #if os(macOS)
-/// The sidebar's footer: Downloads on the left (Settings, with the navigation bar above the
+/// The sidebar's footer: the Library on the left (Settings, with the navigation bar above the
 /// page, until #170 moves it there too), a dot for each Space in a glass capsule in the middle,
 /// and New Space on the right.
 struct SpaceSwitcher: View {
@@ -15,7 +15,7 @@ struct SpaceSwitcher: View {
             HStack(spacing: 8) {
                 if navigationBarPlacement == .sidebar {
                     // In Settings' place, which stays in the Axo menu (⌘,), as on the board (#67).
-                    FooterDownloadsButton(model: model)
+                    LibraryButton(model: model)
                 } else {
                     SettingsLink {
                         Label("Settings", axoSymbol: "gearshape")

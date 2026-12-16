@@ -37,6 +37,8 @@ extension BrowserModel {
     /// Opens `url` in Peek over the pinned tab `sourceID`, replacing any Peek already open.
     public func openPeek(_ url: URL, from sourceID: AxoCore.Tab.ID) {
         guard let space else { return }
+        // Never both: they share Esc, and the Library is drawn over Peek.
+        hideLibrary(focusingPage: false)
         if peek != nil { closePeek(focusingPage: false) }
         let tab = AxoCore.Tab(spaceID: space.id, url: url, sortKey: SortKey.initial)
         peek = Peek(tab: tab, sourceTabID: sourceID)

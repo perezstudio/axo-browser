@@ -228,7 +228,10 @@ extension BrowserModel {
     /// The theme whose first color a Space goes by in the sidebar: the editor's draft while it's
     /// being edited, so what's drawn with it changes as the person edits.
     func sidebarTheme(of space: Space) -> SpaceTheme? {
-        space.id == self.space?.id ? shownTheme : space.theme
+        if space.id == self.space?.id { return shownTheme }
+        // Another Space's, edited from the Library's board.
+        if let themeEditing, themeEditing.spaceID == space.id { return themeEditing.draft }
+        return space.theme
     }
 
     /// The color a Space goes by in the sidebar: its theme's first (``sidebarTheme(of:)``), or
@@ -375,13 +378,20 @@ struct SidebarCaretHider: NSViewRepresentable {
 /// view above it that has any, so it never reaches another list in the window, and sets them
 /// again whenever SwiftUI updates the list.
 struct ListHighlightRemover: NSViewRepresentable {
+    /// Whether the list gives up the keyboard and turns it down (AppKit's `refusesFirstResponder`; SwiftUI's
+    /// `disabled` doesn't reach the table).
+    var refusesKeyboard = false
+
     func makeNSView(context: Context) -> RemoverView { RemoverView() }
 
     func updateNSView(_ view: RemoverView, context: Context) {
+        view.refusesKeyboard = refusesKeyboard
         view.removeHighlights()
     }
 
     final class RemoverView: NSView {
+        var refusesKeyboard = false
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
@@ -400,8 +410,18 @@ struct ListHighlightRemover: NSViewRepresentable {
         @discardableResult
         func removeHighlights() -> Int {
             let tables = Self.nearestTables(from: self)
-            for table in tables where table.selectionHighlightStyle != .none {
-                table.selectionHighlightStyle = .none
+            for table in tables {
+                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                guard table.refusesFirstResponder != refusesKeyboard else { continue }
+                table.refusesFirstResponder = refusesKeyboard
+                // Refusing doesn't give up a keyboard it already has. On a later turn, not during
+                // SwiftUI's update, unless something else has taken it by then.
+                if refusesKeyboard {
+                    DispatchQueue.main.async { [weak table] in
+                        guard let table, table.refusesFirstResponder, let window = table.window, window.firstResponder === table else { return }
+                        window.makeFirstResponder(nil)
+                    }
+                }
             }
             return tables.count
         }
@@ -421,6 +441,18 @@ struct ListHighlightRemover: NSViewRepresentable {
             if let table = view as? NSTableView { return [table] }
             return view.subviews.flatMap(tables(in:))
         }
+    }
+}
+
+/// A Space's list without its own highlight, and without the keyboard while the Library covers it:
+/// otherwise it could take it from the Library's search, as a closed tab leaves it there and a
+/// section's own search goes away. A view of its own, so opening the Library doesn't build the
+/// Space's page again.
+struct SidebarListSettings: View {
+    let library: LibraryState
+
+    var body: some View {
+        ListHighlightRemover(refusesKeyboard: library.isOpen)
     }
 }
 
@@ -480,7 +512,7 @@ struct SidebarNewTabRow: View {
             .buttonStyle(.plain)
             .onHover { isOverContent = $0 }
         }
-        .sidebarRowBackground(isSelected: false, isHovering: isOverContent || isOverBackground,
+        .sidebarRowBackground(isSelected: model.isChoosingNewTab, isHovering: isOverContent || isOverBackground,
                               topInset: SidebarGroupDivider.height,
                               onTap: { model.beginNewTab() }, onHover: { isOverBackground = $0 })
         .selectionDisabled()

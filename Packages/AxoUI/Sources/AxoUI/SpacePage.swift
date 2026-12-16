@@ -36,7 +36,9 @@ struct SpacePage: View {
         List(selection: Binding(
             get: { isShown ? model.selectedSidebarItem : previewSelection },
             set: { item in
-                guard isShown else { return }
+                // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
+                // doing, and choosing a tab would close the Library.
+                guard isShown, !model.library.isOpen else { return }
                 model.selectSidebarItem(item)
                 // A click on a tab hands keyboard focus to its page, as in Arc, so typing and
                 // scrolling go there. Only a click: the arrow keys in a focused list, VoiceOver,
@@ -62,7 +64,7 @@ struct SpacePage: View {
         }
         // Rows draw Arc's soft highlight themselves (``SidebarRowBackground``), so the list's own
         // accent or gray highlight is turned off.
-        .background { ListHighlightRemover().accessibilityHidden(true) }
+        .background { SidebarListSettings(library: model.library).accessibilityHidden(true) }
         .background { LeftoverRowRemover(data: data, isCollapsed: model.isPinnedCollapsed(space.id)).accessibilityHidden(true) }
         // A right-click on the list's empty space (#81): New Tab and Reopen Closed Tab. A plain
         // menu, which rows' own menus override, since the innermost one wins; the list-wide
@@ -159,6 +161,14 @@ enum SidebarClick {
     /// Whether the event behind a selection change is a mouse click on the row.
     static func isClick(_ type: NSEvent.EventType?) -> Bool {
         type == .leftMouseDown || type == .leftMouseUp
+    }
+
+    /// Which click in a row `event` is (2 for a double-click's second), or `nil` when it isn't
+    /// a click (AppKit raises an exception when another event is asked) or isn't a new one: an
+    /// app's current event stays the last one, so a press from VoiceOver finds an older click.
+    static func count(of event: NSEvent?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int? {
+        guard let event, isClick(event.type), now - event.timestamp < 1 else { return nil }
+        return event.clickCount
     }
 }
 
