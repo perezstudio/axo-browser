@@ -78,6 +78,10 @@ struct PageLayerTests {
         try await Self.waitUntil("the field takes typing, with no click") {
             (panel.firstResponder as? NSTextView)?.isFieldEditor == true
         }
+        // Everything in it says what it is: the accessibility audit (UI tests only) fails on the
+        // view holding its content without this.
+        let content = try #require(panel.contentView)
+        #expect(content.accessibilityRole() == .group && content.accessibilityLabel() == "Command bar")
         let top = panel.frame.maxY
 
         // More rows make it taller, never moving the field.
@@ -606,6 +610,60 @@ struct PageLayerTests {
             model.isShowingSiteSettings = false
         }
         await model.closeTab(tabID)
+    }
+
+    /// SwiftUI can add an element with no role for a modifier's layer, such as one over the
+    /// address bar, which the accessibility audit (UI tests only) fails on every screen.
+    @Test func everyElementInTheWindowHasARole() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        if split.splitViewItems.first(where: { $0.behavior == .sidebar })?.isCollapsed == true { split.toggleSidebar(nil) }
+        // SwiftUI makes its accessibility elements only once something asks for them.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        var seen: Set<String> = []
+        func unknown(in object: Any?, depth: Int = 0) -> [String] {
+            guard depth < 40 else { return [] }
+            let role = value("accessibilityRole", of: object) as? String
+            if let identifier = value("accessibilityIdentifier", of: object) as? String { seen.insert(identifier) }
+            let own = role == NSAccessibility.Role.unknown.rawValue ? ["\((object as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero)"] : []
+            return own + (value("accessibilityChildren", of: object) as? [Any] ?? []).flatMap { unknown(in: $0, depth: depth + 1) }
+        }
+        for section in [nil, LibrarySection.downloads, .archive] {
+            if let section { model.showLibrary(section) }
+            let expected = section == nil ? "sidebarAddressBar" : "librarySearchField"
+            try await Self.waitUntil("\(expected) is in the tree") {
+                seen = []
+                _ = unknown(in: window)
+                return seen.contains(expected)
+            }
+            #expect(unknown(in: window).isEmpty, "With \(section?.rawValue ?? "the sidebar")")
+            #expect(section == nil || !seen.contains("sidebarAddressBar"), "The Library hides the sidebar")
+        }
+        model.hideLibrary()
+    }
+
+    /// Closing a tab hands the keyboard to the next page a moment later; the Library opened in
+    /// that moment keeps it, so what's typed searches.
+    @Test func theLibrarysSearchKeepsTheKeyboardFromAPageAboutToTakeIt() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Layer</title>")))
+        model.focusPage()
+        try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
+        model.focusPage()
+        model.showLibrary(.archive)
+        defer { model.hideLibrary() }
+        // Long enough for the page to have taken it.
+        try await Task.sleep(for: .milliseconds(500))
+        try await Self.waitUntil("the search field has the keyboard") {
+            (window.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
     }
 
     /// A real double-click on a favorite's tile takes its page back to the favorite's address, and

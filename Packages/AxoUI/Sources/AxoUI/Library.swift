@@ -211,6 +211,8 @@ extension BrowserModel {
         isShowingConnectionInfo = false
         isShowingSummary = false
         // The pages beside it no longer get what's typed.
+        // Nor does one about to get it, such as after closing a tab, take it from the search field.
+        pageFocusTask?.cancel()
         shownPageIDs.forEach(resignPageFocus)
         announce("Library, \(library.section.title)")
     }

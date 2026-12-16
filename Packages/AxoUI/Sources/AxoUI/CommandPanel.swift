@@ -197,6 +197,8 @@ struct CommandPanelPresenter: NSViewRepresentable {
             // The panel's size is worked out here, not by SwiftUI.
             content.sizingOptions = []
             content.safeAreaRegions = []
+            // Its own element to accessibility, around the bar's.
+            content.setAccessibilityLabel("Command bar")
             panel.contentView = content
             self.panel = panel
             place()
