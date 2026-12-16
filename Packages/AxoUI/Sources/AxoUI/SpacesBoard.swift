@@ -458,6 +458,9 @@ private struct SpaceColumn: View {
                 }
             }
             .padding(.horizontal, SidebarFill.rowInset)
+            // A lazy stack gets an element of its own, which needs a name.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Tabs in \(space.name)")
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity)
