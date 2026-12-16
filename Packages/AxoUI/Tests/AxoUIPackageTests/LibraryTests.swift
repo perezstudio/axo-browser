@@ -192,6 +192,50 @@ struct LibraryTests {
         #expect(groups.map(\.tabs.count) == [2, 1, 1, 1, 1, 1])
     }
 
+    // MARK: History
+
+    /// The archive and history share a place in the rail, which goes back to the one used last.
+    @Test func historySharesTheArchivesPlace() {
+        let library = LibraryState()
+        library.animates = { false }
+        library.choosePlace(of: .archive)
+        #expect(library.section == .archive)
+        library.choose(.history)
+        #expect(library.isInPlace(of: .archive) && !library.isInPlace(of: .downloads))
+        library.choosePlace(of: .downloads)
+        #expect(library.section == .downloads && !library.isInPlace(of: .archive))
+        library.choosePlace(of: .archive)
+        #expect(library.section == .history)
+        #expect(LibrarySection.rail.map(\.railTitle) == ["Downloads", "Spaces", "History"])
+    }
+
+    @Test func openingAPageFromHistoryOpensATab() async throws {
+        let (model, _) = try await makeModel()
+        await model.openTab(url: url("a"))
+        let count = model.tabs.count
+        model.showLibrary(.history)
+        #expect(model.library.isOpen && model.library.section == .history)
+        let requests = model.pageFocusRequestCount
+        await model.openFromHistory(HistoryItem(profileID: UUID(), url: url("old"), title: "Old", visitCount: 1, lastVisitedAt: Date()))
+        #expect(model.tabs.count == count + 1 && model.selectedTab?.url == url("old"))
+        #expect(!model.library.isOpen && model.pageFocusRequestCount > requests)
+    }
+
+    @Test func historyIsGroupedByDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        func page(_ date: String) throws -> HistoryItem {
+            HistoryItem(profileID: UUID(), url: url("x"), title: "", visitCount: 1, lastVisitedAt: try Date(date, strategy: .iso8601))
+        }
+        // One ahead of now, from a clock set back, then back through the days.
+        let dates = ["2026-12-15T10:00:00Z", "2026-12-15T00:10:00Z", "2026-12-14T23:50:00Z", "2026-12-12T12:00:00Z",
+                     "2026-12-12T08:00:00Z", "2025-12-15T12:00:00Z"]
+        let days = HistoryDay.days(of: try dates.map(page), now: try Date("2026-12-15T09:00:00Z", strategy: .iso8601),
+                                   calendar: calendar, locale: Locale(identifier: "en_US"))
+        #expect(days.map(\.title) == ["Today", "Yesterday", "Saturday, December 12", "Monday, December 15, 2025"])
+        #expect(days.map(\.pages.count) == [2, 1, 2, 1])
+    }
+
     @Test func downloadsAreFoundByNameAndSite() {
         let texts = ["Café menu.pdf", "files.example.com"]
         #expect(LibrarySearch.matches("", in: texts))

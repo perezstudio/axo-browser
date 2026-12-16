@@ -452,6 +452,7 @@ public final class BrowserModel {
             self?.saveFavicon(data, for: pageURL, tabID: tabID)
         }
         prompts.onChange = { [weak self] prompt in self?.currentPrompt = prompt }
+        library.onLeaveBoard = { [weak self] in self?.closeLostBoardThemeEditor() }
         pool.permissionStore = SitePermissionAdapter(store: store.sitePermissions)
         pool.downloads.onEnd = { [weak self] item in
             switch item.state {
@@ -1596,6 +1597,11 @@ public final class BrowserModel {
     // MARK: Extensions
 
     #if os(macOS)
+    /// The window an extension's popup shows in when its button isn't on screen. Tests whose
+    /// model has no window of its own set it to none: a popover in another model's window closes
+    /// whatever popover is open there.
+    @ObservationIgnored public var extensionPopupWindow: () -> NSWindow? = { NSApp.keyWindowUnderCommandBar }
+
     /// Shows an extension's popup under its toolbar button (or the window's top edge if the
     /// button isn't on screen).
     public func presentExtensionPopup(_ popover: NSPopover, extensionID: String) {
@@ -1603,7 +1609,7 @@ public final class BrowserModel {
             // The window's appearance, not the Space theme's the sidebar may have (#67).
             popover.appearance = window.effectiveAppearance
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        } else if let content = NSApp.keyWindowUnderCommandBar?.contentView {
+        } else if let content = extensionPopupWindow()?.contentView {
             let top = NSRect(x: content.bounds.maxX - 60, y: content.bounds.maxY - 1, width: 1, height: 1)
             popover.show(relativeTo: top, of: content, preferredEdge: .minY)
         }
@@ -1804,7 +1810,8 @@ public final class BrowserModel {
             #if os(macOS)
             case .printPage: selectedTabID != nil
             #else
-            case .printPage: false
+            // The Library is the Mac's only.
+            case .printPage, .showArchivedTabs, .showHistory: false
             #endif
             case .makeDefaultBrowser: isDefaultBrowser == false
             case .importBrowserData: browserImporter != nil
@@ -1829,6 +1836,7 @@ public final class BrowserModel {
         case .newFolder: beginNewFolder()
         case .reopenClosedTab: await reopenLastClosedTab()
         case .showArchivedTabs: showLibrary(.archive)
+        case .showHistory: showLibrary(.history)
         case .showDownloads: isShowingDownloads = true
         case .pinTab: if let id = selectedTabID { await setPinned(true, tabID: id) }
         case .unpinTab: if let id = selectedTabID { await setPinned(false, tabID: id) }
@@ -1965,7 +1973,12 @@ public final class BrowserModel {
         let homeKeys = allTabs.filter { $0.homeURL != nil }.map(\.id).map(Favicon.homeKey(for:))
             + allFavorites.map(\.id).map(Favicon.homeKey(for:))
         let urls = allTabs.map(\.url) + allTabs.compactMap(\.homeURL) + allFavorites.map(\.url)
-        let hosts = Set(urls.compactMap(Favicon.key(for:)) + homeKeys).subtracting(lookedUpFaviconHosts)
+        await loadSavedFavicons(forKeys: urls.compactMap(Favicon.key(for:)) + homeKeys)
+    }
+
+    /// Reads the saved icons of hosts (``Favicon/key(for:)``) that don't have one yet.
+    func loadSavedFavicons(forKeys keys: [String]) async {
+        let hosts = Set(keys).subtracting(lookedUpFaviconHosts)
         guard !hosts.isEmpty else { return }
         do {
             for (host, data) in try await store.favicons(forHosts: hosts) where favicons[host] == nil {

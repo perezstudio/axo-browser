@@ -39,8 +39,12 @@ struct ChromiumExtensionBridgeTests {
         store = try TabStore.makeInMemory()
         model = BrowserModel(store: store, pool: WebViewPool(engine: engine))
         model.announce = { _ in }
+        // The host's window is PageLayerTests', which run meanwhile: a popup there would close
+        // their popovers.
+        model.extensionPopupWindow = { nil }
         await model.start()
         bridge = ChromiumExtensionBridge(model: model, engine: engine, store: store)
+        bridge.bringDevToolsForward = { $0.orderFront(nil) }
         profileID = try #require(model.space?.profileID)
     }
 
@@ -313,6 +317,8 @@ struct ChromiumExtensionBridgeTests {
         let controller = try #require(bridge.devToolsWindows.first)
         defer { controller.window.close() }
         #expect(controller.window.title == "DevTools - example.com/")
+        #expect(controller.window.isVisible)
+        #expect(!controller.window.isKeyWindow, "Never takes the keyboard from the window other tests use")
         #expect(devTools.view.superview === controller.window.contentView)
         #expect(devTools.view.frame == controller.window.contentView?.bounds)
         devTools.title = "DevTools - example.com/next"
@@ -436,21 +442,17 @@ struct ChromiumExtensionBridgeTests {
         let profile = try #require(FakeProfile.made[profileID])
         let request = try #require(profile.onExtensionPopupRequest)
 
-        // Loaded, and shown. The popover is real, so on a Mac with a window to show it in (the
-        // CI runner) AppKit may report it showing before the test does; the order of loading
-        // and showing is checked on PopupFocus itself (popupFocusWaitsForBoth).
+        // Loaded, then shown. The popover is real but has no window to show in, so the test
+        // reports it showing.
         let loadedFirst = FakeExtensionPopup(extensionIdentifier: "bitwarden")
         request(loadedFirst)
         let first = try #require(bridge.popups["bitwarden"])
         #expect(first.popover.delegate === first.closer, "The popover reports showing to the closer")
         loadedFirst.onLoad?()
-        // Focused on loading only if the popover has already shown, and exactly once.
-        let shownAlready = first.popover.isShown
-        #expect(loadedFirst.focusCount == (shownAlready ? 1 : 0), "Not before the popover shows")
-        if !shownAlready {
-            first.closer.popoverDidShow(Notification(name: NSPopover.didShowNotification))
-            #expect(loadedFirst.focusCount == 1)
-        }
+        #expect(!first.popover.isShown, "Never in the window other tests use")
+        #expect(loadedFirst.focusCount == 0, "Not before the popover shows")
+        first.closer.popoverDidShow(Notification(name: NSPopover.didShowNotification))
+        #expect(loadedFirst.focusCount == 1)
 
         // Shown first, then loaded.
         let shownFirst = FakeExtensionPopup(extensionIdentifier: "onepassword")

@@ -146,7 +146,7 @@ struct ControlBar: View {
                     .frame(width: 28, height: 28)
                     .contentShape(.rect)
             }
-            if !model.pool.downloads.items.isEmpty || model.isShowingDownloads {
+            if model.pool.downloads.items.contains(where: { !$0.isFromEarlierLaunch }) || model.isShowingDownloads {
                 DownloadsButton(model: model)
                     .modifier(SidebarGlassButtonStyle())
             }

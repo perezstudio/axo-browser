@@ -110,6 +110,9 @@ public struct BrowserCommands: Commands {
             Button("Show Archived Tabs") { model?.showLibrary(.archive) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model == nil)
+            Button("Show History") { model?.showLibrary(.history) }
+                .keyboardShortcut("y")
+                .disabled(model == nil)
             // In the Library with the navigation bar in the sidebar, or a list above the page.
             Button(model?.isShowingDownloads == true || isLibraryOnDownloads ? "Hide Downloads" : "Show Downloads") {
                 if isLibraryOnDownloads { model?.hideLibrary() } else { model?.isShowingDownloads.toggle() }

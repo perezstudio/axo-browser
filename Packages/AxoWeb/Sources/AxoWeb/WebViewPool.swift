@@ -939,7 +939,7 @@ extension WebViewPool: WebEngineDelegate {
     }
 
     public func engine(_ engine: any WebEngine, didStartDownloadFrom sourceURL: URL?, profileID: Profile.ID, cancel: @escaping @MainActor () -> Void) -> DownloadItem {
-        downloads.begin(sourceURL: sourceURL, sourceTabID: nil, cancel: cancel)
+        downloads.begin(sourceURL: sourceURL, sourceTabID: nil, profileID: profileID, cancel: cancel)
     }
 
     public func engine(_ engine: any WebEngine, didOpenPopupWindowWith page: any EnginePage, size: CGSize, profileID: Profile.ID) {

@@ -120,6 +120,12 @@ extension BrowserModel {
         return !library.isOpen || library.section != .spaces || !spaces.contains { $0.id == editing.spaceID }
     }
 
+    /// Closes the board's theme editor once its column is gone, as a click outside it does,
+    /// keeping what the person chose.
+    func closeLostBoardThemeEditor() {
+        if hasLostBoardThemeEditor { closeThemeEditor(save: true) }
+    }
+
     /// Goes to a tab from the board, in its own Space, closing the Library.
     func openFromBoard(_ tabID: AxoCore.Tab.ID, in spaceID: Space.ID) async {
         if space?.id != spaceID {

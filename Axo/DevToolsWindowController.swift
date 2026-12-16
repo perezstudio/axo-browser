@@ -66,13 +66,18 @@ final class DevToolsWindowController: NSObject, NSWindowDelegate {
             self?.handleUnusedKey(event) ?? false
         }
         devTools.onActivate = { [weak self] in
-            self?.window.makeKeyAndOrderFront(nil)
+            guard let self else { return }
+            bringForward(window)
         }
     }
 
+    /// Puts the window in front with the keyboard. Unit tests show it without taking the keyboard:
+    /// another suite's popover in the browser window closes when its window stops being key.
+    var bringForward: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+
     /// Brings the window to the front, with DevTools taking the keyboard.
     func show() {
-        window.makeKeyAndOrderFront(nil)
+        bringForward(window)
         devTools.focus()
     }
 

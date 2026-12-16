@@ -2009,6 +2009,25 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
+    /// ⌘Y opens the Library on history, which shares a place in the rail with the archive. Test
+    /// pages aren't on the web, so it's empty.
+    @MainActor
+    func testLibraryHistorySharesTheArchivesPlace() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
+        app.typeKey("y", modifierFlags: .command)
+        let field = app.textFields["librarySearchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.label, "Search History")
+        XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
+
+        app.descendants(matching: .any)["libraryPastPicker"].radioButtons["Archived Tabs"].click()
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "label == 'Search Archived Tabs'")).firstMatch.waitForExistence(timeout: 5))
+        let place = app.buttons["librarySection.archive"]
+        XCTAssertEqual(place.label, "History")
+        XCTAssertTrue(place.isSelected)
+    }
+
     /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, and
     /// a column moves from its menu and by its handle.
     @MainActor
