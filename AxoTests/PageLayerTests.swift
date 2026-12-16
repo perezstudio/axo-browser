@@ -634,55 +634,66 @@ struct PageLayerTests {
             try await Task.sleep(for: .milliseconds(delay))
             model.hideLibrary()
             await model.openTab(url: try #require(URL(string: "data:text/html,<title>Quick</title>")))
+            let tabID = try #require(model.selectedTabID)
             model.focusPage()
             try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
             model.showLibrary(.archive)
-            // Long enough for the section left to have faded out.
+            // Long enough for a section left to have faded out, and taken the keyboard along.
             try await Task.sleep(for: .milliseconds(900))
-            let editor = window.firstResponder as? NSTextView
-            #expect((editor?.delegate as? NSTextField)?.placeholderString == "Search Archived Tabs", "With \(delay) ms between")
+            try await Self.waitUntil("the search has the keyboard, \(delay) ms between") {
+                Self.searchWithKeyboard(in: window) == "Search Archived Tabs"
+            }
             model.hideLibrary()
+            await model.closeTab(tabID)
             try await Task.sleep(for: .milliseconds(600))
         }
     }
 
-    /// The sidebar's list is out of reach under the open Library: with the keyboard there before,
-    /// the Library's search still gets it, also after switching sections, and the list taking
-    /// focus or writing its selection back never closes the Library.
+    /// The sidebar's list is out of reach under the open Library: it gives up the keyboard it
+    /// had, the Library's search gets it, also after switching sections, and what the list writes
+    /// to its selection never closes the Library. Closed, the list takes the keyboard again.
     @Test func theLibraryKeepsTheKeyboardFromTheListUnderIt() async throws {
         let model = try #require(AppEnvironment.browserModel)
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Under</title>")))
-        func table(in view: NSView?) -> NSTableView? {
-            guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
-            if let table = view as? NSTableView { return table }
-            for subview in view.subviews { if let found = table(in: subview) { return found } }
-            return nil
+        let tabID = try #require(model.selectedTabID)
+        func lists(in view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(lists)
         }
-        func searches() -> Bool { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
-        let list = try #require(table(in: window.contentView))
+        // The shown Space's, the one with the tab just opened selected.
+        var list: NSTableView?
+        try await Self.waitUntil("the tab's row is selected") {
+            list = window.contentView.flatMap { lists(in: $0).first { $0.selectedRow >= 0 && $0.visibleRect.width > 0 } }
+            return list != nil
+        }
+        let shown = try #require(list)
+        defer { model.hideLibrary() }
         for _ in 0..<2 {
-            #expect(window.makeFirstResponder(list))
-            try await Task.sleep(for: .milliseconds(200))
+            window.makeFirstResponder(shown)
+            #expect(window.firstResponder === shown)
             model.showLibrary(.archive)
-            defer { model.hideLibrary() }
-            try await Self.waitUntil("the search has the keyboard") { searches() }
-            for section in [LibrarySection.downloads, .archive] {
+            try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search Archived Tabs" }
+            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.archive, "Search Archived Tabs")] {
                 model.showLibrary(section)
-                try await Task.sleep(for: .milliseconds(500))
-                #expect(model.library.isOpen)
-                #expect(searches())
+                try await Self.waitUntil("\(prompt) has the keyboard") { Self.searchWithKeyboard(in: window) == prompt }
             }
-            // Given it anyway, the list's selection changes nothing.
-            window.makeFirstResponder(list)
-            list.deselectAll(nil)
+            window.makeFirstResponder(shown)
+            #expect(window.firstResponder !== shown, "It turns the keyboard down")
+            shown.deselectAll(nil)
             try await Task.sleep(for: .milliseconds(300))
             #expect(model.library.isOpen)
-            #expect(!list.acceptsFirstResponder, "AppKit doesn't offer it the keyboard")
+            #expect(model.selectedTabID == tabID)
             model.hideLibrary()
+            try await Self.waitUntil("the list takes the keyboard again") { shown.acceptsFirstResponder }
+            // Long enough for the Library to have slid away.
             try await Task.sleep(for: .milliseconds(500))
-            #expect(list.acceptsFirstResponder, "It takes the keyboard again")
         }
+        await model.closeTab(tabID)
+    }
+
+    /// The prompt of the search field that has the window's keyboard.
+    private static func searchWithKeyboard(in window: NSWindow) -> String? {
+        ((window.firstResponder as? NSTextView)?.delegate as? NSTextField)?.placeholderString
     }
 
     /// The shown page's frame in window coordinates.

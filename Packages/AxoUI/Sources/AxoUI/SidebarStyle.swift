@@ -371,7 +371,7 @@ struct SidebarCaretHider: NSViewRepresentable {
 /// view above it that has any, so it never reaches another list in the window, and sets them
 /// again whenever SwiftUI updates the list.
 struct ListHighlightRemover: NSViewRepresentable {
-    /// Whether the list turns the keyboard down (AppKit's `refusesFirstResponder`; SwiftUI's
+    /// Whether the list gives up the keyboard and turns it down (AppKit's `refusesFirstResponder`; SwiftUI's
     /// `disabled` doesn't reach the table).
     var refusesKeyboard = false
 
@@ -405,7 +405,16 @@ struct ListHighlightRemover: NSViewRepresentable {
             let tables = Self.nearestTables(from: self)
             for table in tables {
                 if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
-                if table.refusesFirstResponder != refusesKeyboard { table.refusesFirstResponder = refusesKeyboard }
+                guard table.refusesFirstResponder != refusesKeyboard else { continue }
+                table.refusesFirstResponder = refusesKeyboard
+                // Refusing doesn't give up a keyboard it already has. On a later turn, not during
+                // SwiftUI's update, unless something else has taken it by then.
+                if refusesKeyboard {
+                    DispatchQueue.main.async { [weak table] in
+                        guard let table, table.refusesFirstResponder, let window = table.window, window.firstResponder === table else { return }
+                        window.makeFirstResponder(nil)
+                    }
+                }
             }
             return tables.count
         }
