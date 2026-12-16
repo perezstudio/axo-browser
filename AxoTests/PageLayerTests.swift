@@ -546,9 +546,11 @@ struct PageLayerTests {
         }
         let content = try #require(window.contentView)
         let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search Archived Tabs" })
-        let place = field.convert(field.bounds, to: nil)
-        #expect(place.minX > 100 && place.maxX < aside.minX)
-        #expect(window.frame.height - place.midY < 40)
+        // AppKit can place it a moment after the page stops.
+        try await Self.waitUntil("the field is in its place") {
+            let place = field.convert(field.bounds, to: nil)
+            return place.minX > 100 && place.maxX < aside.minX && window.frame.height - place.midY < 40
+        }
         try await Self.waitUntil("what's typed searches") { field.currentEditor() != nil }
 
         model.hideLibrary()
@@ -608,6 +610,8 @@ struct PageLayerTests {
             model.isShowingSiteSettings = true
             try await Self.waitUntil("the Library gives way") { !model.library.isOpen }
             model.isShowingSiteSettings = false
+            // A popover still closing could take the next round's with it.
+            try await Self.waitUntil("Site Settings' popover is gone") { (window.childWindows ?? []).isEmpty }
         }
         await model.closeTab(tabID)
     }
@@ -763,7 +767,7 @@ struct PageLayerTests {
             #expect(window.firstResponder === shown)
             model.showLibrary(.archive)
             try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search Archived Tabs" }
-            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.archive, "Search Archived Tabs")] {
+            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.history, "Search History"), (.archive, "Search Archived Tabs")] {
                 model.showLibrary(section)
                 try await Self.waitUntil("\(prompt) has the keyboard") { Self.searchWithKeyboard(in: window) == prompt }
             }
@@ -858,7 +862,7 @@ struct PageLayerTests {
         }
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
         await model.closeTab(try #require(model.selectedTabID))
-        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil) {}
+        let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil, profileID: try #require(model.space).profileID) {}
         defer {
             model.hideLibrary()
             model.pool.downloads.cancel(download)
@@ -867,7 +871,10 @@ struct PageLayerTests {
         // One left open, for the board's columns.
         await model.openTab(url: try #require(URL(string: "data:text/html,<title>Column</title>")))
         let tabID = try #require(model.selectedTabID)
-        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
+        // Only web pages are history, which tests never load.
+        let profileID = try #require(model.space?.profileID)
+        try await (try #require(AppEnvironment.store)).history.recordVisit(to: try #require(URL(string: "https://example.com/named")), title: "Named", profileID: profileID)
+        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.history, "historyPageButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
             model.showLibrary(section)
             try await Self.waitUntil("\(row) is in the tree") {
                 seen = []

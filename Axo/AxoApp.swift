@@ -367,6 +367,7 @@ enum AppEnvironment {
         do {
             let store = isTestRun ? try TabStore.makeInMemory() : try TabStore.openOnDisk(at: databaseURL)
             self.store = store
+            pool.downloads.remember(in: store.downloads)
             // WebKit's extensions (WKWebExtension) run only in test runs, which use WebKit. On
             // Chromium, ChromiumExtensionBridge connects the engine's own extensions.
             let manager = chromium == nil ? startExtensions(store: store, pool: pool) : nil

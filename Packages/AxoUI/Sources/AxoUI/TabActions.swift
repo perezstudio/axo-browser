@@ -46,9 +46,9 @@ extension BrowserModel {
         postNotice("Link copied", placement: id == selectedTabID ? .addressBar : .page)
     }
 
-    /// Copies an archived tab's address, from the Library.
-    func copyLink(ofArchived tab: AxoCore.Tab) {
-        if let copyLink { copyLink(tab.url) } else { copyToPasteboard(tab.url) }
+    /// Copies the address of an archived tab or a page in history, from the Library.
+    func copyLink(fromLibrary url: URL) {
+        if let copyLink { copyLink(url) } else { copyToPasteboard(url) }
         postNotice("Link copied", placement: .page)
     }
 

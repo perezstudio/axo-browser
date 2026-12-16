@@ -33,6 +33,22 @@ struct ProfileManagementTests {
         #expect(model.spaces(using: try #require(model.space).profileID).count == 1)
     }
 
+    /// A profile deleted on another device goes from the store alone, and the model only notices.
+    @Test func aProfileDeletedElsewhereTakesItsDownloadsAlong() async throws {
+        let home = try #require(model.space)
+        let work = try #require(await model.addProfile(named: "Work"))
+        let downloads = model.pool.downloads
+        downloads.remember(in: store.downloads)
+        _ = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: work.id) {}
+        let kept = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: home.profileID) {}
+        try await waitUntil { model.allProfiles.count == 2 }
+        #expect(downloads.items.count == 2)
+
+        try await store.deleteProfile(id: work.id)
+        try await waitUntil { downloads.items.map(\.id) == [kept.id] }
+        #expect(kept.isActive)
+    }
+
     @Test func deletingAProfileMovesItsSpacesAndRemovesItsData() async throws {
         let home = try #require(model.space)
         let work = try #require(await model.addProfile(named: "Work"))
@@ -40,7 +56,12 @@ struct ProfileManagementTests {
         let tabID = try #require(model.selectedTabID)
         let oldWebView = try #require(model.pool.liveWebView(for: tabID))
 
+        let downloads = model.pool.downloads
+        _ = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: home.profileID) {}
+        let kept = downloads.begin(sourceURL: nil, sourceTabID: nil, profileID: work.id) {}
+
         await model.deleteProfile(home.profileID, movingSpacesTo: work.id)
+        #expect(downloads.items.map(\.id) == [kept.id], "Its downloads leave the list")
         // The Space and the profile list come from separate observations, in either order.
         try await waitUntil { model.space?.profileID == work.id && model.allProfiles.map(\.id) == [work.id] }
         #expect(removed.profiles == [home.profileID])

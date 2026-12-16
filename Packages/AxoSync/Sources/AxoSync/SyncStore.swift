@@ -209,7 +209,7 @@ public final class SyncStore: Sendable {
     /// If this Mac's only Space is untouched (it hasn't come from iCloud and has no pinned tabs
     /// or folders) and iCloud brought other Spaces, the untouched Space's open tabs, splits, and
     /// link rules move to the first synced Space, and the untouched Space and its profile (if
-    /// nothing else uses it) are removed. Then every local row is queued to send.
+    /// nothing else uses it) are removed, the profile's downloads moving to that Space's. Then every local row is queued to send.
     ///
     /// - Returns: The removed Space's ID and the Space its tabs moved to, if it merged.
     @discardableResult
@@ -238,6 +238,8 @@ public final class SyncStore: Sendable {
             let profileSynced = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM syncRecordMetadata WHERE recordType = 'Profile' AND recordID = ?)", arguments: [profileID]) ?? false
             let profileUsed = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM space WHERE profileID = ?)", arguments: [profileID]) ?? false
             if !profileSynced && !profileUsed {
+                // The downloads list goes with its profile, so it moves to the one that stays.
+                try db.execute(sql: "UPDATE download SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
                 // Its website data stays on disk, unused; nothing here deletes browsing data.
                 try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [profileID])
                 try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [profileID])

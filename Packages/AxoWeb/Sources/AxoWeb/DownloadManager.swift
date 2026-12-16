@@ -19,11 +19,17 @@ public enum DownloadState: Equatable, Sendable {
 @Observable
 public final class DownloadItem: Identifiable {
     /// A stable identifier for lists.
-    public let id = UUID()
+    public let id: UUID
+    /// When it started.
+    public let startedAt: Date
+    /// Whether it's from before this launch (``DownloadManager/remember(in:)``).
+    public let isFromEarlierLaunch: Bool
     /// The URL the file came from, if known.
     public let sourceURL: URL?
     /// The tab that started the download, if any.
     public let sourceTabID: Tab.ID?
+    /// The profile it was downloaded in. It leaves the list with its profile.
+    public internal(set) var profileID: Profile.ID
     /// The file name, known once the engine suggests one.
     public internal(set) var filename: String
     /// Where the file is being saved, once chosen.
@@ -41,12 +47,68 @@ public final class DownloadItem: Identifiable {
     @ObservationIgnored private let cancelDownload: @MainActor () -> Void
     @ObservationIgnored weak var manager: DownloadManager?
 
-    init(sourceURL: URL?, sourceTabID: Tab.ID?, manager: DownloadManager, cancel: @escaping @MainActor () -> Void) {
+    init(sourceURL: URL?, sourceTabID: Tab.ID?, profileID: Profile.ID, manager: DownloadManager, cancel: @escaping @MainActor () -> Void) {
+        self.id = UUID()
+        self.startedAt = Date()
+        self.isFromEarlierLaunch = false
         self.sourceURL = sourceURL
         self.sourceTabID = sourceTabID
+        self.profileID = profileID
         self.manager = manager
         self.cancelDownload = cancel
-        self.filename = sourceURL?.lastPathComponent.nilIfEmpty ?? "Download"
+        // A `data:` address's last part is the file's own contents, never a name.
+        let isWeb = ["http", "https"].contains(sourceURL?.scheme?.lowercased())
+        self.filename = (isWeb ? sourceURL?.lastPathComponent.nilIfEmpty : nil) ?? "Download"
+    }
+
+    /// A download from an earlier launch. One still running when it was saved never finished.
+    init(_ record: DownloadRecord, manager: DownloadManager) {
+        id = record.id
+        startedAt = record.startedAt
+        isFromEarlierLaunch = true
+        sourceURL = record.sourceURL
+        sourceTabID = nil
+        profileID = record.profileID
+        self.manager = manager
+        cancelDownload = {}
+        filename = record.filename
+        destination = record.path.map { URL(filePath: $0, directoryHint: .notDirectory) }
+        totalBytes = record.byteCount
+        completedBytes = record.byteCount ?? 0
+        state = switch record.state {
+        // Finished after all, if the whole file is there: Axo quit before saving that.
+        case .inProgress: Self.isComplete(record) ? .finished : .failed("Axo quit before it finished.")
+        case .finished: .finished
+        case .failed: .failed(record.message ?? "")
+        case .cancelled: .cancelled
+        }
+    }
+
+    /// Whether the file a record names is as long as the server said it would be.
+    private static func isComplete(_ record: DownloadRecord) -> Bool {
+        guard let path = record.path, let expected = record.byteCount, expected > 0,
+              let size = try? URL(filePath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+        return Int64(size) == expected
+    }
+
+    /// The download as it's remembered. Only web addresses are kept: a `data:` one can hold the
+    /// whole file, and a `blob:` one means nothing later.
+    var record: DownloadRecord {
+        let (state, message): (DownloadRecord.State, String?) = switch state {
+        case .inProgress: (.inProgress, nil)
+        case .finished: (.finished, nil)
+        case .failed(let message): (.failed, message)
+        case .cancelled: (.cancelled, nil)
+        }
+        let isWeb = ["http", "https"].contains(sourceURL?.scheme?.lowercased())
+        return DownloadRecord(id: id, profileID: profileID, filename: filename, sourceURL: isWeb ? sourceURL : nil, path: destination?.path,
+                              state: state, message: message, byteCount: totalBytes, startedAt: startedAt)
+    }
+
+    /// Whether the download finished but its file is no longer where it was saved.
+    public var isFileMissing: Bool {
+        guard state == .finished, let destination else { return false }
+        return !FileManager.default.fileExists(atPath: destination.path)
     }
 
     /// Whether the download is still running.
@@ -73,6 +135,7 @@ public final class DownloadItem: Identifiable {
         if let expectedLength, expectedLength > 0 {
             totalBytes = expectedLength
         }
+        manager.save(self)
         return destination
     }
 
@@ -98,14 +161,14 @@ public final class DownloadItem: Identifiable {
                 totalBytes = Int64(size)
             }
         }
-        manager?.onEnd?(self)
+        manager?.ended(self)
     }
 
     /// Reports that the download stopped with an error, described for display.
     public func reportFailed(_ message: String) {
         guard isActive else { return }
         state = .failed(message)
-        manager?.onEnd?(self)
+        manager?.ended(self)
     }
 
     /// Cancels the engine's download. Called by ``DownloadManager/cancel(_:)``.
@@ -113,13 +176,13 @@ public final class DownloadItem: Identifiable {
         guard isActive else { return }
         state = .cancelled
         cancelDownload()
-        manager?.onEnd?(self)
+        manager?.ended(self)
     }
 }
 
 /// Tracks every download in the app and decides where files go.
 ///
-/// Engines start downloads with ``begin(sourceURL:sourceTabID:cancel:)`` and report on the item
+/// Engines start downloads with ``begin(sourceURL:sourceTabID:profileID:cancel:)`` and report on the item
 /// it returns, so the list doesn't depend on which engine made a download.
 ///
 /// Files are saved in ``directory`` with unique, Finder-style names. Finished files get the
@@ -137,6 +200,14 @@ public final class DownloadManager {
     /// The folder files are saved in.
     @ObservationIgnored public let directory: URL
 
+    /// Where the list is remembered, once ``remember(in:)`` is called.
+    @ObservationIgnored private var store: DownloadStore?
+    /// Whether the list was cleared before earlier launches' downloads were read.
+    @ObservationIgnored private var isClearedBeforeLoading = false
+    @ObservationIgnored private var isLoading = false
+    /// The store's work, one step at a time, so a removal never overtakes a save.
+    @ObservationIgnored private(set) var storeWork: Task<Void, Never>?
+
     /// Creates a manager that saves into `directory`, the user's Downloads folder by default.
     public init(directory: URL = .downloadsDirectory) {
         self.directory = directory
@@ -149,9 +220,10 @@ public final class DownloadManager {
 
     /// Adds a download an engine started, newest first, and returns the item the engine reports
     /// to. `cancel` stops the engine's download when the person cancels it.
-    public func begin(sourceURL: URL?, sourceTabID: Tab.ID?, cancel: @escaping @MainActor () -> Void) -> DownloadItem {
-        let item = DownloadItem(sourceURL: sourceURL, sourceTabID: sourceTabID, manager: self, cancel: cancel)
+    public func begin(sourceURL: URL?, sourceTabID: Tab.ID?, profileID: Profile.ID, cancel: @escaping @MainActor () -> Void) -> DownloadItem {
+        let item = DownloadItem(sourceURL: sourceURL, sourceTabID: sourceTabID, profileID: profileID, manager: self, cancel: cancel)
         items.insert(item, at: 0)
+        save(item)
         return item
     }
 
@@ -168,11 +240,94 @@ public final class DownloadManager {
     public func remove(_ item: DownloadItem) {
         cancel(item)
         items.removeAll { $0 === item }
+        let id = item.id
+        enqueue { try await $0.delete(id) }
     }
 
     /// Removes every download that isn't running. Files stay where they are.
     public func clearInactive() {
         items.removeAll { !$0.isActive }
+        if isLoading { isClearedBeforeLoading = true }
+        let running = Set(items.map(\.id))
+        enqueue { try await $0.deleteAll(except: running) }
+    }
+
+    /// Takes deleted profiles' downloads off the list, cancelling ones still running. Files stay
+    /// where they are. The store deleted their records with the profile, unless it moved them to
+    /// another one (iCloud's first sync merging profiles); those stay, in their new profile.
+    public func removeDownloads(ofDeletedProfiles ids: Set<Profile.ID>) async {
+        await removeDownloads { ids.contains($0) }
+    }
+
+    /// ``removeDownloads(ofDeletedProfiles:)`` for every profile but the ones there are.
+    public func removeDownloads(ofProfilesOtherThan ids: Set<Profile.ID>) async {
+        await removeDownloads { !ids.contains($0) }
+    }
+
+    private func removeDownloads(where isDeleted: @escaping @MainActor (Profile.ID) -> Bool) async {
+        let previous = storeWork, store = store
+        let work = Task {
+            // Earlier launches' downloads are in the list by then.
+            await previous?.value
+            guard items.contains(where: { isDeleted($0.profileID) }) else { return }
+            var kept: [UUID: Profile.ID] = [:]
+            if let store {
+                // Unread, it's better to keep a row too many until the next launch.
+                guard let records = try? await store.all() else { return }
+                kept = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.profileID) })
+            }
+            for item in items where isDeleted(item.profileID) {
+                // A record's profile exists, or the record would have gone with it.
+                if let profileID = kept[item.id] {
+                    item.profileID = profileID
+                    save(item)
+                } else {
+                    remove(item)
+                }
+            }
+        }
+        storeWork = work
+        await work.value
+    }
+
+    // MARK: Remembering the list
+
+    /// Adds the downloads of earlier launches after this one's, and remembers the list in
+    /// `store` from now on.
+    public func remember(in store: DownloadStore) {
+        guard self.store == nil else { return }
+        self.store = store
+        let started = items
+        isLoading = true
+        storeWork = Task {
+            defer { isLoading = false }
+            guard let records = try? await store.all(), !isClearedBeforeLoading else { return }
+            items += records.map { DownloadItem($0, manager: self) }
+        }
+        started.forEach(save)
+    }
+
+    /// Saves how a download stands now.
+    func save(_ item: DownloadItem) {
+        guard store != nil else { return }
+        let record = item.record
+        enqueue { try await $0.save(record) }
+    }
+
+    /// Saves a download that stopped, and tells the app.
+    func ended(_ item: DownloadItem) {
+        save(item)
+        onEnd?(item)
+    }
+
+    private func enqueue(_ step: @escaping @Sendable (DownloadStore) async throws -> Void) {
+        guard let store else { return }
+        let previous = storeWork
+        storeWork = Task {
+            await previous?.value
+            // The list on screen is right either way; only the next launch's could miss this.
+            try? await step(store)
+        }
     }
 
     // MARK: Helpers
