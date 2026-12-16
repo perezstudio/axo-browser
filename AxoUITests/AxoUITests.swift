@@ -2021,8 +2021,19 @@ final class AxoUITests: XCTestCase {
         // Esc closes the command bar without doing anything.
         app.typeKey("t", modifierFlags: .command)
         XCTAssertTrue(app.textFields["commandField"].waitForExistence(timeout: 5))
+        // It's a panel over the middle of the whole window, not only the page (#87).
+        let window = app.windows.firstMatch
+        let panel = app.descendants(matching: .any)["commandBar"]
+        XCTAssertEqual(panel.frame.midX, window.frame.midX, accuracy: 2)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.textFields["commandField"].waitForNonExistence(timeout: 5))
+
+        // So does a click outside it.
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["commandField"].waitForExistence(timeout: 5))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.95)).click()
+        XCTAssertTrue(app.textFields["commandField"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(sidebar.staticTexts.matching(identifier: "tabRow").count, 2)
     }
 
     /// Settings › Site Customizations adds a site's CSS, turns it off, and deletes it.

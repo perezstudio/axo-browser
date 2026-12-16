@@ -510,7 +510,8 @@ struct SidebarTabRow: View {
         // A row that goes (its tab closed) may never say the pointer left.
         .onDisappear { model.endTabPreview(rowTabIDs) }
         // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
-        .sidebarRowBackground(isSelected: isSelected, isHovering: isHovering)
+        // While a new tab is being chosen, New Tab's row is the active one.
+        .sidebarRowBackground(isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering)
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
         // which redraws when it changes.
         .contextMenu { TabContextMenu(model: model, tab: tab, media: media) }

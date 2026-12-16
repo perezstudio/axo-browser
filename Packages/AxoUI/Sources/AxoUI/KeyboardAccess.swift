@@ -160,7 +160,7 @@ extension BrowserModel {
     /// Gives keyboard focus to the selected page, as after closing the command bar or find bar,
     /// or a click on a tab, so typing and scrolling go to the page instead of nowhere.
     ///
-    /// It waits a turn, so SwiftUI has removed the overlay that had focus, and then, for a page
+    /// It waits a turn, so SwiftUI has removed what had focus over the page, and then, for a page
     /// not in a window yet (made or woken by the click, and mounted on SwiftUI's next update),
     /// until it is, for up to ``pageFocusWaitLimit``. It gives up if another tab is selected
     /// meanwhile, or another request replaces it.

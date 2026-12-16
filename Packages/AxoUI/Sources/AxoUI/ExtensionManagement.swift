@@ -186,7 +186,7 @@ extension BrowserModel {
             guard response == .OK, let url = panel.url else { return }
             Task { await self?.prepareExtensionInstall(from: url) }
         }
-        if let window = NSApp.keyWindow {
+        if let window = NSApp.keyWindowUnderCommandBar {
             panel.beginSheetModal(for: window, completionHandler: handle)
         } else {
             panel.begin(completionHandler: handle)

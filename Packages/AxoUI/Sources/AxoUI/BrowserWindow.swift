@@ -126,6 +126,12 @@ public struct BrowserWindow: View {
             PageFullscreenWindow(isFullscreen: model.fullscreenTabID != nil) { model.exitPageFullscreen() }
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
+            // The command bar, a panel of its own over the window (#87). An address edited in the
+            // sidebar shows its results there instead.
+            CommandPanelPresenter(model: model, isShown: model.isCommandBarVisible && !model.isAddressEditedInSidebar,
+                                  rows: model.commandResults.count, openCount: model.commandBarOpenCount)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
             // A page filling the screen (element.requestFullscreen()) shows alone, in place of the
             // split view, so the sidebar's own state is left alone.
             if model.fullscreenTabID != nil, let tab = model.shownTab, let space = model.space {
@@ -438,12 +444,6 @@ public struct BrowserWindow: View {
             .overlay {
                 if let peek = model.peek, let space = model.space {
                     PeekOverlay(model: model, peek: peek, profileID: space.profileID)
-                }
-            }
-            .overlay {
-                // An address edited in the sidebar shows its results there instead.
-                if model.isCommandBarVisible, !model.isAddressEditedInSidebar {
-                    CommandBarView(model: model)
                 }
             }
             // Notices for actions with no other visible result, at the page's bottom.
