@@ -61,7 +61,7 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(model == nil)
-            Button(model?.hasMultipleSelection == true ? "Close \(model?.multiSelection.count ?? 0) Tabs" : "Close Tab") {
+            Button(model?.hasMultipleSelection == true ? "Close \(model?.selectedRowTabs.count ?? 0) Tabs" : "Close Tab") {
                 // With no tab open, ⌘W closes the window instead, since this item owns ⌘W.
                 guard let model, model.selectedTabID != nil else {
                     NSApp.keyWindowUnderCommandBar?.performClose(nil)
@@ -283,20 +283,11 @@ public struct BrowserCommands: Commands {
             // A menu shortcut, so Esc works even while the page in Peek has keyboard focus.
             // Off while the command bar is open, so Esc still closes the bar first.
             // The Library's too, in the same item: they're never open together.
-            // With several rows chosen (#79) and nothing else open, it goes back to one row.
-            Button(model?.library.isOpen == true ? "Close Library" : model?.peek != nil ? "Close Peek"
-                   : model?.hasMultipleSelection == true ? "Deselect Tabs" : "Close Peek") {
-                if model?.library.isOpen == true {
-                    model?.hideLibrary()
-                } else if model?.peek != nil {
-                    model?.closePeek()
-                } else {
-                    model?.collapseMultipleSelection()
-                }
+            Button(model?.library.isOpen == true ? "Close Library" : "Close Peek") {
+                if model?.library.isOpen == true { model?.hideLibrary() } else { model?.closePeek() }
             }
                 .keyboardShortcut(.escape, modifiers: [])
-                .disabled((model?.peek == nil && model?.library.isOpen != true && model?.hasMultipleSelection != true)
-                          || model?.isCommandBarVisible == true)
+                .disabled((model?.peek == nil && model?.library.isOpen != true) || model?.isCommandBarVisible == true)
             Divider()
             Button("Add Split View") { model?.beginSplitWithNewTab() }
                 .keyboardShortcut("=", modifiers: [.control, .shift])

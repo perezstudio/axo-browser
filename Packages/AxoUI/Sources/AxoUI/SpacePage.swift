@@ -92,6 +92,9 @@ struct SpacePage: View {
             return .handled
         }
         .focused(focusedList, equals: space.id)
+        // Esc in the list goes back to one row from several (#79). On the list, not a menu
+        // shortcut: a bare-Esc menu item would take Esc from the find bar and address field.
+        .onExitCommand { if isShown { model.collapseMultipleSelection() } }
         // No hover card (#76), nor its picture, while the rows move under the pointer.
         .onScrollPhaseChange { _, phase in
             // A hidden page's scrolling stopping still counts, so the flag can't stick.

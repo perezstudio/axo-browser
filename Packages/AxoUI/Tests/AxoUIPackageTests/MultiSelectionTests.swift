@@ -63,8 +63,9 @@ struct MultiSelectionTests {
         let c = try await open("c")
         model.select(a)
         model.setSidebarSelection([.tab(a), .tab(b), .tab(c)])
+        #expect(model.selectedTabID == c, "⇧-click: the far end of the range shows")
         model.setSidebarSelection([.tab(a), .tab(b)])
-        #expect(model.selectedTabID == a || model.selectedTabID == b)
+        #expect(model.selectedTabID == a, "The first left in sidebar order")
         #expect(model.multiSelection == [.tab(a), .tab(b)])
     }
 
@@ -84,13 +85,17 @@ struct MultiSelectionTests {
         #expect(!model.hasMultipleSelection && model.selectedTabID == c)
     }
 
-    @Test func escapeGoesBackToTheRowShowing() async throws {
+    @Test func escapeOrAPlainClickGoesBackToOneRow() async throws {
         let a = try await open("a")
         let b = try await open("b")
         model.select(a)
         model.setSidebarSelection([.tab(a), .tab(b)])
         model.collapseMultipleSelection()
         #expect(!model.hasMultipleSelection && model.selectedTabID == b)
+        #expect(recorder.messages.last == "1 tab selected")
+        model.setSidebarSelection([.tab(a), .tab(b)])
+        model.setSidebarSelection([.tab(a)])
+        #expect(!model.hasMultipleSelection && model.selectedTabID == a)
         #expect(recorder.messages.last == "1 tab selected")
     }
 
@@ -138,6 +143,33 @@ struct MultiSelectionTests {
         try await waitUntil { paths == ["a", "b", "c"] }
     }
 
+    @Test func closingWithAPinnedRowShowingKeepsItShowing() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        let c = try await open("c")
+        await model.setPinned(true, tabID: a)
+        model.select(a)
+        model.setSidebarSelection([.tab(a), .tab(b)])
+        model.select(a)
+        model.isExtendingSelection = true
+        model.setSidebarSelection([.tab(a), .tab(b)])
+        model.isExtendingSelection = false
+        await model.closeSelectedTabs()
+        #expect(paths == ["c"])
+        #expect(model.tabs.contains { $0.id == a && $0.isPinned }, "A pinned row unloads, staying pinned")
+        _ = c
+    }
+
+    @Test func movingSeveralToAFolderPostsOneNotice() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        try await open("c")
+        model.setSidebarSelection([.tab(a), .tab(b)])
+        await model.moveSelectedTabs(toFolder: nil)
+        #expect(model.pageNotice?.message == "Moved 2 tabs to Pinned")
+        #expect(Set(model.tabs.filter(\.isPinned).map(\.id)) == [a, b])
+    }
+
     @Test func closedRowsDropOut() async throws {
         let a = try await open("a")
         let b = try await open("b")
@@ -146,6 +178,7 @@ struct MultiSelectionTests {
         model.setSidebarSelection([.tab(a), .tab(b), .tab(c)])
         let showing = try #require(model.selectedTabID)
         let others = [a, b, c].filter { $0 != showing }
+        #expect(showing == c)
         await model.closeTab(others[0], byPerson: false)
         #expect(model.multiSelection == [.tab(showing), .tab(others[1])])
         await model.closeTab(others[1], byPerson: false)

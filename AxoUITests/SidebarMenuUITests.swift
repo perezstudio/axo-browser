@@ -160,7 +160,7 @@ final class SidebarMenuUITests: XCTestCase {
     }
 
     /// ⌘-click chooses several rows (#79), whose menu acts on all of them; Close Tabs closes
-    /// them together and Undo brings them back.
+    /// them together.
     @MainActor
     func testCommandClickChoosesSeveralTabs() throws {
         let (app, sidebar) = launchApp()

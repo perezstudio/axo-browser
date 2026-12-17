@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Several sidebar rows chosen at once (#79): ⌘-click adds or removes a row, ⇧-click selects a
 /// range, and the menus and keyboard then act on all of them. The row clicked last is the one
-/// showing (`selectedTabID`); Esc or a plain click goes back to one row.
+/// showing (`selectedTabID`); Esc in the list or a plain click goes back to one row. A drag of a
+/// chosen row moves that row alone (the sidebar's drops take one row).
 extension BrowserModel {
     /// The rows the sidebar's list shows selected: every row chosen while several are, otherwise
     /// the one selected row.
@@ -25,8 +26,10 @@ extension BrowserModel {
     /// or, when the one showing left the selection, the first one left in sidebar order.
     public func setSidebarSelection(_ requested: Set<PinnedItem>) {
         guard requested.count > 1 else {
+            let wasSeveral = hasMultipleSelection
             multiSelection = []
             selectSidebarItem(requested.first)
+            if wasSeveral { announce("1 tab selected") }
             return
         }
         let before = sidebarSelection
@@ -40,8 +43,14 @@ extension BrowserModel {
             return
         }
         let order = sidebarRowOrder
-        let added = order.first { rows.contains(.tab($0)) && !before.contains(.tab($0)) }
         let showing = selectedTabID.map { PinnedItem.tab(sidebarRowTab(for: $0)) }
+        // The row clicked: for ⌘-click the one added; for ⇧-click the far end of the range from
+        // the row showing (the list doesn't say which row was clicked).
+        let newRows = order.filter { rows.contains(.tab($0)) && !before.contains(.tab($0)) }
+        let anchorIndex = showing.flatMap { item in order.firstIndex { .tab($0) == item } }
+        let added = anchorIndex.map { anchor in
+            newRows.max { abs((order.firstIndex(of: $0) ?? 0) - anchor) < abs((order.firstIndex(of: $1) ?? 0) - anchor) }
+        } ?? newRows.first
         let shown = added ?? (showing.map(rows.contains) == true ? nil : order.first { rows.contains(.tab($0)) })
         isExtendingSelection = true
         if let shown { selectSplitRow(shown) } else if selectedFolderID != nil { selectedFolderID = nil }
@@ -83,10 +92,14 @@ extension BrowserModel {
         let ids = selectedRowsTabIDs
         let pinned = ids.filter { id in tabs.first { $0.id == id }?.isPinned == true }
         let unpinned = ids.filter { !pinned.contains($0) }
+        // The tab to show afterwards, chosen once and first: a pinned tab showing stays (its
+        // page unloads and loads again, as Unload Tab does); otherwise the row after them.
         let order = visibleTabOrder
-        let remaining = order.filter { !unpinned.contains($0) }
-        let next = selectedTabID.flatMap { unpinned.contains($0) ? Self.neighbor(of: $0, in: order, among: remaining) : $0 }
+        let next: AxoCore.Tab.ID? = selectedTabID.flatMap { selected in
+            unpinned.contains(selected) ? Self.neighbor(of: selected, in: order, among: order.filter { !ids.contains($0) }) ?? order.first { pinned.contains($0) } : selected
+        }
         multiSelection = []
+        if next != selectedTabID { select(next) }
         for id in pinned { await closeTab(id, byPerson: false) }
         if !unpinned.isEmpty { await closeTabs(unpinned, keeping: next) }
     }
@@ -105,7 +118,10 @@ extension BrowserModel {
     /// Moves every selected row into a folder (`nil` for the top of the pinned section), keeping
     /// their order.
     public func moveSelectedTabs(toFolder folder: Folder.ID?) async {
-        for tab in selectedRowTabs { await move(.tab(tab.id), toFolder: folder) }
+        let rows = selectedRowTabs
+        for tab in rows { await move(.tab(tab.id), toFolder: folder, postsNotice: false) }
+        let name = folder.flatMap { id in folders.first { $0.id == id }?.name } ?? "Pinned"
+        postNotice("Moved \(rows.count) tabs to \(name)")
     }
 
     /// Moves every selected row to another Space under one notice, whose Undo puts them all back
@@ -114,6 +130,13 @@ extension BrowserModel {
         guard let space, let destination = spacesToMoveTabsTo.first(where: { $0.id == target }) else { return }
         let rows = selectedRowTabs.filter { canMoveToSpace($0.id) }
         multiSelection = []
+        // The tab to show afterwards first, so no row that's moving shows (and makes its page,
+        // perhaps with the profile it's leaving) on the way.
+        let order = visibleTabOrder
+        let leaving = Set(rows.map(\.id))
+        if let selected = selectedTabID, leaving.contains(sidebarRowTab(for: selected)) {
+            select(Self.neighbor(of: selected, in: order, among: order.filter { !leaving.contains(sidebarRowTab(for: $0)) }))
+        }
         var moved: [MovedTab] = []
         for tab in rows {
             if let result = await moveTab(tab.id, from: space.id, to: TabPlace(spaceID: target, isPinned: tab.isPinned), postsNotice: false) {
@@ -122,7 +145,9 @@ extension BrowserModel {
         }
         guard !moved.isEmpty else { return }
         let shownID = space.id
-        postNotice(moved.count == 1 ? "Moved 1 tab to \(destination.name)" : "Moved \(moved.count) tabs to \(destination.name)") { [weak self] in
+        let profileNote = destination.profileID != space.profileID
+            ? allProfiles.first { $0.id == destination.profileID }.map { " in the \($0.name) profile" } ?? "" : ""
+        postNotice(moved.count == 1 ? "Moved 1 tab to \(destination.name)\(profileNote)" : "Moved \(moved.count) tabs to \(destination.name)\(profileNote)") { [weak self] in
             guard let self, self.space?.id == shownID else { return }
             // Last moved first, so each goes back before the one that was after it.
             for item in moved.reversed() { await self.returnMovedTab(item) }

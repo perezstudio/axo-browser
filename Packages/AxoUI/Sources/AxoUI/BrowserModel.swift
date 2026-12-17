@@ -947,7 +947,8 @@ public final class BrowserModel {
     func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
         // Anything else choosing a tab goes back to one row.
-        if !isExtendingSelection { multiSelection = [] }
+        // (Only when there is one: rows read it, so an equal write would redraw them all.)
+        if !isExtendingSelection, !multiSelection.isEmpty { multiSelection = [] }
         // The page chosen shows, not the Library beside it, and gets back the keyboard the
         // Library took from it.
         let leavesLibrary = leavingLibrary && library.isOpen
@@ -1386,12 +1387,13 @@ public final class BrowserModel {
 
     /// Moves a tab or folder to the end of a folder (or the top level when `folder` is `nil`).
     /// Moving an unpinned tab pins it.
-    public func move(_ item: PinnedItem, toFolder folder: Folder.ID?) async {
+    public func move(_ item: PinnedItem, toFolder folder: Folder.ID?, postsNotice: Bool = true) async {
         // After a split's row means after its last pane, never between its panes.
         let anchor = PinnedNode.items(at: folder, in: pinnedTree).last { $0 != item }.map(anchorAfterRow)
         await changeFolders("Axo couldn't move that.") {
             try await self.store.movePinnedItem(item, into: folder, after: anchor)
         }
+        guard postsNotice else { return }
         let name = folder.flatMap { id in folders.first { $0.id == id }?.name }
         postNotice(name.map { "Moved to \($0)" } ?? "Moved to Pinned")
     }
