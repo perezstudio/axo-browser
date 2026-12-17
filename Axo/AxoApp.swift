@@ -446,12 +446,6 @@ struct SystemDefaultBrowser: DefaultBrowserSetting {
     }
 }
 
-/// Registers the App Intents defined in AxoIntegration (Focus filters, Shortcuts actions) with
-/// the app.
-struct AxoAppIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [AxoIntegrationIntents.self] }
-}
-
 /// Phrases for Siri and Spotlight. Every action is also in the Shortcuts app.
 struct AxoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {

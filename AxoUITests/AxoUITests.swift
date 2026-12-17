@@ -751,6 +751,40 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Shown in Work")
     }
 
+    /// A quick drag moves the row that was pressed: macOS merges a fast pointer's first movements,
+    /// and the list took the row under the first it heard of, which was the next one down.
+    @MainActor
+    func testAQuickDragTakesThePressedRow() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        app.buttons["newSpaceButton"].click()
+        let nameField = app.textFields["spaceNameField"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.click()
+        nameField.typeText("Work")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
+        app.typeKey("1", modifierFlags: .control)
+        for name in ["Alpha", "Beta", "Gamma"] {
+            AxoUITests.openPage(page(name), in: app)
+            XCTAssertTrue(sidebar.staticTexts[name].waitForExistence(timeout: 10))
+        }
+        let workDot = app.buttons.matching(identifier: "spaceButton").matching(NSPredicate(format: "label == 'Work'")).firstMatch
+        let notice = app.descendants(matching: .any)["notice"]
+        let undo = app.buttons["noticeUndoButton"]
+        // Every one of these took Beta before, at the first speed.
+        for velocity in [2000.0, 2000, 2000, 4000, 4000, 4000] {
+            sidebar.staticTexts["Alpha"].click(forDuration: 0.6, thenDragTo: workDot,
+                                               withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: 0.3)
+            XCTAssertTrue(undo.waitForExistence(timeout: 5), "It moved, at \(velocity)")
+            XCTAssertEqual(notice.label, "Moved Alpha to Work", "At \(velocity)")
+            undo.click()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Undo brings it back")
+        }
+    }
+
     /// The sidebar's rows show their icons with the pointer elsewhere. The list's fade (a mask)
     /// left New Tab's and the Space's icons out until hovered, and drew a tab's pale.
     @MainActor
