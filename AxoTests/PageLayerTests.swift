@@ -700,6 +700,87 @@ struct PageLayerTests {
         await model.closeTab(tabID)
     }
 
+    /// Dragging a tab's row to another column of the Spaces board moves it there, without opening
+    /// it, and a click still opens one. The mouse events go to Axo's window alone.
+    @Test func draggingARowOnTheSpacesBoardMovesItsTab() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let split = try #require(Self.splitController(in: window.contentView))
+        let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
+        if sidebar.isCollapsed { split.toggleSidebar(nil) }
+        let home = try #require(model.space)
+        await model.openTab(url: URL(string: "data:text/html,<title>Stays</title>")!)
+        let stays = try #require(model.selectedTabID)
+        await model.openTab(url: URL(string: "data:text/html,<title>Moves</title>")!)
+        let moves = try #require(model.selectedTabID)
+        func titled(_ titles: [String]) -> Bool { model.tabs.suffix(titles.count).map(\.title) == titles }
+        try await Self.waitUntil("they have their titles") { titled(["Stays", "Moves"]) }
+        await model.createSpace(name: "Drop here")
+        let target = try #require(model.space)
+        await model.openTab(url: URL(string: "data:text/html,<title>There</title>")!)
+        try await Self.waitUntil("it has its title") { titled(["There"]) }
+        await model.selectSpace(home.id)
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func value(_ name: String, of object: Any?) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        /// The middle of the board's row titled so, in the window.
+        func row(_ title: String, in object: Any? = nil, depth: Int = 0) -> NSPoint? {
+            let object = object ?? window
+            guard depth < 60 else { return nil }
+            if value("accessibilityIdentifier", of: object) as? String == "boardTabRow", value("accessibilityLabel", of: object) as? String == title,
+               let frame = (object as? NSAccessibilityElementProtocol)?.accessibilityFrame(), !frame.isEmpty {
+                return window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            }
+            for child in value("accessibilityChildren", of: object) as? [Any] ?? [] {
+                if let found = row(title, in: child, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) throws {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)), atStart: false)
+        }
+        model.showLibrary(.spaces)
+        try await Self.waitUntil("the rows show") { row("Moves") != nil && row("There") != nil && row("Stays") != nil }
+        // The Library has stopped moving.
+        var last = NSPoint.zero
+        try await Self.waitUntil("the board rests") {
+            defer { last = row("There") ?? .zero }
+            return row("There") == last
+        }
+        let start = try #require(row("Moves")), there = try #require(row("There"))
+        #expect(abs(start.x - there.x) > 200, "In columns side by side")
+        // Just above the middle of the row there: before it.
+        let end = NSPoint(x: there.x, y: there.y + 8)
+        try send(.leftMouseDown, start)
+        for step in 1...10 {
+            try await Task.sleep(for: .milliseconds(20))
+            let part = CGFloat(step) / 10
+            try send(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        try send(.leftMouseUp, end)
+        try await Self.waitUntil("the tab moved") { !model.tabs.contains { $0.id == moves } }
+        #expect(model.library.isOpen, "Letting go isn't a click")
+        #expect(model.space?.id == home.id)
+        try await Self.waitUntil("its notice, with Undo, shows") { model.notice?.canUndo == true }
+
+        // A press and release is still a click.
+        let click = try #require(row("Stays"))
+        try send(.leftMouseDown, click)
+        try send(.leftMouseUp, click)
+        try await Self.waitUntil("the tab opens") { !model.library.isOpen && model.selectedTabID == stays }
+        await model.selectSpace(target.id)
+        #expect(model.tabs.map(\.title) == ["Moves", "There"], "Where it was dropped")
+        await model.selectSpace(home.id)
+        await model.deleteSpace(target.id)
+        await model.closeTab(stays)
+    }
+
     /// SwiftUI can add an element with no role for a modifier's layer, such as one over the
     /// address bar, which the accessibility audit (UI tests only) fails on every screen.
     @Test func everyElementInTheWindowHasARole() async throws {

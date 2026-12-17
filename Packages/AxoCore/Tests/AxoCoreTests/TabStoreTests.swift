@@ -422,6 +422,85 @@ struct TabStoreTests {
         #expect(try await titles(in: home).last == "T", "At the end of the tabs section")
     }
 
+    @Test func aTabGoesToAPlaceInAnotherSpace() async throws {
+        let home = try await store.bootstrap()
+        let work = try await store.createSpace(name: "Work", profileID: home.profileID)
+        let a = try await store.openTab(url: url("a"), title: "A", in: home.id)
+        let x = try await store.openTab(url: url("x"), title: "X", in: work.id)
+        let y = try await store.openTab(url: url("y"), title: "Y", in: work.id)
+        let z = try await store.openTab(url: url("z"), title: "Z", in: work.id)
+
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: false, position: .after(.tab(x.id))))
+        #expect(try await titles(in: work) == ["X", "A", "Y", "Z"])
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: false, position: .start))
+        #expect(try await titles(in: work) == ["A", "X", "Y", "Z"], "In its own Space too")
+        // After a split's row is after its last tab.
+        _ = try await store.addToSplit(y.id, with: x.id)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: false, position: .after(.tab(x.id))))
+        #expect(try await titles(in: work) == ["X", "Y", "A", "Z"])
+        // A split moves whole in its Space.
+        try await store.placeTab(id: x.id, at: TabPlace(spaceID: work.id, isPinned: false, position: .end))
+        #expect(try await titles(in: work) == ["A", "Z", "X", "Y"])
+
+        // Into a folder, pinned, then out again.
+        let folder = try await store.createFolder(named: "Reading", in: home.id)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: home.id, isPinned: true, folderID: folder.id))
+        var moved = try #require(try await store.tab(id: a.id))
+        #expect(moved.spaceID == home.id && moved.isPinned && moved.folderID == folder.id && moved.homeURL == url("a"))
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: home.id, isPinned: true, position: .after(.folder(folder.id))))
+        moved = try #require(try await store.tab(id: a.id))
+        #expect(moved.folderID == nil && moved.sortKey > folder.sortKey)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: false, position: .after(.tab(z.id))))
+        moved = try #require(try await store.tab(id: a.id))
+        #expect(!moved.isPinned && moved.homeURL == nil)
+        #expect(try await titles(in: work) == ["Z", "A", "X", "Y"])
+    }
+
+    /// The rows a drop was worked out from can change before it's saved.
+    @Test func aPlaceThatsGoneIsTheEndOfItsSection() async throws {
+        let home = try await store.bootstrap()
+        let other = try await store.createProfile(name: "Personal")
+        let theirs = try await store.createSpace(name: "Theirs", profileID: other.id)
+        let a = try await store.openTab(url: url("a"), title: "A", in: home.id)
+        let b = try await store.openTab(url: url("b"), title: "B", in: home.id)
+        let c = try await store.openTab(url: url("c"), title: "C", in: home.id)
+        try await store.archiveTab(id: b.id)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: home.id, isPinned: false, position: .after(.tab(b.id))))
+        #expect(try await titles(in: home) == ["C", "A"])
+        // Another Space's folder isn't this one's.
+        let folder = try await store.createFolder(named: "Reading", in: theirs.id)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: home.id, isPinned: true, folderID: folder.id))
+        #expect(try await store.tab(id: a.id)?.folderID == nil)
+
+        await #expect(throws: TabStoreError.tabNotFound(b.id)) {
+            try await store.placeTab(id: b.id, at: TabPlace(spaceID: home.id, isPinned: false))
+        }
+        await #expect(throws: TabStoreError.spaceOfAnotherProfile(theirs.id)) {
+            try await store.placeTab(id: c.id, at: TabPlace(spaceID: theirs.id, isPinned: false))
+        }
+        #expect(try await store.tab(id: c.id)?.spaceID == home.id)
+    }
+
+    @Test func returningATabAMovePinnedUnpinsIt() async throws {
+        let home = try await store.bootstrap()
+        let work = try await store.createSpace(name: "Work", profileID: home.profileID)
+        let a = try await store.openTab(url: url("a"), title: "A", in: home.id)
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: true))
+        #expect(try await store.returnTab(id: a.id, from: work.id, to: home.id, folder: nil, sortKey: a.sortKey, wasPinned: false, leftPinned: true))
+        var back = try #require(try await store.tab(id: a.id))
+        #expect(!back.isPinned && back.homeURL == nil && back.sortKey == a.sortKey)
+
+        // And the other way, with its home page.
+        try await store.setPinned(true, tabID: a.id)
+        try await store.updateTab(id: a.id, url: url("elsewhere"), title: "Elsewhere")
+        let pinned = try #require(try await store.tab(id: a.id))
+        try await store.placeTab(id: a.id, at: TabPlace(spaceID: work.id, isPinned: false))
+        try await store.returnTab(id: a.id, from: work.id, to: home.id, folder: nil, sortKey: pinned.sortKey, wasPinned: true,
+                                  leftPinned: false, homeURL: pinned.homeURL)
+        back = try #require(try await store.tab(id: a.id))
+        #expect(back.isPinned && back.homeURL == url("a") && back.sortKey == pinned.sortKey)
+    }
+
     @Test func aMovedTabLeavesItsSplit() async throws {
         let home = try await store.bootstrap()
         let work = try await store.createSpace(name: "Work", profileID: home.profileID)

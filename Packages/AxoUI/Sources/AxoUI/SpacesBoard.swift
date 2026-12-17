@@ -207,11 +207,12 @@ extension BrowserModel {
 // Mac only; iPhone and iPad have their own chrome.
 #if os(macOS)
 /// The Library's Spaces board: every Space as a column in its own colors, with its pinned tabs
-/// and tabs. A click on a tab goes to it, a click on a name to its Space; a column drags by its
-/// handle to another place, and + makes a new Space.
+/// and tabs. A click on a tab goes to it, a click on a name to its Space; a tab drags to any place
+/// in any column (``BoardTabDrag``), a column by its handle to another place, and + makes a new Space.
 struct SpacesBoard: View {
     let model: BrowserModel
     @State private var drag = BoardDrag(step: Self.columnWidth + Self.spacing)
+    @State private var tabDrag = BoardTabDrag()
     @State private var profiles: [Profile] = []
 
     static let columnWidth: CGFloat = 250
@@ -224,7 +225,7 @@ struct SpacesBoard: View {
                 HStack(alignment: .top, spacing: Self.spacing) {
                     ForEach(Array(columns.enumerated()), id: \.element.space.id) { index, column in
                         SpaceColumn(model: model, space: column.space, rows: column.rows, index: index, count: columns.count,
-                                    profiles: profiles, drag: drag)
+                                    profiles: profiles, drag: drag, tabDrag: tabDrag)
                             .frame(width: Self.columnWidth)
                             .modifier(BoardColumnMotion(drag: drag, spaceID: column.space.id))
                             .id(column.space.id)
@@ -240,15 +241,22 @@ struct SpacesBoard: View {
                 .frame(maxHeight: .infinity, alignment: .top)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .modifier(BoardAutoScroll(drag: tabDrag, spaceID: nil))
             .onAppear { if let id = model.space?.id { scroller.scrollTo(id, anchor: .center) } }
         }
+        .overlay(alignment: .topLeading) { BoardTabCopy(drag: tabDrag) }
+        .overlay(alignment: .topLeading) { BoardDropMark(drag: tabDrag) }
+        .coordinateSpace(.spacesBoard)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { tabDrag.boardSize = $0 }
+        // A moved tab's notice, with Undo: the page's own would be under the board.
+        .overlay(alignment: .bottom) { NoticeView(model: model) }
         .onChange(of: model.spaces.map(\.id)) { _, order in drag.ordersChanged(to: order) }
         .task(id: model.spaces.map(\.profileID)) { profiles = await model.profiles() }
         // The other Spaces' rows, in case something changed them meanwhile.
         .task { await model.loadSpacePreviews() }
         // Nothing here takes typing, and what's covered mustn't.
         .onChange(of: model.library.isOpen, initial: true) {
-            if model.library.isOpen { NSApp.keyWindowUnderCommandBar?.makeFirstResponder(nil) } else { drag.cancel() }
+            if model.library.isOpen { NSApp.keyWindowUnderCommandBar?.makeFirstResponder(nil) } else { drag.cancel(); tabDrag.cancel() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Spaces")
@@ -313,6 +321,7 @@ private struct SpaceColumn: View {
     let count: Int
     let profiles: [Profile]
     let drag: BoardDrag
+    let tabDrag: BoardTabDrag
     /// Folders opened or closed here, apart from the sidebar's own.
     @State private var toggledFolders: Set<Folder.ID> = []
     @Environment(\.windowColorScheme) private var windowColorScheme
@@ -455,7 +464,7 @@ private struct SpaceColumn: View {
                             .fill(.primary.opacity(0.12))
                             .frame(height: 1)
                             .padding(.horizontal, SidebarFill.rowPadding)
-                            .frame(height: SidebarGroupDivider.height)
+                            .frame(height: BoardColumnLayout.dividerHeight)
                             .accessibilityHidden(true)
                     }
                     ForEach(rows.rows) { item in
@@ -470,13 +479,32 @@ private struct SpaceColumn: View {
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .spacesBoard).minY } action: { tabDrag.setContentTop($0, of: space.id) }
             .padding(.horizontal, SidebarFill.rowInset)
             // A lazy stack gets an element of its own, which needs a name.
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Tabs in \(space.name)")
         }
         .scrollBounceBehavior(.basedOnSize)
+        .modifier(BoardAutoScroll(drag: tabDrag, spaceID: space.id))
         .frame(maxHeight: .infinity)
+        .onChange(of: layout, initial: true) { tabDrag.setLayout(layout) }
+        .modifier(BoardTabDragging(model: model, spaceID: space.id, drag: tabDrag))
+    }
+
+    /// Its rows as drawn, for a tab dragged over them.
+    private var layout: BoardColumnLayout {
+        guard let rows else { return BoardColumnLayout(spaceID: space.id, rows: []) }
+        let pinned = flattened(rows.pinnedTree).map { item in
+            switch item.node {
+            case .tab(let tab):
+                BoardColumnLayout.Row(item: item.id, isPinned: true, parent: item.parent, depth: item.depth, isSplit: rows.splitPanes[tab.id] != nil)
+            case .folder(let folder, _):
+                BoardColumnLayout.Row(item: item.id, isPinned: true, parent: item.parent, depth: item.depth, isOpen: isOpen(folder))
+            }
+        }
+        let tabs = rows.rows.map { BoardColumnLayout.Row(item: .tab($0.id), isSplit: rows.splitPanes[$0.id] != nil) }
+        return BoardColumnLayout(spaceID: space.id, rows: pinned + tabs)
     }
 
     private func row(_ tab: AxoCore.Tab, panes: [AxoCore.Tab]?, rows: SpaceSidebarPreview, depth: Int) -> some View {
@@ -484,16 +512,20 @@ private struct SpaceColumn: View {
             let pane = panes.map { model.boardPane(of: $0, row: tab) } ?? tab
             Task { await model.openFromBoard(pane.id, in: space.id) }
         }
+        .modifier(BoardDraggedRow(drag: tabDrag, tabID: tab.id))
+        .contextMenu {
+            BoardTabMenu(model: model, space: space, tab: tab, isSplit: panes != nil, pinnedTree: rows.pinnedTree, drag: tabDrag)
+        }
     }
 
     private func isOpen(_ folder: Folder) -> Bool { folder.isExpanded != toggledFolders.contains(folder.id) }
 
     /// The pinned rows in sight, with how deep each is.
-    private func flattened(_ nodes: [PinnedNode], depth: Int = 0) -> [BoardItem] {
+    private func flattened(_ nodes: [PinnedNode], in parent: Folder.ID? = nil, depth: Int = 0) -> [BoardItem] {
         nodes.flatMap { node -> [BoardItem] in
-            let item = BoardItem(node: node, depth: depth)
+            let item = BoardItem(node: node, parent: parent, depth: depth)
             guard case .folder(let folder, let children) = node, isOpen(folder) else { return [item] }
-            return [item] + flattened(children, depth: depth + 1)
+            return [item] + flattened(children, in: folder.id, depth: depth + 1)
         }
     }
 
@@ -534,6 +566,7 @@ private struct SpaceColumn: View {
 /// A pinned row on the board, and how many folders it's in.
 private struct BoardItem: Identifiable {
     let node: PinnedNode
+    let parent: Folder.ID?
     let depth: Int
     var id: PinnedItem { node.id }
 }
@@ -567,7 +600,7 @@ private struct BoardRow<Icon: View>: View {
             }
             .padding(.leading, SidebarFill.rowPadding + CGFloat(depth) * 16)
             .padding(.trailing, SidebarFill.rowPadding)
-            .frame(height: 36)
+            .frame(height: BoardColumnLayout.rowHeight)
             .background {
                 if isShowing {
                     ActiveSurface(shape: shape)

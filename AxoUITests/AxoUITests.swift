@@ -2029,8 +2029,9 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(place.isSelected)
     }
 
-    /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, and
-    /// a column moves from its menu and by its handle.
+    /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, a
+    /// tab drags to another Space and back with Undo, and a column moves from its menu and by its
+    /// handle.
     @MainActor
     func testSpacesBoard() throws {
         let app = launchApp()
@@ -2065,7 +2066,19 @@ final class AxoUITests: XCTestCase {
         expectation(for: NSPredicate { _, _ in home.frame.minX < second.frame.minX }, evaluatedWith: nil)
         waitForExpectations(timeout: 5)
 
-        app.buttons.matching(NSPredicate(format: "identifier == 'boardTabRow' AND label == 'Axolotl'")).firstMatch.click()
+        // Its tab, to the empty Space's column and back.
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'boardTabRow' AND label == 'Axolotl'")).firstMatch
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let width = second.frame.minX - home.frame.minX
+        start.click(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: width, dy: 60)))
+        expectation(for: NSPredicate { _, _ in row.frame.minX > second.frame.minX - 40 }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(section.exists, "Letting go isn't a click")
+        app.buttons["Undo"].firstMatch.click()
+        expectation(for: NSPredicate { _, _ in row.frame.minX < second.frame.minX - 40 }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+
+        row.click()
         XCTAssertTrue(section.waitForNonExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5), "Its Space shows")
     }

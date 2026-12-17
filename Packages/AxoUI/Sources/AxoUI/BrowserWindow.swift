@@ -469,9 +469,12 @@ public struct BrowserWindow: View {
             }
             // Notices for actions with no other visible result, at the page's bottom.
             .overlay(alignment: .bottom) {
-                // Over the part of the page the Library leaves in view.
-                NoticeView(model: model)
-                    .modifier(LibraryNoticeShift(library: model.library, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth))
+                // Over the part of the page the Library leaves in view. The Spaces board leaves too
+                // little of it and shows its own.
+                if !model.library.isOpen || model.library.section != .spaces {
+                    NoticeView(model: model)
+                        .modifier(LibraryNoticeShift(library: model.library, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth))
+                }
             }
             .modifier(PageTranslationTask(model: model))
             // Site Settings hangs from the sidebar's address bar; when that isn't on screen

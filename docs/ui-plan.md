@@ -113,11 +113,11 @@ The boards: Settings, Extensions window, iCloud sync.
 
 The boards: Downloads and empty states, History and mini windows, First run, New Space and profile, Import from another browser, Error pages and warnings, Page full screen, File panels, Screen Time limits, Picture in Picture.
 
-- [ ] **The Library.** The area before the first Space, as in Arc, with only Downloads, Spaces, and History/Archived Tabs (asked for December 2026). Decided: a swipe right past the first Space or ⌃⌘L opens it; it opens on the section used last; archived tabs come from every Space, with a filter, and go back to their own; a box in the footer opens it, in place of the footer's Downloads button; the Archived Tabs sheet goes; no deleting history until #59. One PR per step:
+- [x] **The Library.** The area before the first Space, as in Arc, with only Downloads, Spaces, and History/Archived Tabs (asked for December 2026). Decided: a swipe right past the first Space or ⌃⌘L opens it; it opens on the section used last; archived tabs come from every Space, with a filter, and go back to their own; a box in the footer opens it, in place of the footer's Downloads button; the Archived Tabs sheet goes; no deleting history until #59. One PR per step:
   - [x] The Library itself, with Downloads and Archived Tabs.
   - [x] Spaces: a board of columns in each Space's colors; click a tab to go to it, drag columns to reorder, + for a new Space.
   - [x] History beside the archive (the current profile's, each page once, by day, with search, ⌘Y), and downloads remembered after quitting (local only, the latest 500).
-  - [ ] Dragging tabs between Spaces on the board.
+  - [x] Dragging tabs between Spaces on the board: to any place in any column, its folders and pinned tabs included, with a notice and Undo; a row's menu pins, moves up and down, into folders, and to other Spaces from the keyboard. Splits stay in their Space, and folders don't drag there.
 - [ ] **Downloads and empty states, History and mini windows.** Check the built lists and mini windows against their boards; build the empty states with the Axo character in the Space's color. One PR per board.
 - [x] **First run (#175).** New: the welcome on Blush, Import (Arc found or nothing to import), Set up a Space, and one persistent glass card whose tint takes the Space's color, with the board's animations. No profile step; people start in Default.
 - [x] **New Space and New Profile (#176).** The + by the Space dots, File › New Space…, and Settings › Profiles, with the theme picker and the New Profile slide-in.

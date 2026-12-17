@@ -929,7 +929,7 @@ public final class BrowserModel {
 
     /// ``select(_:)``, keeping the Library open with `leavingLibrary` false: when the window
     /// shows another tab by itself, such as after deleting the shown Space from the board.
-    private func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
+    func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
         // The page chosen shows, not the Library beside it, and gets back the keyboard the
         // Library took from it.
