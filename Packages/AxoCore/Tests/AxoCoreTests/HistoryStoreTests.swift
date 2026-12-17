@@ -276,7 +276,18 @@ struct HistoryStoreTests {
 
     // MARK: The Library's list
 
-    @Test func visitsAreListedLatestFirstEachOnceForOneProfile() async throws {
+    /// The pages listed now, as "host@Space" ("host" where the Space isn't known).
+    private func listed(_ query: String = "", in spaceID: Space.ID? = nil, limit: Int = 10) async throws -> [String] {
+        let names = Dictionary(uniqueKeysWithValues: try await store.spaces().map { ($0.id, $0.name) })
+        for try await visits in history.observeVisits(matching: query, in: spaceID, limit: limit) {
+            return visits.map { visit in
+                (visit.page.url.host() ?? "") + (visit.spaceID.map { "@" + (names[$0] ?? "gone") } ?? "")
+            }
+        }
+        return []
+    }
+
+    @Test func visitsAreListedLatestFirstInEverySpace() async throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let other = try await store.createProfile(name: "Work").id
         try await history.recordVisit(to: url("https://a.com/"), title: "Axolotl care", profileID: profileID, at: start)
@@ -285,31 +296,84 @@ struct HistoryStoreTests {
         try await history.recordVisit(to: url("https://work.com/"), title: "Axolotl at work", profileID: other, at: start + 30)
         try await history.recordTypedVisit(to: url("https://axolotl.typed/"), profileID: profileID, at: start + 40)
 
-        func listed(_ query: String, limit: Int = 10) async throws -> [String] {
-            for try await pages in history.observeVisits(matching: query, profileID: profileID, limit: limit) {
-                return pages.compactMap { $0.url.host() }
-            }
-            return []
-        }
-        #expect(try await listed("") == ["a.com", "b.com"], "Only pages that loaded, in this profile")
-        #expect(try await listed("  ") == ["a.com", "b.com"])
-        #expect(try await listed("", limit: 1) == ["a.com"])
+        #expect(try await listed() == ["work.com", "a.com", "b.com"], "Only pages that loaded, of every profile")
+        #expect(try await listed("  ") == ["work.com", "a.com", "b.com"])
+        #expect(try await listed(limit: 1) == ["work.com"])
         #expect(try await listed("axo CARE") == ["a.com"])
         #expect(try await listed("b.com") == ["b.com"], "Addresses too")
         #expect(try await listed("?!").isEmpty)
 
         // By time, not by how well they match.
         try await history.recordVisit(to: url("https://c.com/"), title: "A long page that mentions an axolotl", profileID: profileID, at: start + 50)
-        #expect(try await listed("axolotl") == ["c.com", "a.com"])
+        #expect(try await listed("axolotl") == ["c.com", "work.com", "a.com"])
+    }
+
+    /// One Space's history has only the pages visited there, at their latest visit there; every
+    /// Space's has each once, with the Space it was last visited in.
+    @Test func oneSpacesHistoryHasWhatWasVisitedThere() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let pond = try await store.createSpace(name: "Pond", profileID: profileID)
+        let lake = try await store.createSpace(name: "Lake", profileID: profileID)
+        func visit(_ host: String, in space: Space.ID?, at seconds: Double) async throws {
+            try await history.recordVisit(to: url("https://\(host)/"), title: "Axolotl \(host)", profileID: profileID, spaceID: space, at: start + seconds)
+        }
+        try await visit("both.com", in: pond.id, at: 0)
+        try await visit("pond.com", in: pond.id, at: 10)
+        try await visit("nowhere.com", in: nil, at: 20)
+        try await visit("both.com", in: lake.id, at: 30)
+
+        #expect(try await listed() == ["both.com@Lake", "nowhere.com", "pond.com@Pond"])
+        #expect(try await listed(in: pond.id) == ["pond.com@Pond", "both.com@Pond"], "By when it was visited there")
+        #expect(try await listed(in: lake.id) == ["both.com@Lake"])
+        #expect(try await listed("axolotl pond", in: pond.id) == ["pond.com@Pond"])
+        #expect(try await listed("nowhere", in: pond.id).isEmpty)
+        #expect(try await listed(in: pond.id, limit: 1) == ["pond.com@Pond"])
+        for try await visits in history.observeVisits(in: pond.id, limit: 10) {
+            #expect(visits.map(\.page.lastVisitedAt) == [start + 10, start])
+            break
+        }
+
+        // A Space's pages stay in every Space's history once it's gone.
+        try await store.deleteSpace(id: lake.id)
+        #expect(try await listed() == ["both.com", "nowhere.com", "pond.com@Pond"], "Not its earlier visit's Space")
+        // A visit saved just after its Space went still counts.
+        try await visit("late.com", in: lake.id, at: 40)
+        #expect(try await listed().first == "late.com")
+        // The latest visit's Space is the one named, not one with an earlier visit.
+        try await visit("pond.com", in: nil, at: 50)
+        #expect(try await listed().first == "pond.com")
+        // Deleted history leaves every Space's.
+        try await history.delete([url("https://both.com/")], profileID: profileID)
+        #expect(try await listed(in: pond.id) == ["pond.com@Pond"])
+        try await history.clear(profileID: profileID)
+        #expect(try await listed(in: pond.id).isEmpty)
+    }
+
+    /// A Space moved to another profile starts afresh: the old profile's pages stay that profile's.
+    @Test func aSpaceMovedToAnotherProfileLeavesItsPagesBehind() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let work = try await store.createProfile(name: "Work").id
+        let pond = try await store.createSpace(name: "Pond", profileID: profileID)
+        try await history.recordVisit(to: url("https://old.com/"), title: "", profileID: profileID, spaceID: pond.id, at: start)
+        _ = try await store.moveSpace(id: pond.id, toProfile: work)
+        try await history.recordVisit(to: url("https://new.com/"), title: "", profileID: work, spaceID: pond.id, at: start + 10)
+        #expect(try await listed(in: pond.id) == ["new.com@Pond"])
+        #expect(try await listed() == ["new.com@Pond", "old.com"])
+        _ = try await store.moveSpace(id: pond.id, toProfile: profileID)
+        #expect(try await listed(in: pond.id) == ["old.com@Pond"], "And back")
     }
 
     @Test func theListFollowsNewVisitsAndLateTitles() async throws {
-        try await history.recordVisit(to: url("https://a.com/"), title: "", profileID: profileID)
-        var seen = history.observeVisits(profileID: profileID, limit: 10).makeAsyncIterator()
-        #expect(try await seen.next()?.map(\.title) == [""])
-        try await history.updateTitle("Ponds", for: url("https://a.com/"), profileID: profileID)
-        #expect(try await seen.next()?.map(\.title) == ["Ponds"])
-        try await history.recordVisit(to: url("https://b.com/"), title: "Newts", profileID: profileID)
-        #expect(try await seen.next()?.map(\.title) == ["Newts", "Ponds"])
+        let space = try await store.createSpace(name: "Pond", profileID: profileID)
+        for spaceID in [nil, space.id] {
+            try await history.clear(profileID: profileID)
+            try await history.recordVisit(to: url("https://a.com/"), title: "", profileID: profileID, spaceID: space.id)
+            var seen = history.observeVisits(in: spaceID, limit: 10).makeAsyncIterator()
+            #expect(try await seen.next()?.map(\.page.title) == [""])
+            try await history.updateTitle("Ponds", for: url("https://a.com/"), profileID: profileID)
+            #expect(try await seen.next()?.map(\.page.title) == ["Ponds"])
+            try await history.recordVisit(to: url("https://b.com/"), title: "Newts", profileID: profileID, spaceID: space.id)
+            #expect(try await seen.next()?.map(\.page.title) == ["Newts", "Ponds"])
+        }
     }
 }

@@ -227,7 +227,7 @@ struct SpacesBoardTests {
         model.beginEditingTheme(for: home, in: .board)
         #expect(!model.hasLostBoardThemeEditor)
         // Leaving the board closes it at once, with no window to notice.
-        model.showLibrary(.archive)
+        model.showLibrary(.history)
         #expect(model.themeEditing == nil)
         model.showLibrary(.spaces)
         model.beginEditingTheme(for: home, in: .board)
@@ -236,7 +236,7 @@ struct SpacesBoardTests {
         // Nothing else's editor does.
         model.showLibrary(.spaces)
         model.beginEditingTheme(for: home, in: .window)
-        model.showLibrary(.archive)
+        model.showLibrary(.history)
         #expect(model.themeEditing?.isOpen == true)
         model.closeThemeEditor(save: false)
 

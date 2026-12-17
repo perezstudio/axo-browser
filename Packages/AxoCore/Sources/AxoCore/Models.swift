@@ -249,11 +249,3 @@ public enum PinnedItem: Hashable, Sendable {
     case tab(Tab.ID)
     case folder(Folder.ID)
 }
-
-/// What's in the archive, to tell when it changes (``TabStore/observeArchive()``).
-public struct ArchiveState: Equatable, Sendable {
-    /// How many tabs are archived, in every Space.
-    public let count: Int
-    /// When the latest was archived.
-    public let latest: Date?
-}

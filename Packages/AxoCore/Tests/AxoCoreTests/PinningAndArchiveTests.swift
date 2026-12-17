@@ -87,45 +87,6 @@ struct PinningAndArchiveTests {
 
     // MARK: Archiving
 
-    /// The Library's list (every Space's, or one's), searched by words in titles and addresses.
-    @Test func archivedTabsOfEverySpaceCanBeSearched() async throws {
-        let other = try await store.createSpace(name: "Other", profileID: space.profileID)
-        let tabs = try await open(["Red pond", "50% blue", "Red 50x lake"])
-        let elsewhere = try await store.openTab(url: url("pond"), title: "Elsewhere", in: other.id)
-        for (index, tab) in (tabs + [elsewhere]).enumerated() {
-            try await store.archiveTab(id: tab.id, at: Date(timeIntervalSince1970: Double(index)))
-        }
-        try await store.openTab(url: url("open-pond"), title: "Open pond", in: space.id)
-
-        func found(_ query: String, in spaceID: Space.ID? = nil, limit: Int = 10) async throws -> [String] {
-            try await store.archivedTabs(matching: query, in: spaceID, limit: limit).map(\.title)
-        }
-        #expect(try await found("") == ["Elsewhere", "Red 50x lake", "50% blue", "Red pond"])
-        #expect(try await found("", in: space.id, limit: 2) == ["Red 50x lake", "50% blue"])
-        #expect(try await found("POND") == ["Elsewhere", "Red pond"], "Its address counts")
-        #expect(try await found("pond red") == ["Red pond"], "Every word, in any order")
-        #expect(try await found("50%") == ["50% blue"], "% is text, not a wildcard")
-        #expect(try await found("_").isEmpty)
-        #expect(try await found("\\").isEmpty)
-        let german = try await store.openTab(url: url("uns"), title: "Über uns", in: space.id)
-        try await store.archiveTab(id: german.id, at: Date(timeIntervalSince1970: 9))
-        #expect(try await found("ÜBER") == ["Über uns"])
-        #expect(try await found("uber") == ["Über uns"], "Accents don't matter either")
-    }
-
-    /// A tab archived or restored in any Space is a change.
-    @Test func theArchiveCanBeWatched() async throws {
-        let other = try await store.createSpace(name: "Other", profileID: space.profileID)
-        let tab = try await store.openTab(url: url("a"), title: "a", in: other.id)
-        var states = store.observeArchive().makeAsyncIterator()
-        #expect(try await states.next() == ArchiveState(count: 0, latest: nil))
-        let date = Date(timeIntervalSince1970: 100)
-        try await store.archiveTab(id: tab.id, at: date)
-        #expect(try await states.next() == ArchiveState(count: 1, latest: date))
-        try await store.restoreTab(id: tab.id)
-        #expect(try await states.next() == ArchiveState(count: 0, latest: nil))
-    }
-
     @Test func archivedTabsLeaveTheSidebarAndRestoreAtTheEnd() async throws {
         let tabs = try await open(["a", "b", "c"])
         try await store.archiveTab(id: tabs[0].id, at: Date(timeIntervalSince1970: 100))

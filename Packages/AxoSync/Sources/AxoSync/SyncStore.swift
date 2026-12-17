@@ -209,7 +209,7 @@ public final class SyncStore: Sendable {
     /// If this Mac's only Space is untouched (it hasn't come from iCloud and has no pinned tabs
     /// or folders) and iCloud brought other Spaces, the untouched Space's open tabs, splits, and
     /// link rules move to the first synced Space, and the untouched Space and its profile (if
-    /// nothing else uses it) are removed, the profile's downloads moving to that Space's. Then every local row is queued to send.
+    /// nothing else uses it) are removed, the profile's downloads and history moving to that Space's. Then every local row is queued to send.
     ///
     /// - Returns: The removed Space's ID and the Space its tabs moved to, if it merged.
     @discardableResult
@@ -232,6 +232,12 @@ public final class SyncStore: Sendable {
             for table in ["tab", "tabSplit", "linkRoute"] {
                 try db.execute(sql: "UPDATE \(table) SET spaceID = ? WHERE spaceID = ?", arguments: [target, spaceID])
             }
+            // A page visited in both keeps its later visit; the old rows go with the Space.
+            try db.execute(sql: """
+                INSERT INTO historyVisit (historyItemID, spaceID, visitedAt)
+                SELECT historyItemID, ?, visitedAt FROM historyVisit WHERE spaceID = ?
+                ON CONFLICT (historyItemID, spaceID) DO UPDATE SET visitedAt = max(visitedAt, excluded.visitedAt)
+                """, arguments: [target, spaceID])
             try db.execute(sql: "DELETE FROM space WHERE id = ?", arguments: [spaceID])
             // It was never sent, so its queued changes go with it.
             try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [spaceID])
@@ -240,6 +246,8 @@ public final class SyncStore: Sendable {
             if !profileSynced && !profileUsed {
                 // The downloads list goes with its profile, so it moves to the one that stays.
                 try db.execute(sql: "UPDATE download SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
+                // So does its history, but for pages the other already has.
+                try db.execute(sql: "UPDATE OR IGNORE historyItem SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
                 // Its website data stays on disk, unused; nothing here deletes browsing data.
                 try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [profileID])
                 try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [profileID])

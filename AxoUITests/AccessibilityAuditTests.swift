@@ -429,9 +429,6 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(app, "find bar")
         app.typeKey(.escape, modifierFlags: [])
 
-        app.typeKey("a", modifierFlags: [.command, .shift])
-        sleep(1)
-        try audit(app, "archived tabs")
         app.typeKey("y", modifierFlags: .command)
         sleep(1)
         try audit(app, "library history")
