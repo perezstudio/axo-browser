@@ -652,16 +652,21 @@ struct PageLayerTests {
         await model.selectSpace(home.id)
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
         func filter() -> NSObject? { Self.element("historySpaceFilter", in: window) }
-        /// Closes the menu as soon as it opens, and keeps it.
+        /// Closes the menu a moment after it opens, and keeps it. Not at once: cancelled as it
+        /// begins, it left the window taking no more clicks.
         final class MenuWatcher: NSObject {
             var menu: NSMenu?
+            var isClosed = false
             @objc func opened(_ note: Notification) {
                 menu = note.object as? NSMenu
-                menu?.cancelTracking()
+                perform(#selector(close), with: nil, afterDelay: 0.3, inModes: [.common, .eventTracking])
             }
+            @objc func close() { menu?.cancelTracking() }
+            @objc func closed(_ note: Notification) { isClosed = true }
         }
         let watcher = MenuWatcher()
         NotificationCenter.default.addObserver(watcher, selector: #selector(MenuWatcher.opened), name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(watcher, selector: #selector(MenuWatcher.closed), name: NSMenu.didEndTrackingNotification, object: nil)
         defer { NotificationCenter.default.removeObserver(watcher) }
 
         let history = try #require(AppEnvironment.store).history
@@ -673,7 +678,7 @@ struct PageLayerTests {
         try await Self.waitUntil("its pages are listed") { Self.element("historyPages", in: window) != nil }
         let point = try await Self.restingMiddle(of: "historySpaceFilter", in: window)
         try Self.click(at: point, in: window)
-        try await Self.waitUntil("its menu opens") { watcher.menu != nil }
+        try await Self.waitUntil("its menu opens, and closes") { watcher.isClosed }
         let opened = try #require(watcher.menu)
         let titles = opened.items.filter { !$0.isSeparatorItem }.map(\.title)
         #expect(titles.first == "All Spaces" && titles.contains(home.name) && titles.contains("Pond"), "\(titles)")

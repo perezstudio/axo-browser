@@ -2065,7 +2065,9 @@ final class AxoUITests: XCTestCase {
         let empty = app.descendants(matching: .any)["libraryEmpty"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertEqual(filter.value as? String, "Work")
-        XCTAssertTrue(empty.label.contains("Pages you visit in Work"), empty.label)
+        // Text alone: its words are the element's value, not its label.
+        let words = "\(empty.label) \(empty.value as? String ?? "")"
+        XCTAssertTrue(words.contains("Pages you visit in Work"), words)
     }
 
     /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, a
