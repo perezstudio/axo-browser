@@ -224,4 +224,25 @@ struct MultiSelectionTests {
         #expect(SidebarRowBackground.level(isHovering: true, isChosen: true) == chosen)
         #expect(SidebarRowBackground.level(isHovering: false, isChosen: false) == 0)
     }
+
+    /// After switching tabs, a ⌘-click chooses only the row clicked, whatever the list's own set
+    /// still holds; ⇧-click chooses from the row showing.
+    @Test func aRowsOwnClickChoosesItAfterSwitchingTabs() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        let c = try await open("c")
+        model.select(a)
+        model.select(b)
+        model.toggleChosen(c)
+        #expect(model.multiSelection == [.tab(c)])
+        #expect(model.selectedTabID == b)
+        model.toggleChosen(b)
+        #expect(model.multiSelection == [.tab(b), .tab(c)], "The tab showing only by a click of its own")
+        model.toggleChosen(c)
+        model.toggleChosen(b)
+        #expect(!model.hasMultipleSelection)
+        model.chooseRange(to: a)
+        #expect(model.multiSelection == [.tab(a), .tab(b)])
+        #expect(model.selectedTabID == b)
+    }
 }

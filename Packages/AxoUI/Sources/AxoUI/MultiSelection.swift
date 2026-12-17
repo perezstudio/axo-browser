@@ -42,6 +42,31 @@ extension BrowserModel {
         announce(rows.isEmpty ? "Stopped choosing tabs" : rows.count == 1 ? "1 tab chosen" : "\(rows.count) tabs chosen")
     }
 
+    /// A ⌘-click on `tabID`'s row: adds it to the rows chosen, or takes it out. Only that row,
+    /// never the tab showing unless it's the one clicked. The row says which it is, since the
+    /// list's own set can still hold the row it showed before (after switching tabs) or repeat
+    /// a click.
+    public func toggleChosen(_ tabID: AxoCore.Tab.ID) {
+        let row = PinnedItem.tab(sidebarRowTab(for: tabID))
+        if multiSelection.contains(row) { multiSelection.remove(row) } else { multiSelection.insert(row) }
+        announceChosen()
+    }
+
+    /// A ⇧-click on `tabID`'s row: chooses the rows from the one showing to it, both included.
+    public func chooseRange(to tabID: AxoCore.Tab.ID) {
+        let order = sidebarRowOrder
+        let target = sidebarRowTab(for: tabID)
+        guard let end = order.firstIndex(of: target) else { return }
+        let start = selectedTabID.flatMap { id in order.firstIndex(of: sidebarRowTab(for: id)) } ?? end
+        multiSelection = Set(order[min(start, end)...max(start, end)].map { PinnedItem.tab($0) })
+        announceChosen()
+    }
+
+    private func announceChosen() {
+        let count = multiSelection.count
+        announce(count == 0 ? "Stopped choosing tabs" : count == 1 ? "1 tab chosen" : "\(count) tabs chosen")
+    }
+
     /// Stops choosing rows: Esc in the list.
     public func collapseMultipleSelection() {
         guard hasMultipleSelection else { return }

@@ -43,6 +43,9 @@ struct SpacePage: View {
                 // write the selection after the click's event has passed, so read the keys held.
                 let flags = NSEvent.modifierFlags
                 let extending = flags.contains(.command) || flags.contains(.shift)
+                // A ⌘- or ⇧-click is the row's to handle (`toggleChosen`, `chooseRange`): the
+                // list's set can still hold the row it showed before, or repeat the click.
+                if extending, SidebarClick.isClick(NSApp.currentEvent?.type) { return }
                 if items != model.sidebarSelection {
                     model.setSidebarSelection(items, extending: extending, isRange: flags.contains(.shift))
                 }
