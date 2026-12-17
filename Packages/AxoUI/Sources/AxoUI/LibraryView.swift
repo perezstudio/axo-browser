@@ -633,12 +633,17 @@ private struct HistorySpaceFilter: View {
             .labelsHidden()
         } label: {
             Label("Filter by Space", axoSymbol: "line.3.horizontal.decrease")
+                .labelStyle(SidebarGlassLabelStyle())
                 .foregroundStyle(spaceID == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                .frame(width: SidebarGlassButtonStyle.side, height: SidebarGlassButtonStyle.side)
+                .contentShape(.circle)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .modifier(SidebarGlassButtonStyle())
+        // A menu draws the glass button style as a flat fill, so the glass is its own.
+        .buttonStyle(.plain)
         .fixedSize()
+        .glassEffect(.regular.interactive(), in: .circle)
         .help("Showing \(name)")
         .accessibilityLabel("Filter by Space")
         .accessibilityValue(name)

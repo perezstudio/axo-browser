@@ -256,7 +256,7 @@ struct SyncStoreTests {
         _ = try await iPad.tabs.bootstrap()
         try await iPad.fetch()
         let localHome = try #require(try await iPad.tabs.spaces().first { $0.id != space.id })
-        try await iPad.tabs.setProfile(space.profileID, spaceID: localHome.id)
+        _ = try await iPad.tabs.moveSpace(id: localHome.id, toProfile: space.profileID)
         for (path, spaceID) in [("a", localHome.id), ("b", localHome.id), ("b", space.id)] {
             try await iPad.tabs.history.recordVisit(to: URL(string: "https://example.com/\(path)")!, title: path, profileID: space.profileID, spaceID: spaceID)
         }

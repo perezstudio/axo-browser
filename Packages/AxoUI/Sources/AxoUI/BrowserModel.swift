@@ -116,7 +116,7 @@ public final class BrowserModel {
     public var alertMessage: String?
     /// Whether the downloads list is open.
     public var isShowingDownloads = false
-    /// The Library, the area before the first Space (downloads and archived tabs).
+    /// The Library, the area before the first Space (downloads, Spaces, and history).
     public let library = LibraryState()
     /// Whether the New Space sheet is open.
     public var isCreatingSpace = false
