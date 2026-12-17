@@ -11,12 +11,22 @@ extension BrowserModel {
         pool.liveness(for: id).state?.media ?? PageMedia()
     }
 
-    /// Opens Site Settings for the page of `ids` using a device (#74), where its access can be
-    /// stopped: selects it first (for a split's row, the pane using one), since Site Settings is
-    /// the selected page's. Does nothing when none of them uses a device anymore.
+    /// The devices Site Settings can take away from a page: the camera, microphone, and
+    /// location. Screen sharing has no setting there (it's chosen each time in macOS's picker).
+    public static let devicesInSiteSettings: PageCapture = [.camera, .microphone, .location]
+
+    /// Whether `media` uses a device whose access Site Settings can stop (#74).
+    public static func usesDeviceInSiteSettings(_ media: PageMedia) -> Bool {
+        !media.capture.isDisjoint(with: devicesInSiteSettings)
+    }
+
+    /// Opens Site Settings for the page of `ids` using the camera, microphone, or location (#74),
+    /// where its access can be stopped: selects it first (for a split's row, the pane using one),
+    /// since Site Settings is the selected page's, and closes Peek over it. Does nothing when
+    /// none of them uses one anymore.
     public func showSiteSettings(forTabUsingDevices ids: [AxoCore.Tab.ID]) async {
-        guard let id = ids.first(where: { !tabMedia($0).capture.isEmpty }) else { return }
-        if selectedTabID != id { select(id) }
+        guard let id = ids.first(where: { Self.usesDeviceInSiteSettings(tabMedia($0)) }) else { return }
+        if selectedTabID != id { select(id) } else if peek != nil { closePeek() }
         await showSiteSettings()
     }
 

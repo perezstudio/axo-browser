@@ -46,6 +46,25 @@ struct TabMediaTests {
         #expect(model.siteSettingsOrigin?.host == "meet.example")
     }
 
+    @Test func onlyDevicesSiteSettingsCanStopOfferIt() {
+        #expect(BrowserModel.usesDeviceInSiteSettings(PageMedia(capture: [.microphone])))
+        #expect(BrowserModel.usesDeviceInSiteSettings(PageMedia(capture: [.location])))
+        #expect(!BrowserModel.usesDeviceInSiteSettings(PageMedia(capture: [.screen])), "Screen sharing has no setting there")
+        #expect(!BrowserModel.usesDeviceInSiteSettings(PageMedia(isPlayingAudio: true)))
+    }
+
+    @Test func aSplitsPaneUsingADeviceIsTheOneShown() async throws {
+        let (first, _) = try await openPage(URL(string: "https://example.com/")!)
+        let (second, page) = try await openPage(URL(string: "https://meet.example/")!)
+        await model.addToSplit(second, with: first)
+        try await waitUntil { model.split(of: first) != nil }
+        model.select(first)
+        page.simulateMedia(capture: [.microphone])
+        await model.showSiteSettings(forTabUsingDevices: model.muteTargets(for: first))
+        #expect(model.selectedTabID == second)
+        #expect(model.isShowingSiteSettings)
+    }
+
     @Test func rowsShowTheirPagesSoundAndDevices() async throws {
         let (id, page) = try await openPage(URL(string: "https://example.com/")!)
         #expect(!model.tabMedia(id).hasSound)

@@ -444,7 +444,7 @@ struct SidebarTabRow: View {
                     if media.hasSound {
                         Button(media.muteTitle) { toggleMute() }
                     }
-                    if !media.capture.isEmpty {
+                    if BrowserModel.usesDeviceInSiteSettings(media) {
                         Button("Site Settings") { Task { await model.showSiteSettings(forTabUsingDevices: rowTabIDs) } }
                     }
                     if problem != nil {
@@ -612,13 +612,13 @@ struct TabContextMenu: View {
     var media = PageMedia()
 
     var body: some View {
-        if media.hasSound || !media.capture.isEmpty {
+        if media.hasSound || BrowserModel.usesDeviceInSiteSettings(media) {
             if media.hasSound {
                 Button(media.muteTitle) { model.toggleMuted(model.muteTargets(for: tab.id)) }
             }
             // A page using the camera, microphone, screen, or location (#74): Site Settings,
             // where its access can be stopped.
-            if !media.capture.isEmpty {
+            if BrowserModel.usesDeviceInSiteSettings(media) {
                 Button("Site Settings…") { Task { await model.showSiteSettings(forTabUsingDevices: model.muteTargets(for: tab.id)) } }
             }
             Divider()
