@@ -215,6 +215,25 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(app, "stopped page")
     }
 
+    /// The ⌃⇥ switcher (#101), audited while ⌃ is held, as it is only then.
+    @MainActor
+    func testAuditRecentTabSwitcher() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        for title in ["Pond", "Lake"] {
+            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
+        }
+        var auditError: Error?
+        XCUIElement.perform(withKeyModifiers: .control) {
+            app.typeKey(.tab, modifierFlags: [])
+            XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+            do { try audit(app, "recent tab switcher") } catch { auditError = error }
+        }
+        if let auditError { throw auditError }
+    }
+
     /// A tab row's hover card (#76).
     @MainActor
     func testAuditTabHoverCard() throws {

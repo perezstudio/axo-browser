@@ -467,6 +467,12 @@ public struct BrowserWindow: View {
                     PeekOverlay(model: model, peek: peek, profileID: space.profileID)
                 }
             }
+            // The ⌃⇥ switcher (#101), over the page's middle.
+            .overlay {
+                if let switcher = model.recentSwitcher, switcher.isShown {
+                    RecentTabSwitcherView(model: model, switcher: switcher)
+                }
+            }
             // Notices for actions with no other visible result, at the page's bottom.
             .overlay(alignment: .bottom) {
                 // Over the part of the page the Library leaves in view. The Spaces board leaves too

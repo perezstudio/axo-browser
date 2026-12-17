@@ -186,6 +186,13 @@ public struct BrowserCommands: Commands {
             Button("Previous Tab") { model?.selectTab(offsetBy: -1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(model?.tabs.isEmpty != false)
+            // Recently used tabs (#101): held ⌃ shows the switcher, released it switches.
+            Button("Next Recent Tab") { model?.switchToRecentTab() }
+                .keyboardShortcut(.tab, modifiers: .control)
+                .disabled((model?.tabs.count ?? 0) + (model?.favorites.count ?? 0) < 2)
+            Button("Previous Recent Tab") { model?.switchToRecentTab(backward: true) }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                .disabled((model?.tabs.count ?? 0) + (model?.favorites.count ?? 0) < 2)
             Divider()
             Button(model?.selectedTab?.isPinned == true ? "Unpin Tab" : "Pin Tab") {
                 guard let model else { return }

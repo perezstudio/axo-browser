@@ -159,6 +159,31 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// ⌃⇥ goes back to the tab used before (#101), a quick press toggling between the two most
+    /// recent; held, the switcher shows, ⇥ again moves down it, and releasing ⌃ switches.
+    @MainActor
+    func testControlTabSwitchesToRecentTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("Third", in: app)
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("First", in: app)
+
+        XCUIElement.perform(withKeyModifiers: .control) {
+            app.typeKey(.tab, modifierFlags: [])
+            XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+            app.typeKey(.tab, modifierFlags: [])
+        }
+        expectSelected("Second", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForNonExistence(timeout: 5))
+    }
+
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its
     /// ••• button opens the Space's menu.
     @MainActor
