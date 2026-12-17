@@ -129,7 +129,3 @@ public struct SpaceFocusFilter: SetFocusFilterIntent {
         return .result()
     }
 }
-
-/// Makes AxoIntegration's App Intents known to the app, which lists this package in its own
-/// `AppIntentsPackage`.
-public struct AxoIntegrationIntents: AppIntentsPackage {}
