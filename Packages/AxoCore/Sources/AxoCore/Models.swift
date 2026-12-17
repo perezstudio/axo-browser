@@ -147,6 +147,23 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
         self.customTitle = customTitle
     }
 
+    /// The longest name a tab keeps (#80): anything longer is cut, so a name pasted or set by an
+    /// extension can't grow a synced record past what iCloud takes.
+    public static let customTitleLimit = 200
+
+    /// `name` as a tab's own name: on one line, without control characters, trimmed, and cut to
+    /// ``customTitleLimit``; `nil` when that leaves nothing, or leaves the page's own `pageTitle`
+    /// (a name that's the page's title would stop following it).
+    public static func customTitle(from name: String?, pageTitle: String) -> String? {
+        guard let name else { return nil }
+        let oneLine = String(String.UnicodeScalarView(name.unicodeScalars.map {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0
+        }))
+        let trimmed = String(oneLine.trimmingCharacters(in: .whitespaces).prefix(customTitleLimit))
+            .trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty || trimmed == pageTitle ? nil : trimmed
+    }
+
     /// Whether a pinned tab has navigated away from its home page.
     public var hasLeftHome: Bool {
         guard isPinned, let homeURL else { return false }

@@ -73,9 +73,40 @@ struct TabNameTests {
 
     @Test func theCommandBarFindsATabByEitherTitle() async throws {
         let id = try await open("mail", title: "Inbox")
+        _ = try await open("news", title: "Headlines")
         await model.renameTab(id, to: "Correspondence")
-        var cache = CommandSearchCache()
-        let text = cache.searchText(for: try tab(id))
-        #expect(text.string.contains("Correspondence") && text.string.contains("Inbox"))
+        for query in ["Correspondence", "Inbox"] {
+            model.showCommandBar()
+            model.setCommandQuery(query)
+            try await waitUntil {
+                model.commandResults.contains { if case .tab(let tab) = $0 { tab.id == id } else { false } }
+            }
+            model.hideCommandBar()
+        }
+    }
+
+    @Test func renamingToTheSameNameSaysNothing() async throws {
+        let id = try await open("mail", title: "Inbox")
+        await model.renameTab(id, to: "Mail")
+        let count = recorder.messages.count
+        await model.renameTab(id, to: "Mail")
+        #expect(recorder.messages.count == count)
+    }
+
+    @Test func aDuplicateKeepsTheName() async throws {
+        let id = try await open("mail", title: "Inbox")
+        await model.renameTab(id, to: "Mail")
+        await model.duplicateTab(id)
+        let copy = try #require(model.selectedTabID)
+        #expect(copy != id)
+        try await waitUntil { model.tabs.first { $0.id == copy }?.customTitle == "Mail" }
+    }
+
+    @Test func theHoverCardShowsTheName() async throws {
+        let id = try await open("mail", title: "Inbox")
+        await model.renameTab(id, to: "Mail")
+        model.tabPreviewDelay = .milliseconds(10)
+        model.beginTabPreview([id], anchor: .zero, edge: .trailing)
+        try await waitUntil { model.tabPreview?.pages.first?.title == "Mail" }
     }
 }

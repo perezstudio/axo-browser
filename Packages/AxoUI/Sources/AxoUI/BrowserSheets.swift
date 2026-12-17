@@ -44,9 +44,10 @@ struct BrowserSheets: ViewModifier {
             NameSheet(title: "Rename Folder", initialName: folder.name, confirmTitle: "Rename") { name in
                 Task { await model.renameFolder(folder.id, to: name) }
             }
-        case .renameTab(let tab):
-            NameSheet(title: "Rename Tab", initialName: TabRow.displayTitle(for: tab), confirmTitle: "Rename") { name in
-                Task { await model.renameTab(tab.id, to: name) }
+        case .renameTab(let id):
+            NameSheet(title: "Rename Tab", initialName: model.tabs.first { $0.id == id }.map(TabRow.displayTitle(for:)) ?? "",
+                      confirmTitle: "Rename") { name in
+                Task { await model.renameTab(id, to: name) }
             }
         }
     }

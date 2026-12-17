@@ -211,4 +211,23 @@ struct BookmarkTests {
         tab = try #require(try await store.tab(id: docs.id))
         #expect(tab.customTitle == nil && tab.homeURL == url("notes"), "A new home page alone doesn't name it")
     }
+
+    /// The engine's copy of a pinned tab's title can be older than its page's: a change to only
+    /// the bookmark's address then carries the old title back, which isn't a rename.
+    @Test func anOlderCopyOfAPagesTitleIsntARename() async throws {
+        let mail = try await pinnedTab("mail", in: home.id)
+        try await store.updateTab(id: mail.id, url: url("mail"), title: "Inbox (3)")
+        let sent = try await tree
+        try await store.updateTab(id: mail.id, url: url("mail"), title: "Inbox (4)")
+
+        try await store.applyBookmarkChange(change(.updated, mail.id, in: .inside(home.id), title: "Inbox (3)", url: url("inbox")),
+                                            profileID: home.profileID, currentSpaceID: home.id, sentTitle: sent.title(of: mail.id))
+        var tab = try #require(try await store.tab(id: mail.id))
+        #expect(tab.customTitle == nil && tab.homeURL == url("inbox"), "Only the address changed")
+
+        try await store.applyBookmarkChange(change(.updated, mail.id, in: .inside(home.id), title: "Mail"),
+                                            profileID: home.profileID, currentSpaceID: home.id, sentTitle: sent.title(of: mail.id))
+        tab = try #require(try await store.tab(id: mail.id))
+        #expect(tab.customTitle == "Mail", "A new title is still a rename")
+    }
 }

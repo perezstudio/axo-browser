@@ -34,6 +34,18 @@ public struct BookmarkTree: Hashable, Sendable {
         self.bar = bar
         self.other = other
     }
+
+    /// The title of the item with `id`, anywhere in the tree.
+    public func title(of id: UUID) -> String? {
+        func find(_ items: [BookmarkItem]) -> String? {
+            for item in items {
+                if item.id == id { return item.title }
+                if let title = find(item.children) { return title }
+            }
+            return nil
+        }
+        return find(bar) ?? find(other)
+    }
 }
 
 /// Where a bookmark is in a ``BookmarkTree``.
@@ -46,7 +58,7 @@ public enum BookmarkPlace: Hashable, Sendable {
     case inside(UUID)
 }
 
-/// A change an extension made to the bookmark tree, for ``TabStore/applyBookmarkChange(_:profileID:currentSpaceID:)``.
+/// A change an extension made to the bookmark tree, for ``TabStore/applyBookmarkChange(_:profileID:currentSpaceID:sentTitle:)``.
 public struct BookmarkChange: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         case created, updated, moved, removed
@@ -136,8 +148,11 @@ extension TabStore {
     /// instead), moves between Spaces, new or removed Spaces, and pages other than http and https
     /// ones. Changes naming another profile's items are ignored. Show the tree again afterwards,
     /// so the extension sees what the sidebar did. Removing a folder keeps what's inside it, as
-    /// deleting one in the sidebar does.
-    public func applyBookmarkChange(_ change: BookmarkChange, profileID: Profile.ID, currentSpaceID: Space.ID) async throws {
+    /// deleting one in the sidebar does. `sentTitle` is the item's title in the tree last sent to
+    /// the engine, which tells an extension renaming a pinned tab's bookmark from the engine's copy
+    /// of a title the page has since changed.
+    public func applyBookmarkChange(_ change: BookmarkChange, profileID: Profile.ID, currentSpaceID: Space.ID,
+                                    sentTitle: String? = nil) async throws {
         let target = try await bookmarkTarget(of: change.place, profileID: profileID)
         let pageURL = change.url.flatMap { HistoryStore.records($0) ? $0 : nil }
         let thing = try await bookmarkThing(change.id, profileID: profileID)
@@ -165,13 +180,15 @@ extension TabStore {
                 try await favorites.setHome(pageURL ?? favorite.url, title: change.title, for: favorite.id)
             case .tab(let tab):
                 // The name and home page only; the page showing stays. The bookmark's title is the
-                // tab's own name, or its page's (#80): renaming it to anything else names the tab,
-                // and back to the page's title clears the name.
+                // tab's own name, or its page's (#80): renaming it names the tab, and back to the
+                // page's title clears the name. A rename is a title other than the one the engine
+                // was last sent (`sentTitle`): its copy can be older than a page's new title, which
+                // a change to only the address carries back.
                 try await database.writer.write { db in
+                    guard let tab = try Tab.fetchOne(db, id: tab.id) else { return }
                     var columns: [ColumnAssignment] = []
-                    if change.title != tab.customTitle ?? tab.title {
-                        let name = change.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        columns.append(Column("customTitle").set(to: name.isEmpty || name == tab.title ? nil : name))
+                    if change.title != sentTitle ?? tab.customTitle ?? tab.title {
+                        columns.append(Column("customTitle").set(to: Tab.customTitle(from: change.title, pageTitle: tab.title)))
                     }
                     if let pageURL { columns.append(Column("homeURL").set(to: pageURL)) }
                     guard !columns.isEmpty else { return }

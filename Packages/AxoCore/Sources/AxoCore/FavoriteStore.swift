@@ -95,7 +95,8 @@ public final class FavoriteStore: Sendable {
     }
 
     /// Makes a tab a favorite of its Space's profile: the favorite takes the tab's ID, current
-    /// page (its home page, for a pinned tab), and title, and the tab leaves the sidebar.
+    /// page (its home page, for a pinned tab), and its own name or title, and the tab leaves the
+    /// sidebar.
     @discardableResult
     public func add(fromTab tabID: Tab.ID) async throws -> Favorite {
         try await database.writer.write { db in
@@ -104,7 +105,8 @@ public final class FavoriteStore: Sendable {
             try TabStore.leaveSplit(tabID, db)
             // The favorite first, so the tab's home icon stays (the database deletes it with
             // the tab only when no favorite has its ID).
-            let favorite = try Self.insert(id: tabID, url: tab.homeURL ?? tab.url, title: tab.title, profileID: space.profileID, db)
+            // A tab's own name (#80) goes with it, as the title its tile shows.
+            let favorite = try Self.insert(id: tabID, url: tab.homeURL ?? tab.url, title: tab.customTitle ?? tab.title, profileID: space.profileID, db)
             try Tab.deleteOne(db, id: tabID)
             return favorite
         }

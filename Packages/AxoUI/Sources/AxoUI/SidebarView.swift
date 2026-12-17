@@ -452,8 +452,8 @@ struct SidebarTabRow: View {
                 // Double-clicking a pinned tab's title names it, as in Arc (#80). Simultaneous,
                 // so the list's own click still selects the row and a drag still drags it.
                 .simultaneousGesture(TapGesture(count: 2).onEnded {
-                    if tab.isPinned, panes == nil { model.namingRequest = .renameTab(tab) }
-                })
+                    model.namingRequest = .renameTab(tab.id)
+                }, including: tab.isPinned && panes == nil ? .all : .none)
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -632,7 +632,7 @@ struct TabContextMenu: View {
             Button("Add to Split View") { Task { await model.addToSplit(tab.id) } }
             Divider()
         }
-        Button("Rename Tab…") { model.namingRequest = .renameTab(tab) }
+        Button("Rename Tab…") { model.namingRequest = .renameTab(tab.id) }
         if tab.customTitle != nil {
             Button("Reset Name") { Task { await model.renameTab(tab.id, to: nil) } }
         }

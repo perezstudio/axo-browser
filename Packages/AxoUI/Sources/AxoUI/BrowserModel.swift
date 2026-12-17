@@ -1318,7 +1318,7 @@ public final class BrowserModel {
             report(error, "Axo couldn't rename the tab.")
             return
         }
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        guard let tab = tabs.first(where: { $0.id == id }), tab.customTitle != before?.customTitle else { return }
         if let customTitle = tab.customTitle {
             announce("Renamed \(before.map(TabRow.displayTitle(for:)) ?? "tab") to \(customTitle)")
         } else if before?.customTitle != nil {

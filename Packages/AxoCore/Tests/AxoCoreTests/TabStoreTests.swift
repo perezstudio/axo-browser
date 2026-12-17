@@ -43,6 +43,18 @@ struct TabStoreTests {
         await #expect(throws: TabStoreError.self) { try await store.renameTab(id: UUID(), to: "Gone") }
     }
 
+    @Test func namesAreOneLineCappedAndNeverThePagesOwnTitle() async throws {
+        let space = try await store.bootstrap()
+        let tab = try await store.openTab(url: url("mail"), title: "Inbox", in: space.id)
+
+        try await store.renameTab(id: tab.id, to: "Mail\nand\tmore\u{0}")
+        #expect(try await store.tab(id: tab.id)?.customTitle == "Mail and more", "Line breaks and control characters become spaces")
+        try await store.renameTab(id: tab.id, to: String(repeating: "a", count: 5_000))
+        #expect(try await store.tab(id: tab.id)?.customTitle?.count == Tab.customTitleLimit)
+        try await store.renameTab(id: tab.id, to: "Inbox")
+        #expect(try await store.tab(id: tab.id)?.customTitle == nil, "Naming it its page's title keeps it following the page")
+    }
+
     // MARK: Bootstrap
 
     @Test func bootstrapCreatesADefaultProfileAndSpaceOnce() async throws {
