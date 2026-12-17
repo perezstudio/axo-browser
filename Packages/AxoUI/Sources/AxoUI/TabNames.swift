@@ -66,6 +66,10 @@ struct InlineNameField<Icon: View>: View {
     @FocusState private var isFocused: Bool
     /// Set once it has ended, so losing focus or going away afterwards saves nothing again.
     @State private var hasEnded = false
+    /// Set while the field is still taking the keyboard as it opens: the sidebar's list (where
+    /// the menu or double-click came from) takes it back once or twice first, which isn't the
+    /// person clicking away.
+    @State private var isClaiming = true
 
     init(_ label: String, text: String, identifier: String, onEnd: @escaping (String?) -> Void, @ViewBuilder icon: @escaping () -> Icon) {
         self.label = label
@@ -88,8 +92,19 @@ struct InlineNameField<Icon: View>: View {
         } icon: {
             icon().accessibilityHidden(true)
         }
-        .onAppear { isFocused = true }
-        .onChange(of: isFocused) { _, focused in if !focused { end(text) } }
+        .background { InlineFieldFocus(prompt: label).accessibilityHidden(true) }
+        .task {
+            // Ask for the keyboard until it stays, for under a second.
+            for _ in 0..<20 {
+                if !isFocused { isFocused = true }
+                try? await Task.sleep(for: .milliseconds(40))
+                if Task.isCancelled { return }
+            }
+            isClaiming = false
+            // Never got it: end rather than leave a field nothing can type in or click away from.
+            if !isFocused { end(text) }
+        }
+        .onChange(of: isFocused) { _, focused in if !focused, !isClaiming { end(text) } }
         .onDisappear { end(text) }
     }
 
@@ -97,6 +112,58 @@ struct InlineNameField<Icon: View>: View {
         guard !hasEnded else { return }
         hasEnded = true
         onEnd(name)
+    }
+}
+
+/// Gives the inline name field the keyboard through AppKit as it opens, since SwiftUI's focus
+/// request alone loses to the sidebar's list (the table AppKit had focused). Draws nothing and
+/// takes no clicks.
+private struct InlineFieldFocus: NSViewRepresentable {
+    let prompt: String
+
+    func makeNSView(context: Context) -> FocusView { FocusView(prompt: prompt) }
+    func updateNSView(_ view: FocusView, context: Context) {}
+
+    final class FocusView: NSView {
+        let prompt: String
+        private var task: Task<Void, Never>?
+
+        init(prompt: String) {
+            self.prompt = prompt
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            task?.cancel()
+            guard window != nil else { return }
+            task = Task { [weak self] in
+                for _ in 0..<20 {
+                    await Task.yield()
+                    guard !Task.isCancelled, let self, let window = self.window else { return }
+                    if let field = self.nearestField(), field.currentEditor() == nil { window.makeFirstResponder(field) }
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+            }
+        }
+
+        /// The editable field with the prompt, under the nearest view above this one that has it.
+        private func nearestField() -> NSTextField? {
+            func field(in view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable, field.placeholderString == prompt { return field }
+                return view.subviews.lazy.compactMap(field(in:)).first
+            }
+            var next = superview
+            while let view = next {
+                if let found = field(in: view) { return found }
+                next = view.superview
+            }
+            return nil
+        }
     }
 }
 

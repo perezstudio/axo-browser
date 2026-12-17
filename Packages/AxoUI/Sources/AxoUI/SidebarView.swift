@@ -449,11 +449,11 @@ struct SidebarTabRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Double-clicking a pinned tab's title names it, as in Arc (#80). Simultaneous,
-                // so the list's own click still selects the row and a drag still drags it.
+                // Double-clicking a tab's title names it (#80). Simultaneous, so the list's own
+                // click still selects the row and a drag still drags it.
                 .simultaneousGesture(TapGesture(count: 2).onEnded {
                     model.beginRenaming(tab.id)
-                }, including: tab.isPinned && panes == nil && !isRenaming ? .all : .none)
+                }, including: panes == nil && !isRenaming ? .all : .none)
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -811,9 +811,15 @@ struct PinnedLevel: View {
                         // folder so the Tabs menu's folder commands apply to it; a drag moves
                         // more than a tap allows, so dragging a folder never toggles it.
                         .simultaneousGesture(TapGesture().onEnded {
-                            guard isLive else { return }
+                            guard isLive, model.renamingFolderID != folder.id else { return }
                             Task { await model.toggleFolderExpanded(folder.id) }
                         })
+                        // A double-click names it, as a tab's does; its two clicks open and
+                        // close it again on the way, so it ends as it was.
+                        .simultaneousGesture(TapGesture(count: 2).onEnded {
+                            guard isLive else { return }
+                            model.beginRenamingFolder(folder.id)
+                        }, including: model.renamingFolderID == folder.id ? .none : .all)
                         .tag(PinnedItem.folder(folder.id))
                         .sidebarDraggable(.folder(folder.id), isEnabled: isLive)
                         // The name is the label, so the value can add the item count.
