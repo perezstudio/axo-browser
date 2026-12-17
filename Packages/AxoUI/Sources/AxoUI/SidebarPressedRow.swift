@@ -79,11 +79,16 @@ nonisolated struct SidebarPress: Equatable {
     /// How far sideways a movement that left the row is put from the press: far enough for the
     /// list to take it as a drag rather than a click's wobble.
     static let nudge: CGFloat = 12
+    /// How far the pointer really goes before it's a drag: a click on a row's edge can wobble out
+    /// of the row.
+    static let threshold: CGFloat = 5
 
     /// Where in the pressed row to say the pointer is while it's really at `location`, or nil when
     /// that's in the row already.
     func place(for location: CGPoint) -> CGPoint? {
-        guard !row.contains(location) else { return nil }
+        // The table counts a row's far edges as the row's, which `contains` doesn't.
+        guard location.x < row.minX || location.x > row.maxX || location.y < row.minY || location.y > row.maxY else { return nil }
+        guard hypot(location.x - point.x, location.y - point.y) >= Self.threshold else { return point }
         let wantsRight = location.x >= point.x
         let fitsRight = point.x + Self.nudge < row.maxX, fitsLeft = point.x - Self.nudge > row.minX
         let isRight = wantsRight ? fitsRight || !fitsLeft : !fitsLeft

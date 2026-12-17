@@ -24,6 +24,19 @@ struct SidebarPressedRowTests {
         }
     }
 
+    /// A click on a row's edge that wobbles out of it stays a click, where it was pressed.
+    @Test func aWobbleOverARowsEdgeIsNoDrag() {
+        let row = CGRect(x: 8, y: 400, width: 230, height: 40)
+        for (y, out) in [(row.minY + 1, -1.0), (row.maxY - 1, 1.0), (row.maxY, 1.0), (row.minY, -1.0)] {
+            let point = CGPoint(x: 100, y: y), press = SidebarPress(point: point, row: row)
+            #expect(press.place(for: point) == nil, "No movement changes nothing")
+            for distance in [2.0, 4.0] {
+                #expect(press.place(for: CGPoint(x: 100, y: y + out * distance)) == point)
+            }
+            #expect(press.place(for: CGPoint(x: 100, y: y + out * 6)) == CGPoint(x: 112, y: y), "Far enough to be one")
+        }
+    }
+
     /// In a table in a window: only a press on a row of the list counts, until the button is up.
     @Test func onlyAPressOnTheListsRowsCounts() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 300), styleMask: .titled, backing: .buffered, defer: false)
