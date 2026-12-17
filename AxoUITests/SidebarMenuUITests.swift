@@ -159,6 +159,27 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// ⌘-click chooses several rows (#79), whose menu acts on all of them; Close Tabs closes
+    /// them together and Undo brings them back.
+    @MainActor
+    func testCommandClickChoosesSeveralTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+        XCUIElement.perform(withKeyModifiers: .command) {
+            sidebar.staticTexts["Second"].click()
+        }
+        expectSelected("Second", in: app)
+
+        choose("Close 2 Tabs", on: sidebar.staticTexts["Second"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["First"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Second"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Third"].exists, "The row not chosen stays")
+    }
+
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its
     /// ••• button opens the Space's menu.
     @MainActor

@@ -34,6 +34,12 @@ public final class BrowserModel {
     public internal(set) var tabs: [AxoCore.Tab] = [] {
         didSet {
             syncEngineWindow()
+            // Rows of several selected (#79) that closed or left the Space drop out.
+            if !multiSelection.isEmpty {
+                let ids = Set(tabs.map(\.id))
+                multiSelection = multiSelection.filter { if case .tab(let id) = $0 { ids.contains(id) } else { false } }
+                if multiSelection.count < 2 { multiSelection = [] }
+            }
             if let spaceID = tabs.first?.spaceID {
                 notePinned(Set(tabs.lazy.filter(\.isPinned).map(\.id)), in: spaceID, kind: \.pinnedTabsSeen)
             }
@@ -95,6 +101,11 @@ public final class BrowserModel {
     /// The folder selected in the sidebar, if a folder row is selected instead of a tab. The
     /// selected tab keeps showing.
     public internal(set) var selectedFolderID: Folder.ID?
+    /// The rows chosen together (#79) while there are two or more, by each row's tab; empty
+    /// otherwise. See `MultiSelection.swift`.
+    public internal(set) var multiSelection: Set<PinnedItem> = []
+    /// Set while the list's ⌘- or ⇧-click shows another of the rows chosen, so `select` keeps them.
+    var isExtendingSelection = false
     /// The Spaces whose pinned tabs are hidden under their name in the sidebar, as in Arc. Kept
     /// while Axo runs, not across launches.
     public internal(set) var pinnedCollapsedSpaceIDs: Set<Space.ID> = []
@@ -935,6 +946,8 @@ public final class BrowserModel {
     /// shows another tab by itself, such as after deleting the shown Space from the board.
     func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
+        // Anything else choosing a tab goes back to one row.
+        if !isExtendingSelection { multiSelection = [] }
         // The page chosen shows, not the Library beside it, and gets back the keyboard the
         // Library took from it.
         let leavesLibrary = leavingLibrary && library.isOpen

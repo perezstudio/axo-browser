@@ -77,7 +77,7 @@ The board: Sidebar interactions. Each demo is a behavior to build, with the boar
 - [x] **Drag to another Space (#78).** The dot grows and names the Space, and a notice says where it went, with Undo (back in its folder and place, selected again). macOS draws the drop itself, so the tab doesn't shrink into the dot. Since then: a row dropped on the page's left or right third makes a split with the selected tab, showing the half it will take. Not yet: a row dragged into another app as its address (it needs a drag type of Axo's own for the sidebar's drop targets, since a URL beside the row's text stopped them), and a new window from a drag (windows share one model's tabs).
 - [ ] **Close and Undo.** The row slides away and the gap closes; the notice's Undo brings it back to the same place. Mostly built; match the motion.
 - [ ] **Swiping between Spaces.** Built (`SidebarSwipeState`); check the theme blend and the springs against the board once themes land.
-- [ ] **Select several tabs (#79), rename (#80), more context menu actions (#81), Undo and Redo for organization changes (#118).** Not drawn on a board beyond the context menu; build to the existing issues.
+- [ ] **Select several tabs (#79), rename (#80), more context menu actions (#81), Undo and Redo for organization changes (#118).** Not drawn on a board beyond the context menu; build to the existing issues. Selecting several (#79) is built: ⌘- and ⇧-click in the sidebar, with Close, Pin, Move to Folder, Move to Space, and Favorites for all of them.
 
 ## Phase 3: command bar and address
 

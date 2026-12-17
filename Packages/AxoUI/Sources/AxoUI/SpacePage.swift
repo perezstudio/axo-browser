@@ -31,21 +31,27 @@ struct SpacePage: View {
     private var data: SpaceSidebarPreview? { isShown ? model.shownSpaceRows : model.spacePreviews[space.id] }
     private var preview: SpaceSidebarPreview? { isShown ? nil : model.spacePreviews[space.id] }
 
-    var body: some View {
-        // Folders are selectable too, so the keyboard can reach, open, and act on them.
-        List(selection: Binding(
-            get: { isShown ? model.selectedSidebarItem : previewSelection },
-            set: { item in
+    /// The list's selection: a set, so ⌘-click and ⇧-click choose several rows (#79).
+    private var selection: Binding<Set<PinnedItem>> {
+        Binding(
+            get: { isShown ? model.sidebarSelection : previewSelection.map { [$0] } ?? [] },
+            set: { items in
                 // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
                 // doing, and choosing a tab would close the Library.
                 guard isShown, !model.library.isOpen else { return }
-                model.selectSidebarItem(item)
+                if items != model.sidebarSelection { model.setSidebarSelection(items) }
+                let item = items.count == 1 ? items.first : nil
                 // A click on a tab hands keyboard focus to its page, as in Arc, so typing and
                 // scrolling go there. Only a click: the arrow keys in a focused list, VoiceOver,
                 // and SwiftUI writing the selection back leave focus where it is.
                 if case .tab = item, SidebarClick.isClick(NSApp.currentEvent?.type) { model.focusPage() }
             }
-        )) {
+        )
+    }
+
+    var body: some View {
+        // Folders are selectable too, so the keyboard can reach, open, and act on them.
+        List(selection: selection) {
             if let data {
                 SidebarSections(model: model, data: data)
             }
