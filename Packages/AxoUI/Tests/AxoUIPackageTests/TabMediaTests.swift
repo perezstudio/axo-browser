@@ -28,6 +28,24 @@ struct TabMediaTests {
         return (id, try #require(model.pool.livePage(for: id) as? FakePage))
     }
 
+    /// A row whose page uses a device opens Site Settings for it (#74), selecting it first, since
+    /// Site Settings is the selected page's.
+    @Test func aTabUsingADeviceOpensItsSiteSettings() async throws {
+        let (camera, page) = try await openPage(URL(string: "https://meet.example/")!)
+        let (other, _) = try await openPage(URL(string: "https://example.com/")!)
+        #expect(model.selectedTabID == other)
+
+        await model.showSiteSettings(forTabUsingDevices: [camera])
+        #expect(!model.isShowingSiteSettings, "Nothing to stop while no device is in use")
+        #expect(model.selectedTabID == other)
+
+        page.simulateMedia(capture: [.camera])
+        await model.showSiteSettings(forTabUsingDevices: [other, camera])
+        #expect(model.selectedTabID == camera, "The tab using the device, not the first one")
+        #expect(model.isShowingSiteSettings)
+        #expect(model.siteSettingsOrigin?.host == "meet.example")
+    }
+
     @Test func rowsShowTheirPagesSoundAndDevices() async throws {
         let (id, page) = try await openPage(URL(string: "https://example.com/")!)
         #expect(!model.tabMedia(id).hasSound)

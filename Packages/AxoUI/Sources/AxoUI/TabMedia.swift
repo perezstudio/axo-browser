@@ -11,6 +11,15 @@ extension BrowserModel {
         pool.liveness(for: id).state?.media ?? PageMedia()
     }
 
+    /// Opens Site Settings for the page of `ids` using a device (#74), where its access can be
+    /// stopped: selects it first (for a split's row, the pane using one), since Site Settings is
+    /// the selected page's. Does nothing when none of them uses a device anymore.
+    public func showSiteSettings(forTabUsingDevices ids: [AxoCore.Tab.ID]) async {
+        guard let id = ids.first(where: { !tabMedia($0).capture.isEmpty }) else { return }
+        if selectedTabID != id { select(id) }
+        await showSiteSettings()
+    }
+
     /// The tabs a tab's Mute Tab acts on: its split's panes, as its row's speaker does, or the
     /// tab (a favorite too).
     public func muteTargets(for id: AxoCore.Tab.ID) -> [AxoCore.Tab.ID] {
