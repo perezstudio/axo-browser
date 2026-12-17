@@ -128,6 +128,7 @@ struct RecentTabsTests {
         _ = try await open("c")
         model.switchToRecentTab(backward: true)
         #expect(model.recentSwitcher?.highlightedItem.id == a)
+        model.cancelRecentTabSwitch()
     }
 
     @Test func escapeClosesWithoutSwitching() async throws {
@@ -159,10 +160,12 @@ struct RecentTabsTests {
         model.switchToRecentTab()
         let highlighted = try #require(model.recentSwitcher?.highlightedItem.id)
         #expect(highlighted == b)
-        await model.closeTab(b, byPerson: true)
+        await model.closeTab(b, byPerson: false)
+        let afterClose = model.selectedTabID
+        #expect(afterClose == c, "Closing a tab that isn't showing keeps the selection")
         model.commitRecentTabSwitch()
-        #expect(model.selectedTabID != b)
-        _ = c
+        #expect(model.recentSwitcher == nil)
+        #expect(model.selectedTabID == afterClose, "Nothing is selected in the gone tab's place")
     }
 
     @Test func thePanelWaitsAMomentSoAQuickSwitchNeverFlashesIt() async throws {
@@ -171,6 +174,7 @@ struct RecentTabsTests {
         model.switchToRecentTab()
         #expect(model.recentSwitcher?.isShown == false)
         try await waitUntil { model.recentSwitcher?.isShown == true }
+        model.cancelRecentTabSwitch()
     }
 
     #if os(macOS)
@@ -188,5 +192,74 @@ struct RecentTabsTests {
         #expect(model.selectedTabID == b)
         #expect(!model.handleRecentTabKey(code: 53, shift: false), "Closed: Esc is the page's again")
     }
+
+    @Test func releasingControlSwitches() async throws {
+        let a = try await open("a")
+        _ = try await open("b")
+        model.switchToRecentTab()
+        #expect(!model.handleRecentTabKey(isFlagsChange: true, code: 0, flags: [.control, .shift]), "Still held")
+        #expect(model.recentSwitcher != nil)
+        #expect(!model.handleRecentTabKey(isFlagsChange: true, code: 0, flags: []), "The release goes on to the page")
+        #expect(model.recentSwitcher == nil && model.selectedTabID == a)
+    }
+
+    /// A menu tracking the mouse swallows ⌃'s release: the next key, pressed without ⌃, closes
+    /// the switcher without switching and goes on, so Return in a field isn't taken.
+    @Test func aKeyWithoutControlMeansItsReleaseWasMissed() async throws {
+        _ = try await open("a")
+        let b = try await open("b")
+        model.switchToRecentTab()
+        #expect(!model.handleRecentTabKey(isFlagsChange: false, code: 36, flags: []))
+        #expect(model.recentSwitcher == nil && model.selectedTabID == b)
+    }
+
+    @Test func aRightClickOrControlClickClosesIt() async throws {
+        _ = try await open("a")
+        let b = try await open("b")
+        model.switchToRecentTab()
+        #expect(!model.handleRecentTabMouseDown(isRightButton: false, flags: []), "A plain click goes on")
+        #expect(model.recentSwitcher != nil)
+        #expect(!model.handleRecentTabMouseDown(isRightButton: false, flags: .control))
+        #expect(model.recentSwitcher == nil && model.selectedTabID == b)
+        model.switchToRecentTab()
+        _ = model.handleRecentTabMouseDown(isRightButton: true, flags: .control)
+        #expect(model.recentSwitcher == nil)
+    }
     #endif
+
+    @Test func choosingSomethingElseClosesIt() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        _ = try await open("c")
+        model.switchToRecentTab()
+        model.select(a)
+        #expect(model.recentSwitcher == nil && model.selectedTabID == a)
+        _ = b
+    }
+
+    @Test func thePointerHighlightsOnlyOnceItMoves() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        _ = try await open("c")
+        model.switchToRecentTab()
+        let resting = try #require(model.recentSwitcher).pointerLocation ?? .zero
+        model.pointerOverRecentTab(a, at: resting)
+        #expect(model.recentSwitcher?.highlightedItem.id == b, "The panel appearing under the pointer changes nothing")
+        let moved = CGPoint(x: resting.x + 5, y: resting.y)
+        model.pointerOverRecentTab(a, at: moved)
+        #expect(model.recentSwitcher?.highlightedItem.id == a)
+        model.moveRecentTabHighlight(by: 1)
+        model.pointerOverRecentTab(b, at: moved)
+        #expect(model.recentSwitcher?.highlightedItem.id != b, "Rows scrolling under a resting pointer don't take it")
+        model.cancelRecentTabSwitch()
+    }
+
+    @Test func aSplitIsOneRowForTheMenusToo() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        #expect(model.hasRecentTabsToSwitchTo)
+        await model.addToSplit(a, with: b)
+        try await waitUntil { model.split(of: a) != nil }
+        #expect(!model.hasRecentTabsToSwitchTo, "Two tabs in one split are one row")
+    }
 }

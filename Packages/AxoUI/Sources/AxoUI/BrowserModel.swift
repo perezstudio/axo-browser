@@ -978,6 +978,9 @@ public final class BrowserModel {
         }
         // Both the tab being left and the one being shown were just in use.
         markActive([selectedTabID, id].compactMap { $0 })
+        // Something else chose what shows (a click in the sidebar, a Space switch), so the ⌃⇥
+        // switcher's choice is stale: it closes without switching.
+        if recentSwitcher != nil { closeRecentSwitcher() }
         noteUsed(selectedTabID)
         noteUsed(id)
         let previous = selectedTabID

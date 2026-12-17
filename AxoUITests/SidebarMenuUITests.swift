@@ -182,6 +182,9 @@ final class SidebarMenuUITests: XCTestCase {
         }
         expectSelected("Second", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForNonExistence(timeout: 5))
+        // ⌃⇧⇥ goes the other way, to the one used longest ago (AppKit reports ⇧⇥ as a back tab).
+        app.typeKey(.tab, modifierFlags: [.control, .shift])
+        expectSelected("Third", in: app)
     }
 
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its

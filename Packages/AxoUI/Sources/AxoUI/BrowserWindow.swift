@@ -171,6 +171,9 @@ public struct BrowserWindow: View {
                     .transition(.opacity)
             }
         }
+        // The ⌃⇥ switcher (#101), over the window's middle in every layout, page full screen
+        // included. It takes no focus (its keys come through a monitor), so it can sit here.
+        .overlay { RecentTabSwitcherOverlay(model: model) }
         .animation(.easeInOut(duration: 0.4), value: model.firstRun == nil)
         // While first run shows, the toolbar hides and the menus' commands (which need the
         // window's model) are off, so nothing acts on the window behind the card.
@@ -465,12 +468,6 @@ public struct BrowserWindow: View {
             .overlay {
                 if let peek = model.peek, let space = model.space {
                     PeekOverlay(model: model, peek: peek, profileID: space.profileID)
-                }
-            }
-            // The ⌃⇥ switcher (#101), over the page's middle.
-            .overlay {
-                if let switcher = model.recentSwitcher, switcher.isShown {
-                    RecentTabSwitcherView(model: model, switcher: switcher)
                 }
             }
             // Notices for actions with no other visible result, at the page's bottom.

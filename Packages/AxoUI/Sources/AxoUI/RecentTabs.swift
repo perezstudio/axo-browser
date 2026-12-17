@@ -33,6 +33,10 @@ public struct RecentTabSwitcher: Equatable, Sendable {
     /// Whether the panel is drawn. It waits a moment, so a quick ⌃⇥ between two tabs never
     /// flashes it.
     public internal(set) var isShown = false
+    /// Where the pointer was when the highlight last followed it (or the switcher opened), in
+    /// screen coordinates. Rows only take the highlight from a pointer that has moved since, so
+    /// the panel appearing under a resting pointer, or scrolling rows under it, never does.
+    var pointerLocation: CGPoint?
 
     /// The highlighted place.
     public var highlightedItem: RecentTabItem { items[highlighted] }
@@ -107,6 +111,11 @@ extension BrowserModel {
         }
     }
 
+    /// Whether ⌃⇥ has somewhere to go: two rows or favorites (a split's tabs are one row).
+    public var hasRecentTabsToSwitchTo: Bool {
+        tabs.lazy.filter { !self.isSplitFollower($0) }.prefix(2).count + favorites.prefix(2).count >= 2
+    }
+
     /// ⌃⇥ (`backward` false) or ⌃⇧⇥: opens the switcher on the place used before the one showing
     /// (or, backward, the one used longest ago), or moves its highlight while it's open. Chosen
     /// from the menu without ⌃ held, it switches at once.
@@ -117,7 +126,7 @@ extension BrowserModel {
         }
         let items = recentTabItems()
         guard items.count > 1 else { return }
-        recentSwitcher = RecentTabSwitcher(items: items, highlighted: backward ? items.count - 1 : 1)
+        recentSwitcher = RecentTabSwitcher(items: items, highlighted: backward ? items.count - 1 : 1, pointerLocation: currentPointerLocation())
         guard isControlHeld() else {
             commitRecentTabSwitch()
             return
@@ -141,7 +150,24 @@ extension BrowserModel {
         if let item = recentSwitcher?.highlightedItem { announce(item.title) }
     }
 
-    /// Highlights `id`'s place, as the pointer does over the panel.
+    /// The pointer moved over `id`'s row, now at `location`: highlights it, unless the pointer
+    /// hasn't really moved since the panel opened or last followed it (rows scrolling under it, or
+    /// the panel appearing under it).
+    func pointerOverRecentTab(_ id: UUID, at location: CGPoint) {
+        guard recentSwitcher != nil, location != recentSwitcher?.pointerLocation else { return }
+        recentSwitcher?.pointerLocation = location
+        highlightRecentTab(id)
+    }
+
+    private func currentPointerLocation() -> CGPoint? {
+        #if os(macOS)
+        NSEvent.mouseLocation
+        #else
+        nil
+        #endif
+    }
+
+    /// Highlights `id`'s place: a click or VoiceOver on its row.
     func highlightRecentTab(_ id: UUID) {
         guard let index = recentSwitcher?.items.firstIndex(where: { $0.id == id }) else { return }
         recentSwitcher?.highlighted = index
@@ -164,7 +190,7 @@ extension BrowserModel {
         closeRecentSwitcher()
     }
 
-    private func closeRecentSwitcher() {
+    func closeRecentSwitcher() {
         recentSwitcherShowTask?.cancel()
         recentSwitcher = nil
         #if os(macOS)
@@ -178,14 +204,18 @@ extension BrowserModel {
     /// these back while ⌃ is down.
     private func startRecentTabKeys() {
         stopRecentTabKeys()
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .rightMouseDown, .leftMouseDown]) { [weak self] event in
             guard let self else { return event }
             // The event stays here; only what the switcher reads from it crosses to the main actor.
-            let isFlags = event.type == .flagsChanged
-            let code = isFlags ? 0 : event.keyCode
+            let type = event.type
+            let code = type == .keyDown ? event.keyCode : 0
             let flags = event.modifierFlags
             let handled = MainActor.assumeIsolated {
-                self.handleRecentTabKey(isFlagsChange: isFlags, code: code, flags: flags)
+                switch type {
+                case .flagsChanged: self.handleRecentTabKey(isFlagsChange: true, code: 0, flags: flags)
+                case .keyDown: self.handleRecentTabKey(isFlagsChange: false, code: code, flags: flags)
+                default: self.handleRecentTabMouseDown(isRightButton: type == .rightMouseDown, flags: flags)
+                }
             }
             return handled ? nil : event
         }
@@ -210,7 +240,22 @@ extension BrowserModel {
             if !flags.contains(.control) { commitRecentTabSwitch() }
             return false
         }
+        // A key pressed without ⌃ means its release went somewhere the monitor doesn't hear (a
+        // menu tracking it): the switcher closes without switching, and the key goes on.
+        guard flags.contains(.control) else {
+            cancelRecentTabSwitch()
+            return false
+        }
         return handleRecentTabKey(code: code, shift: flags.contains(.shift))
+    }
+
+    /// A mouse press while the switcher is open: a right-click or ⌃-click opens a menu, which
+    /// would swallow ⌃'s release, so it closes the switcher first. A plain click goes on (a row of
+    /// the panel takes it, and a click elsewhere that selects something closes it in `select`).
+    func handleRecentTabMouseDown(isRightButton: Bool, flags: NSEvent.ModifierFlags) -> Bool {
+        guard recentSwitcher != nil else { return false }
+        if isRightButton || flags.contains(.control) { cancelRecentTabSwitch() }
+        return false
     }
 
     /// The switcher's keys, by key code: ⇥ (⇧ to go back), the arrow keys, Return, and Esc.
@@ -267,6 +312,18 @@ struct RecentTabSwitcherView: View {
     }
 }
 
+/// Draws the ⌃⇥ panel once it shows, in the active window only: windows share one model.
+struct RecentTabSwitcherOverlay: View {
+    let model: BrowserModel
+    @Environment(\.appearsActive) private var appearsActive
+
+    var body: some View {
+        if appearsActive, let switcher = model.recentSwitcher, switcher.isShown {
+            RecentTabSwitcherView(model: model, switcher: switcher)
+        }
+    }
+}
+
 /// One place in the ⌃⇥ panel: its icon, title, and site.
 private struct RecentTabRow: View {
     let model: BrowserModel
@@ -302,7 +359,9 @@ private struct RecentTabRow: View {
         .frame(height: RecentTabSwitcherView.rowHeight)
         .background(fill.map(AnyShapeStyle.init) ?? AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
         .contentShape(.rect)
-        .onHover { if $0 { model.highlightRecentTab(item.id) } }
+        .onContinuousHover { phase in
+            if case .active = phase { model.pointerOverRecentTab(item.id, at: NSEvent.mouseLocation) }
+        }
         .onTapGesture {
             model.highlightRecentTab(item.id)
             model.commitRecentTabSwitch()
