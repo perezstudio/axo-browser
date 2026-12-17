@@ -151,62 +151,13 @@ struct LibraryTests {
         #expect(!model.library.isOpen && !model.library.isPresented)
     }
 
-    // MARK: Archived tabs
-
-    @Test func restoringATabOfAnotherSpaceGoesThere() async throws {
-        let (model, _) = try await makeModel()
-        let home = try #require(model.space)
-        await model.openTab(url: url("kept"))
-        await model.openTab(url: url("archived"))
-        await model.closeTab(try #require(model.selectedTabID))
-        await model.createSpace(name: "Second")
-        #expect(model.space?.id != home.id)
-
-        model.showLibrary(.archive)
-        #expect(await model.archivedTabs(matching: "", in: model.space?.id).isEmpty)
-        let found = await model.archivedTabs(matching: "archived", in: nil)
-        let tab = try #require(found.first)
-        #expect(found.count == 1)
-        let requests = model.pageFocusRequestCount
-        await model.restoreFromLibrary(tab)
-        #expect(model.pageFocusRequestCount > requests, "Its page takes what's typed next")
-        #expect(model.space?.id == home.id)
-        #expect(model.selectedTabID == tab.id)
-        #expect(!model.library.isOpen)
-        #expect(await model.archivedTabs(matching: "", in: nil).isEmpty)
-    }
-
-    @Test func archivedTabsAreGroupedByAge() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
-        let now = try Date("2026-12-15T09:00:00Z", strategy: .iso8601)
-        func tab(_ date: String) throws -> AxoCore.Tab {
-            var tab = AxoCore.Tab(id: UUID(), spaceID: UUID(), url: url("x"), title: date, sortKey: "a")
-            tab.archivedAt = try Date(date, strategy: .iso8601)
-            return tab
-        }
-        let dates = ["2026-12-15T08:00:00Z", "2026-12-15T00:10:00Z", "2026-12-14T23:50:00Z", "2026-12-12T12:00:00Z",
-                     "2026-12-05T12:00:00Z", "2026-11-03T12:00:00Z", "2024-11-03T12:00:00Z"]
-        let groups = ArchiveGroup.groups(of: try dates.map(tab), now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
-        #expect(groups.map(\.title) == ["Today", "Yesterday", "3 days ago", "Last week", "Last month", "2 years ago"])
-        #expect(groups.map(\.tabs.count) == [2, 1, 1, 1, 1, 1])
-    }
-
     // MARK: History
 
-    /// The archive and history share a place in the rail, which goes back to the one used last.
-    @Test func historySharesTheArchivesPlace() {
-        let library = LibraryState()
-        library.animates = { false }
-        library.choosePlace(of: .archive)
-        #expect(library.section == .archive)
-        library.choose(.history)
-        #expect(library.isInPlace(of: .archive) && !library.isInPlace(of: .downloads))
-        library.choosePlace(of: .downloads)
-        #expect(library.section == .downloads && !library.isInPlace(of: .archive))
-        library.choosePlace(of: .archive)
-        #expect(library.section == .history)
-        #expect(LibrarySection.rail.map(\.railTitle) == ["Downloads", "Spaces", "History"])
+    @Test func theRailHasDownloadsSpacesAndHistory() {
+        #expect(LibrarySection.allCases.map(\.title) == ["Downloads", "Spaces", "History"])
+        #expect(LibraryState().section == .history)
+        // Kept from when the archive was a section: it opens on the default.
+        #expect(LibrarySection(rawValue: "archive") == nil)
     }
 
     @Test func openingAPageFromHistoryOpensATab() async throws {
@@ -216,24 +167,54 @@ struct LibraryTests {
         model.showLibrary(.history)
         #expect(model.library.isOpen && model.library.section == .history)
         let requests = model.pageFocusRequestCount
-        await model.openFromHistory(HistoryItem(profileID: UUID(), url: url("old"), title: "Old", visitCount: 1, lastVisitedAt: Date()))
+        let profileID = try #require(model.space?.profileID)
+        await model.openFromHistory(HistoryVisit(page: HistoryItem(profileID: profileID, url: url("old"), title: "Old", visitCount: 1, lastVisitedAt: Date()), spaceID: nil))
         #expect(model.tabs.count == count + 1 && model.selectedTab?.url == url("old"))
         #expect(!model.library.isOpen && model.pageFocusRequestCount > requests)
+    }
+
+    /// A page of another profile opens in a Space of its own profile, the one it was visited in
+    /// if that's there, never in the shown one; a page of the shown profile opens right here.
+    @Test func aPageOfAnotherProfileOpensInItsOwnProfile() async throws {
+        let (model, store) = try await makeModel()
+        let home = try #require(model.space)
+        let work = try await store.createProfile(name: "Work")
+        let first = try await store.createSpace(name: "First", profileID: work.id)
+        let second = try await store.createSpace(name: "Second", profileID: work.id)
+        let sibling = try await store.createSpace(name: "Sibling", profileID: home.profileID)
+        try await waitUntil { model.spaces.count == 4 }
+        func visit(_ name: String, _ profileID: Profile.ID, _ spaceID: Space.ID?) -> HistoryVisit {
+            HistoryVisit(page: HistoryItem(profileID: profileID, url: url(name), title: name, visitCount: 1, lastVisitedAt: Date()), spaceID: spaceID)
+        }
+        model.showLibrary(.history)
+        await model.openFromHistory(visit("second", work.id, second.id))
+        #expect(model.space?.id == second.id && model.selectedTab?.url == url("second"))
+        #expect(!model.library.isOpen)
+        await model.openFromHistory(visit("sibling", home.profileID, sibling.id))
+        #expect(model.space?.id == sibling.id && model.selectedTab?.url == url("sibling"))
+        await model.openFromHistory(visit("home", home.profileID, home.id))
+        #expect(model.space?.id == sibling.id, "The same profile's opens here")
+        await model.openFromHistory(visit("unknown", work.id, nil))
+        #expect(model.space?.id == first.id, "Its profile's first Space, when where it was isn't known")
+        // A profile no Space uses.
+        let count = model.tabs.count
+        await model.openFromHistory(visit("nowhere", UUID(), nil))
+        #expect(model.space?.id == first.id && model.tabs.count == count && model.notice != nil)
     }
 
     @Test func historyIsGroupedByDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
-        func page(_ date: String) throws -> HistoryItem {
-            HistoryItem(profileID: UUID(), url: url("x"), title: "", visitCount: 1, lastVisitedAt: try Date(date, strategy: .iso8601))
+        func visit(_ date: String) throws -> HistoryVisit {
+            HistoryVisit(page: HistoryItem(profileID: UUID(), url: url("x"), title: "", visitCount: 1, lastVisitedAt: try Date(date, strategy: .iso8601)), spaceID: nil)
         }
         // One ahead of now, from a clock set back, then back through the days.
         let dates = ["2026-12-15T10:00:00Z", "2026-12-15T00:10:00Z", "2026-12-14T23:50:00Z", "2026-12-12T12:00:00Z",
                      "2026-12-12T08:00:00Z", "2025-12-15T12:00:00Z"]
-        let days = HistoryDay.days(of: try dates.map(page), now: try Date("2026-12-15T09:00:00Z", strategy: .iso8601),
+        let days = HistoryDay.days(of: try dates.map(visit), now: try Date("2026-12-15T09:00:00Z", strategy: .iso8601),
                                    calendar: calendar, locale: Locale(identifier: "en_US"))
         #expect(days.map(\.title) == ["Today", "Yesterday", "Saturday, December 12", "Monday, December 15, 2025"])
-        #expect(days.map(\.pages.count) == [2, 1, 2, 1])
+        #expect(days.map(\.visits.count) == [2, 1, 2, 1])
     }
 
     @Test func downloadsAreFoundByNameAndSite() {

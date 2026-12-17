@@ -5,22 +5,14 @@ import SwiftUI
 import AppKit
 #endif
 
-/// What the Library shows. Its rail has one place for the archive and history, between which a
-/// control at their top switches.
+/// What the Library shows, in its rail's order.
 public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
     /// Downloads, from this launch and earlier ones.
     case downloads
     /// Every Space side by side (``SpacesBoard``).
     case spaces
-    /// Archived tabs, from every Space.
-    case archive
-    /// The pages visited in the shown Space's profile.
+    /// The pages visited, in every Space or one.
     case history
-
-    /// The rail's places, in order. ``archive``'s is history's too.
-    static let rail: [LibrarySection] = [.downloads, .spaces, .archive]
-    /// The sections that share the rail's last place.
-    static let past: [LibrarySection] = [.archive, .history]
 
     public var id: String { rawValue }
 
@@ -29,20 +21,16 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .downloads: "Downloads"
         case .spaces: "Spaces"
-        case .archive: "Archived Tabs"
         case .history: "History"
         }
     }
-
-    /// The name of its place in the rail.
-    var railTitle: String { Self.past.contains(self) ? "History" : title }
 
     /// The icon of its place in the rail (``AxoSymbols``).
     var symbolName: String {
         switch self {
         case .downloads: "arrow.down.circle"
         case .spaces: "rectangle.stack"
-        case .archive, .history: "clock"
+        case .history: "clock"
         }
     }
 }
@@ -54,11 +42,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
 @Observable
 public final class LibraryState {
     /// What it shows.
-    public var section = LibrarySection.archive {
-        didSet { if LibrarySection.past.contains(section) { pastSection = section } }
-    }
-    /// The archive or history, whichever showed last: what their place in the rail goes to.
-    private(set) var pastSection = LibrarySection.archive
+    public var section = LibrarySection.history
     /// Whether it's open. A swipe counts once it lands.
     public private(set) var isOpen = false
     /// How far it's in, from 0 (away) to 1 (open), under the fingers during a swipe.
@@ -97,16 +81,6 @@ public final class LibraryState {
 
     /// The slide's spring, the Spaces' pages' own.
     static let spring = Animation.spring(duration: 0.3, bounce: 0)
-
-    /// Whether the section showing is in the rail's place for `section`.
-    func isInPlace(of section: LibrarySection) -> Bool {
-        LibrarySection.past.contains(section) ? LibrarySection.past.contains(self.section) : self.section == section
-    }
-
-    /// Goes to a place in the rail.
-    func choosePlace(of section: LibrarySection) {
-        choose(LibrarySection.past.contains(section) ? pastSection : section)
-    }
 
     /// Shows another section, sliding to its width.
     func choose(_ section: LibrarySection) {
@@ -151,7 +125,7 @@ public final class LibraryState {
 nonisolated enum LibraryLayout {
     /// The rail of sections at its left, wide enough for "Downloads".
     static let railWidth: CGFloat = 100
-    /// The narrowest its content gets: an archived tab's title and site.
+    /// The narrowest its content gets: a page's title and site.
     static let minimumContentWidth: CGFloat = 290
     /// How far a swipe over the rail goes to slide the Library away, about a sidebar's width.
     static let railSwipe: CGFloat = 250
@@ -162,7 +136,7 @@ nonisolated enum LibraryLayout {
 
     /// How wide it is in a window `window` wide with a sidebar `sidebar` wide. The Spaces board
     /// takes all but a sliver of the page.
-    static func width(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .archive) -> CGFloat {
+    static func width(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .history) -> CGFloat {
         var wanted = max(railWidth + minimumContentWidth, sidebar + reach)
         if section == .spaces { wanted = max(wanted, window - visiblePage) }
         guard window > 0 else { return wanted }
@@ -171,47 +145,8 @@ nonisolated enum LibraryLayout {
 
     /// How far the page moves right to make room once it's open: from the sidebar's edge to the
     /// Library's. The page only moves; it keeps its size, so nothing on it lays out again.
-    static func pageShift(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .archive) -> CGFloat {
+    static func pageShift(window: CGFloat, sidebar: CGFloat, section: LibrarySection = .history) -> CGFloat {
         max(0, width(window: window, sidebar: sidebar, section: section) - sidebar)
-    }
-}
-
-/// Archived tabs under headings by when they were archived, newest first.
-nonisolated struct ArchiveGroup: Identifiable, Equatable {
-    /// The heading: "Today", "Yesterday", "3 days ago", "2 months ago".
-    let title: String
-    var tabs: [AxoCore.Tab]
-
-    var id: String { title }
-
-    /// Groups `tabs`, newest first, by calendar day, then week, month, and year.
-    static func groups(of tabs: [AxoCore.Tab], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> [ArchiveGroup] {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.dateTimeStyle = .named
-        formatter.unitsStyle = .full
-        formatter.calendar = calendar
-        formatter.locale = locale
-        formatter.formattingContext = .beginningOfSentence
-        let today = calendar.startOfDay(for: now)
-        var groups: [ArchiveGroup] = []
-        for tab in tabs {
-            let day = calendar.startOfDay(for: tab.archivedAt ?? now)
-            let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-            let title = if days <= 0 {
-                // "Today", which the formatter only says for a day's own unit.
-                formatter.localizedString(from: DateComponents(day: 0))
-            } else if days < 7 {
-                formatter.localizedString(from: DateComponents(day: -days))
-            } else {
-                formatter.localizedString(for: day, relativeTo: today)
-            }
-            if groups.last?.title == title {
-                groups[groups.count - 1].tabs.append(tab)
-            } else {
-                groups.append(ArchiveGroup(title: title, tabs: [tab]))
-            }
-        }
-        return groups
     }
 }
 
@@ -222,10 +157,10 @@ nonisolated struct HistoryDay: Identifiable, Equatable {
     /// The heading: "Today", "Yesterday", then the date ("Saturday, December 12", with the year
     /// in another one).
     let title: String
-    var pages: [HistoryItem]
+    var visits: [HistoryVisit]
 
-    /// Groups `pages`, newest first, by calendar day.
-    static func days(of pages: [HistoryItem], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> [HistoryDay] {
+    /// Groups `visits`, newest first, by calendar day.
+    static func days(of visits: [HistoryVisit], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> [HistoryDay] {
         let relative = RelativeDateTimeFormatter()
         relative.dateTimeStyle = .named
         relative.calendar = calendar
@@ -235,10 +170,10 @@ nonisolated struct HistoryDay: Identifiable, Equatable {
             .weekday(.wide).month(.wide).day()
         let today = calendar.startOfDay(for: now)
         var days: [HistoryDay] = []
-        for page in pages {
-            let day = calendar.startOfDay(for: page.lastVisitedAt)
+        for visit in visits {
+            let day = calendar.startOfDay(for: visit.page.lastVisitedAt)
             if days.last?.id == day {
-                days[days.count - 1].pages.append(page)
+                days[days.count - 1].visits.append(visit)
                 continue
             }
             let age = calendar.dateComponents([.day], from: day, to: today).day ?? 0
@@ -250,7 +185,7 @@ nonisolated struct HistoryDay: Identifiable, Equatable {
             } else {
                 day.formatted(date.year())
             }
-            days.append(HistoryDay(id: day, title: title, pages: [page]))
+            days.append(HistoryDay(id: day, title: title, visits: [visit]))
         }
         return days
     }
@@ -306,33 +241,24 @@ extension BrowserModel {
         return panes(of: split.id).map(\.id)
     }
 
-    /// How many archived tabs the Library lists at most; searching reaches older ones.
-    static let archiveLimit = 500
-
-    /// Archived tabs from every Space, or one, whose title or address has `query` in it.
-    func archivedTabs(matching query: String, in spaceID: Space.ID?) async -> [AxoCore.Tab] {
-        (try? await store.archivedTabs(matching: query, in: spaceID, limit: Self.archiveLimit)) ?? []
-    }
-
     /// How many pages of history the Library lists at most; searching reaches older ones.
     static let historyLimit = 500
 
-    /// Opens a page from history in a new tab, which closes the Library.
-    func openFromHistory(_ page: HistoryItem) async {
-        guard await openTab(url: page.url) != nil else { return }
-        // Choosing the tab closed the Library already; its page takes what's typed next.
-        focusPage()
-    }
-
-    /// Puts an archived tab back in its own Space, shows it there, and closes the Library.
-    func restoreFromLibrary(_ tab: AxoCore.Tab) async {
-        if tab.spaceID != space?.id {
-            await selectSpace(tab.spaceID)
-            // The Space couldn't be shown, or is gone with its tabs.
-            guard space?.id == tab.spaceID else { return }
+    /// Opens a page from history in a new tab, which closes the Library. A page of another
+    /// profile opens in a Space of that profile, the one it was visited in if it can, so it has
+    /// the sign-ins it was visited with and no other profile sees it (hard rule 6).
+    func openFromHistory(_ visit: HistoryVisit) async {
+        if visit.page.profileID != space?.profileID {
+            let own = spaces.filter { $0.profileID == visit.page.profileID }
+            guard let target = own.first(where: { $0.id == visit.spaceID }) ?? own.first else {
+                postNotice("No Space uses this page's profile any more")
+                return
+            }
+            await selectSpace(target.id)
+            // The Space couldn't be shown, or is gone.
+            guard space?.id == target.id, space?.profileID == visit.page.profileID else { return }
         }
-        await restoreTab(tab.id)
-        hideLibrary()
+        guard await openTab(url: visit.page.url) != nil else { return }
         // Choosing the tab closed the Library already; its page takes what's typed next.
         focusPage()
     }

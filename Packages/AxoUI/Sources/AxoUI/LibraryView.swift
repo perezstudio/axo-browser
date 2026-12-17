@@ -19,7 +19,7 @@ struct LibraryLayer: View {
     /// what it covers or moves aside.
     let showsWindowControls: Bool
     /// The section it opens on, kept across launches.
-    @AppStorage("librarySection") private var lastSection = LibrarySection.archive
+    @AppStorage("librarySection") private var lastSection = LibrarySection.history
 
     var body: some View {
         let library = model.library
@@ -168,7 +168,6 @@ struct LibraryView: View {
                 switch model.library.section {
                 case .downloads: LibraryDownloads(model: model)
                 case .spaces: SpacesBoard(model: model)
-                case .archive: LibraryArchive(model: model)
                 case .history: LibraryHistory(model: model)
                 }
             }
@@ -206,9 +205,9 @@ struct LibraryView: View {
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).accessibilityHidden(true) }
             Spacer(minLength: 0)
             VStack(spacing: 12) {
-                ForEach(LibrarySection.rail) { section in
-                    LibraryRailButton(section: section, isSelected: model.library.isInPlace(of: section)) {
-                        model.library.choosePlace(of: section)
+                ForEach(LibrarySection.allCases) { section in
+                    LibraryRailButton(section: section, isSelected: model.library.section == section) {
+                        model.library.choose(section)
                     }
                 }
             }
@@ -237,7 +236,7 @@ private struct LibraryRailButton: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(axoSymbol: section.symbolName).font(.system(size: 20))
-                Text(section.railTitle).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Text(section.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
             }
             .opacity(isSelected ? 1 : 0.8)
             .frame(maxWidth: .infinity)
@@ -251,14 +250,14 @@ private struct LibraryRailButton: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
         .onHover { isHovering = $0 }
-        .accessibilityLabel(section.railTitle)
+        .accessibilityLabel(section.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("librarySection.\(section.rawValue)")
     }
 }
 
 /// A section's top row, a search field and what filters or clears the list, in line with the
-/// window's controls.
+/// window's controls and in glass as tall as the navigation bar's buttons.
 private struct LibraryHeader<Accessory: View>: View {
     let library: LibraryState
     let prompt: String
@@ -278,8 +277,8 @@ private struct LibraryHeader<Accessory: View>: View {
                     .accessibilityIdentifier("librarySearchField")
             }
             .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background { SurfaceFill(shape: .capsule, level: SidebarFill.level(.tile), over: 0) }
+            .frame(height: SidebarGlassButtonStyle.side)
+            .glassEffect(.regular.interactive(), in: .capsule)
             accessory
         }
         .padding(.trailing, SidebarFill.rowInset)
@@ -431,6 +430,9 @@ private struct LibraryDownloads: View {
         VStack(spacing: 0) {
             LibraryHeader(library: model.library, prompt: "Search Downloads", query: $query) {
                 Button("Clear") { downloads.clearInactive() }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.extraLarge)
                     .disabled(downloads.items.allSatisfy(\.isActive))
                     .help("Clear finished downloads from the list")
                     .accessibilityIdentifier("clearDownloadsButton")
@@ -460,23 +462,6 @@ private struct LibraryDownloads: View {
     }
 }
 
-/// Switches between archived tabs and history, which share a place in the rail.
-private struct LibraryPastPicker: View {
-    let library: LibraryState
-
-    var body: some View {
-        Picker("Show", selection: Binding(get: { library.section }, set: { library.choose($0) })) {
-            ForEach(LibrarySection.past) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.trailing, SidebarFill.rowInset)
-        .padding(.bottom, 4)
-        .accessibilityLabel("Show")
-        .accessibilityIdentifier("libraryPastPicker")
-    }
-}
-
 /// A heading over a group of rows.
 private struct LibraryHeading: View {
     let title: String
@@ -489,130 +474,6 @@ private struct LibraryHeading: View {
             .padding(.top, 14)
             .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Archived tabs from every Space, or one, under headings by when they were archived.
-private struct LibraryArchive: View {
-    let model: BrowserModel
-    @State private var query = ""
-    /// The Space shown alone, or nil for all of them.
-    @State private var spaceID: Space.ID?
-    @State private var tabs: [AxoCore.Tab]?
-    /// What's in the archive now; a change reads the list again.
-    @State private var archive: ArchiveState?
-
-    /// What the list depends on: read again when any of it changes.
-    private struct Request: Equatable {
-        let query: String
-        let spaceID: Space.ID?
-        let archive: ArchiveState?
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            LibraryHeader(library: model.library, prompt: "Search Archived Tabs", query: $query) {
-                if model.spaces.count > 1 {
-                    Picker("Space", selection: $spaceID) {
-                        Text("All Spaces").tag(Space.ID?.none)
-                        Divider()
-                        ForEach(model.spaces) { Text($0.name).tag(Space.ID?.some($0.id)) }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 110)
-                    .accessibilityLabel("Space")
-                    .accessibilityIdentifier("archiveSpaceFilter")
-                }
-            }
-            LibraryPastPicker(library: model.library)
-            if let tabs {
-                if tabs.isEmpty { empty } else { list(tabs) }
-            } else {
-                Spacer()
-            }
-        }
-        .task(id: Request(query: query, spaceID: spaceID, archive: archive)) {
-            let found = await model.archivedTabs(matching: query, in: spaceID)
-            // Only the newest request's answer counts.
-            guard !Task.isCancelled else { return }
-            tabs = found
-            await model.loadSavedFavicons(forKeys: found.compactMap { Favicon.key(for: $0.url) })
-        }
-        // Tabs closed, reopened, or archived for their age, in any Space.
-        .task {
-            do {
-                for try await state in model.store.observeArchive() { archive = state }
-            } catch {
-                // The list stays as it was read.
-            }
-        }
-        // Its Space was deleted.
-        .onChange(of: model.spaces.map(\.id)) { _, ids in
-            if let spaceID, !ids.contains(spaceID) { self.spaceID = nil }
-        }
-    }
-
-    @ViewBuilder
-    private var empty: some View {
-        if query.isEmpty {
-            LibraryEmpty(symbol: "archivebox", title: "No Archived Tabs",
-                         detail: "Tabs you close, and tabs you haven't looked at in a while, show up here.")
-        } else {
-            LibraryEmpty(symbol: "magnifyingglass", title: "No Results", detail: "No archived tabs match “\(query)”.")
-        }
-    }
-
-    private func list(_ tabs: [AxoCore.Tab]) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(ArchiveGroup.groups(of: tabs, now: Date())) { group in
-                    LibraryHeading(title: group.title)
-                    ForEach(group.tabs) { tab in
-                        ArchivedTabRow(model: model, tab: tab, spaceName: spaceName(of: tab))
-                    }
-                }
-                if tabs.count == BrowserModel.archiveLimit {
-                    Text("Showing the latest \(tabs.count). Search to find older tabs.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(10)
-                }
-            }
-            .padding(.trailing, SidebarFill.rowInset)
-            .padding(.bottom, SidebarFill.rowInset)
-            // A lazy stack gets an element of its own, which needs a name.
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Archived Tabs")
-        }
-        .accessibilityIdentifier("archivedTabs")
-    }
-
-    /// The tab's Space, while tabs of several are listed.
-    private func spaceName(of tab: AxoCore.Tab) -> String? {
-        guard spaceID == nil, model.spaces.count > 1 else { return nil }
-        return model.spaces.first { $0.id == tab.spaceID }?.name
-    }
-}
-
-/// An archived tab: its title over its site and Space. A click puts it back in its Space.
-private struct ArchivedTabRow: View {
-    let model: BrowserModel
-    let tab: AxoCore.Tab
-    let spaceName: String?
-
-    var body: some View {
-        let title = TabRow.displayTitle(for: tab)
-        let site = tab.url.host() ?? tab.url.absoluteString
-        LibraryPageRow(title: title, site: site, detail: spaceName, icon: model.favicon(for: tab)) {
-            Task { await model.restoreFromLibrary(tab) }
-        }
-        .help("Restore this tab")
-        .contextMenu {
-            Button("Restore Tab") { Task { await model.restoreFromLibrary(tab) } }
-            Button("Copy Link") { model.copyLink(fromLibrary: tab.url) }
-        }
-        .accessibilityLabel("Restore \(title)")
-        .accessibilityIdentifier("restoreTabButton")
     }
 }
 
@@ -663,81 +524,76 @@ private struct LibraryPageRow: View {
     }
 }
 
-/// The pages visited in the shown Space's profile, each once at its latest visit, under headings
-/// by day, with a search over their titles and addresses.
+/// The pages visited, each once at its latest visit, under headings by day, with a search over
+/// their titles and addresses. Every Space's at first, or one's, from the button beside the search.
 private struct LibraryHistory: View {
     let model: BrowserModel
     @State private var query = ""
-    @State private var pages: [HistoryItem]?
+    /// The Space shown alone, or nil for all of them.
+    @State private var spaceID: Space.ID?
+    @State private var visits: [HistoryVisit]?
 
     /// What the list depends on: watched anew when any of it changes.
     private struct Request: Equatable {
         let query: String
-        let profileID: Profile.ID?
+        let spaceID: Space.ID?
     }
 
     var body: some View {
-        let profileID = model.space?.profileID
         VStack(spacing: 0) {
             LibraryHeader(library: model.library, prompt: "Search History", query: $query) {
-                // Whose history it is, with several profiles.
-                if model.allProfiles.count > 1, let profile = model.allProfiles.first(where: { $0.id == profileID }) {
-                    Text(profile.name)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 110)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .help("History of the \(profile.name) profile")
-                        .accessibilityLabel("Profile: \(profile.name)")
-                        .accessibilityIdentifier("historyProfile")
-                }
+                if model.spaces.count > 1 { HistorySpaceFilter(spaces: model.spaces, spaceID: $spaceID) }
             }
-            LibraryPastPicker(library: model.library)
-            if let pages {
-                if pages.isEmpty { empty } else { list(pages) }
+            if let visits {
+                if visits.isEmpty { empty } else { list(visits) }
             } else {
                 Spacer()
             }
         }
-        .task(id: Request(query: query, profileID: profileID)) {
-            guard let profileID else { return }
+        .task(id: Request(query: query, spaceID: spaceID)) {
             // A pause while typing, so each letter doesn't search.
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             guard !Task.isCancelled else { return }
             do {
-                for try await found in model.store.history.observeVisits(matching: query, profileID: profileID, limit: BrowserModel.historyLimit) {
+                for try await found in model.store.history.observeVisits(matching: query, in: spaceID, limit: BrowserModel.historyLimit) {
                     // Only the newest request's answers count.
                     guard !Task.isCancelled else { return }
-                    pages = found
-                    await model.loadSavedFavicons(forKeys: found.compactMap { Favicon.key(for: $0.url) })
+                    visits = found
+                    await model.loadSavedFavicons(forKeys: found.compactMap { Favicon.key(for: $0.page.url) })
                 }
             } catch {
                 // The list stays as it was read.
             }
         }
-        // Never one profile's pages under another's name.
-        .onChange(of: profileID) { pages = nil }
+        // Never one Space's pages under another's name.
+        .onChange(of: spaceID) { visits = nil }
+        // Its Space was deleted.
+        .onChange(of: model.spaces.map(\.id)) { _, ids in
+            if let spaceID, !ids.contains(spaceID) { self.spaceID = nil }
+        }
     }
 
     @ViewBuilder
     private var empty: some View {
+        let space = model.spaces.first { $0.id == spaceID }
         if query.isEmpty {
-            LibraryEmpty(symbol: "clock", title: "No History", detail: "Pages you visit show up here.")
+            LibraryEmpty(symbol: "clock", title: "No History",
+                         detail: space.map { "Pages you visit in \($0.name) show up here." } ?? "Pages you visit show up here.")
         } else {
-            LibraryEmpty(symbol: "magnifyingglass", title: "No Results", detail: "No pages you visited match “\(query)”.")
+            LibraryEmpty(symbol: "magnifyingglass", title: "No Results",
+                         detail: "No pages you visited\(space.map { " in \($0.name)" } ?? "") match “\(query)”.")
         }
     }
 
-    private func list(_ pages: [HistoryItem]) -> some View {
+    private func list(_ visits: [HistoryVisit]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(HistoryDay.days(of: pages, now: Date())) { day in
+                ForEach(HistoryDay.days(of: visits, now: Date())) { day in
                     LibraryHeading(title: day.title)
-                    ForEach(day.pages) { HistoryPageRow(model: model, page: $0) }
+                    ForEach(day.visits) { HistoryPageRow(model: model, visit: $0, spaceName: spaceName(of: $0)) }
                 }
-                if pages.count == BrowserModel.historyLimit {
-                    Text("Showing the latest \(pages.count). Search to find older pages.")
+                if visits.count == BrowserModel.historyLimit {
+                    Text("Showing the latest \(visits.count). Search to find older pages.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(10)
@@ -751,24 +607,63 @@ private struct LibraryHistory: View {
         }
         .accessibilityIdentifier("historyPages")
     }
+
+    /// The Space a page was last visited in, while several Spaces' pages are listed.
+    private func spaceName(of visit: HistoryVisit) -> String? {
+        guard spaceID == nil, model.spaces.count > 1 else { return nil }
+        return model.spaces.first { $0.id == visit.spaceID }?.name
+    }
 }
 
-/// A page in history: its title over its site and when it was last visited. A click opens it in
-/// a new tab.
-private struct HistoryPageRow: View {
-    let model: BrowserModel
-    let page: HistoryItem
+/// Chooses whose history shows, all Spaces' or one's: a round glass button like the navigation
+/// bar's, tinted while it's one Space's.
+private struct HistorySpaceFilter: View {
+    let spaces: [Space]
+    @Binding var spaceID: Space.ID?
 
     var body: some View {
+        let name = spaces.first { $0.id == spaceID }?.name ?? "All Spaces"
+        Menu {
+            Picker("Space", selection: $spaceID) {
+                Text("All Spaces").tag(Space.ID?.none)
+                Divider()
+                ForEach(spaces) { Text($0.name).tag(Space.ID?.some($0.id)) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Label("Filter by Space", axoSymbol: "line.3.horizontal.decrease")
+                .foregroundStyle(spaceID == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .modifier(SidebarGlassButtonStyle())
+        .fixedSize()
+        .help("Showing \(name)")
+        .accessibilityLabel("Filter by Space")
+        .accessibilityValue(name)
+        .accessibilityIdentifier("historySpaceFilter")
+    }
+}
+
+/// A page in history: its title over its site, when it was last visited, and its Space. A click
+/// opens it in a new tab.
+private struct HistoryPageRow: View {
+    let model: BrowserModel
+    let visit: HistoryVisit
+    let spaceName: String?
+
+    var body: some View {
+        let page = visit.page
         let site = page.url.host() ?? page.url.absoluteString
         let title = page.title.isEmpty ? site : page.title
-        LibraryPageRow(title: title, site: site, detail: page.lastVisitedAt.formatted(date: .omitted, time: .shortened),
+        LibraryPageRow(title: title, site: site, detail: [page.lastVisitedAt.formatted(date: .omitted, time: .shortened), spaceName].compactMap(\.self).joined(separator: " · "),
                        icon: model.favicon(for: page.url)) {
-            Task { await model.openFromHistory(page) }
+            Task { await model.openFromHistory(visit) }
         }
         .help(page.url.absoluteString)
         .contextMenu {
-            Button("Open in New Tab") { Task { await model.openFromHistory(page) } }
+            Button("Open in New Tab") { Task { await model.openFromHistory(visit) } }
             Button("Copy Link") { model.copyLink(fromLibrary: page.url) }
         }
         .accessibilityLabel(title)

@@ -6,7 +6,6 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
     case newSpace
     case newFolder
     case reopenClosedTab
-    case showArchivedTabs
     case showHistory
     case showDownloads
     case pinTab
@@ -35,7 +34,6 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
         case .newSpace: "New Space"
         case .newFolder: "New Folder"
         case .reopenClosedTab: "Reopen Closed Tab"
-        case .showArchivedTabs: "Show Archived Tabs"
         case .showHistory: "Show History"
         case .showDownloads: "Show Downloads"
         case .pinTab: "Pin Tab"
@@ -79,7 +77,6 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
         case .newSpace: "square.stack"
         case .newFolder: "folder.badge.plus"
         case .reopenClosedTab: "arrow.uturn.backward"
-        case .showArchivedTabs: "archivebox"
         case .showHistory: "clock"
         case .showDownloads: "arrow.down.circle"
         case .pinTab: "pin"

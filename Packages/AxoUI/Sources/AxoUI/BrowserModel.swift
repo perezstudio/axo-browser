@@ -1811,7 +1811,7 @@ public final class BrowserModel {
             case .printPage: selectedTabID != nil
             #else
             // The Library is the Mac's only.
-            case .printPage, .showArchivedTabs, .showHistory: false
+            case .printPage, .showHistory: false
             #endif
             case .makeDefaultBrowser: isDefaultBrowser == false
             case .importBrowserData: browserImporter != nil
@@ -1835,7 +1835,6 @@ public final class BrowserModel {
         case .newSpace: isCreatingSpace = true
         case .newFolder: beginNewFolder()
         case .reopenClosedTab: await reopenLastClosedTab()
-        case .showArchivedTabs: showLibrary(.archive)
         case .showHistory: showLibrary(.history)
         case .showDownloads: isShowingDownloads = true
         case .pinTab: if let id = selectedTabID { await setPinned(true, tabID: id) }
@@ -2045,8 +2044,9 @@ public final class BrowserModel {
                 if isTemporaryPage(tabID) || isFavorite(tabID) {
                     // Peek, mini windows, and favorites aren't sidebar tabs, but their pages are
                     // history. A favorite keeps its home page.
-                    if let profileID = space?.profileID {
-                        try await store.history.recordVisit(to: url, title: title, profileID: profileID, at: now())
+                    if let space {
+                        let profileID = space.profileID
+                        try await store.history.recordVisit(to: url, title: title, profileID: profileID, spaceID: space.id, at: now())
                         try await learnTypedVisit(to: url, in: tabID)
                     }
                     return
@@ -2058,7 +2058,7 @@ public final class BrowserModel {
                       let profileID = spaces.first(where: { $0.id == previous.spaceID })?.profileID else { return }
                 if previous.url != url || !hasRecordedVisit.contains(tabID) {
                     hasRecordedVisit.insert(tabID)
-                    try await store.history.recordVisit(to: url, title: title, profileID: profileID, at: now())
+                    try await store.history.recordVisit(to: url, title: title, profileID: profileID, spaceID: previous.spaceID, at: now())
                     try await learnTypedVisit(to: url, in: tabID)
                 } else {
                     try await store.history.updateTitle(title, for: url, profileID: profileID)

@@ -162,7 +162,7 @@ private struct SpaceMenu: View {
             .labelsHidden()
             Divider()
             Button("New Space…") { model.isCreatingSpace = true }
-            Button("Show Archived Tabs") { model.showLibrary(.archive) }
+            Button("Show History") { model.showLibrary(.history) }
         } label: {
             Text(model.space?.name ?? "Space")
                 .font(.system(size: 12.5, weight: .bold))

@@ -1961,43 +1961,28 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Mail"].waitForExistence(timeout: 5))
     }
 
-    /// The Library (⇧⌘A, ⌃⌘L): finds a closed tab and puts it back, and Esc, its back button, and
-    /// a click on the page close it.
+    /// The Library (⌘Y, ⌃⌘L): it opens on the section used last, and Esc, its back button, and a
+    /// click on the page close it.
     @MainActor
-    func testLibraryRestoresAnArchivedTab() throws {
+    func testLibraryOpensAndCloses() throws {
         let app = launchApp()
         let sidebar = app.descendants(matching: .any)["sidebar"]
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
-        for title in ["Kept", "Axolotl", "Pond"] {
-            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
-            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
-        }
-        for title in ["Pond", "Axolotl"] {
-            sidebar.staticTexts[title].click()
-            app.typeKey("w", modifierFlags: .command)
-            XCTAssertTrue(sidebar.staticTexts[title].waitForNonExistence(timeout: 5))
-        }
+        AxoUITests.openPage("data:text/html,<title>Kept</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Kept"].waitForExistence(timeout: 10))
 
-        app.typeKey("a", modifierFlags: [.command, .shift])
-        let pond = app.buttons["Restore Pond"], axolotl = app.buttons["Restore Axolotl"]
-        XCTAssertTrue(pond.waitForExistence(timeout: 5))
-        XCTAssertTrue(axolotl.exists)
-        // It has the keyboard, so typing searches.
-        let field = app.textFields["librarySearchField"]
-        field.typeText("axo")
-        XCTAssertTrue(pond.waitForNonExistence(timeout: 5))
-        axolotl.click()
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5))
-
-        // It opens again on the section used last, and Esc closes it, also from its field.
         app.typeKey("l", modifierFlags: [.command, .control])
-        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        let field = app.textFields["librarySearchField"]
+        let history = app.buttons["librarySection.history"], downloads = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.isSelected)
+        // It has the keyboard, so typing searches, and Esc closes it from there.
+        field.typeText("axo")
+        XCTAssertEqual(field.value as? String, "axo")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
 
         app.typeKey("l", modifierFlags: [.command, .control])
-        let downloads = app.buttons["librarySection.downloads"]
         XCTAssertTrue(downloads.waitForExistence(timeout: 5))
         downloads.click()
         XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
@@ -2006,27 +1991,47 @@ final class AxoUITests: XCTestCase {
 
         app.typeKey("l", modifierFlags: [.command, .control])
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(downloads.isSelected, "The section used last")
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
-    /// ⌘Y opens the Library on history, which shares a place in the rail with the archive. Test
+    /// ⌘Y opens the Library on history, every Space's, with a filter once there are several. Test
     /// pages aren't on the web, so it's empty.
     @MainActor
-    func testLibraryHistorySharesTheArchivesPlace() throws {
+    func testLibraryHistoryFiltersBySpace() throws {
         let app = launchApp()
-        XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
         app.typeKey("y", modifierFlags: .command)
         let field = app.textFields["librarySearchField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.label, "Search History")
-        XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
+        let filter = app.descendants(matching: .any)["historySpaceFilter"]
+        XCTAssertFalse(filter.exists, "Nothing to choose with one Space")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
 
-        app.descendants(matching: .any)["libraryPastPicker"].radioButtons["Archived Tabs"].click()
-        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "label == 'Search Archived Tabs'")).firstMatch.waitForExistence(timeout: 5))
-        let place = app.buttons["librarySection.archive"]
-        XCTAssertEqual(place.label, "History")
-        XCTAssertTrue(place.isSelected)
+        app.buttons["newSpaceButton"].click()
+        let name = app.textFields["spaceNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Work")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
+        app.typeKey("y", modifierFlags: .command)
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        XCTAssertEqual(filter.value as? String, "All Spaces")
+        XCTAssertEqual(filter.frame.width, filter.frame.height, accuracy: 1, "A round button")
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "History"
+        shot.lifetime = .keepAlways
+        add(shot)
+        filter.click()
+        app.windows.firstMatch.menuItems["Work"].click()
+        let empty = app.descendants(matching: .any)["libraryEmpty"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertEqual(filter.value as? String, "Work")
+        XCTAssertTrue(empty.label.contains("Pages you visit in Work"), empty.label)
     }
 
     /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, a

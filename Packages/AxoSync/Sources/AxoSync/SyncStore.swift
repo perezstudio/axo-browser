@@ -232,6 +232,8 @@ public final class SyncStore: Sendable {
             for table in ["tab", "tabSplit", "linkRoute"] {
                 try db.execute(sql: "UPDATE \(table) SET spaceID = ? WHERE spaceID = ?", arguments: [target, spaceID])
             }
+            // A page visited in both keeps one visit.
+            try db.execute(sql: "UPDATE OR REPLACE historyVisit SET spaceID = ? WHERE spaceID = ?", arguments: [target, spaceID])
             try db.execute(sql: "DELETE FROM space WHERE id = ?", arguments: [spaceID])
             // It was never sent, so its queued changes go with it.
             try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [spaceID])

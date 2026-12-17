@@ -569,4 +569,30 @@ struct MigrationTests {
             #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "They stay on this device")
         }
     }
+
+    /// Earlier visits get their Space only where there's no doubt: a profile with one Space.
+    @Test func v22GivesEarlierVisitsTheirProfilesOnlySpace() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v21-downloads")
+        let one = UUID(), two = UUID(), only = UUID()
+        try queue.write { db in
+            for profile in [one, two] { try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'P')", arguments: [profile]) }
+            for (id, profile) in [(only, one), (UUID(), two), (UUID(), two)] {
+                try db.execute(sql: "INSERT INTO space (id, profileID, name, sortKey) VALUES (?, ?, 'S', 'a0')", arguments: [id, profile])
+            }
+            for (profile, url, visits) in [(one, "https://a.com", 2), (one, "https://typed.com", 0), (two, "https://b.com", 1)] {
+                try db.execute(sql: "INSERT INTO historyItem (profileID, url, title, visitCount, lastVisitedAt) VALUES (?, ?, '', ?, '2026-12-01 10:00:00.000')",
+                               arguments: [profile, url, visits])
+            }
+            try db.execute(sql: "DELETE FROM syncChange")
+        }
+        try AppDatabase.migrator.migrate(queue)
+        try queue.read { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT url, spaceID, visitedAt = lastVisitedAt AS same FROM historyVisit JOIN historyItem ON historyItem.id = historyItemID")
+            #expect(rows.count == 1)
+            #expect(rows.first?["url"] == "https://a.com" && rows.first?["spaceID"] == only && rows.first?["same"] == true)
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM historyItem") == 3, "Nothing is lost")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "History stays on this device")
+        }
+    }
 }

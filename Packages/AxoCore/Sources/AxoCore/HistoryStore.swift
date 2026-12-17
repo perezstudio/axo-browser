@@ -48,6 +48,22 @@ public struct HistoryItem: Codable, Hashable, Identifiable, Sendable, FetchableR
     }
 }
 
+/// A page as the Library lists it: in every Space's history, or in one Space's.
+public struct HistoryVisit: Hashable, Identifiable, Sendable {
+    /// The page. In one Space's history, ``HistoryItem/lastVisitedAt`` is the last visit there.
+    public var page: HistoryItem
+    /// The Space it was last visited in, if that's known and the Space is still there.
+    public var spaceID: Space.ID?
+
+    public var id: Int64? { page.id }
+
+    /// Creates a listed page.
+    public init(page: HistoryItem, spaceID: Space.ID?) {
+        self.page = page
+        self.spaceID = spaceID
+    }
+}
+
 /// Records and searches browsing history, per profile.
 ///
 /// Only http and https pages are recorded. Searches use the FTS5 index, so they stay fast on
@@ -67,21 +83,32 @@ public final class HistoryStore: Sendable {
     }
 
     /// Records a visit: adds the page, or counts another visit and updates its title and time.
-    public func recordVisit(to url: URL, title: String, profileID: Profile.ID, at date: Date = Date()) async throws {
+    ///
+    /// - Parameter spaceID: The Space it was visited in, or `nil` when there was none, such as a
+    ///   visit an extension added.
+    public func recordVisit(to url: URL, title: String, profileID: Profile.ID, spaceID: Space.ID? = nil, at date: Date = Date()) async throws {
         guard Self.records(url) else { return }
         try await database.writer.write { db in
-            if var item = try HistoryItem
+            var item: HistoryItem
+            if let known = try HistoryItem
                 .filter(HistoryItem.Columns.profileID == profileID)
                 .filter(HistoryItem.Columns.url == url)
                 .fetchOne(db) {
+                item = known
                 item.visitCount += 1
                 item.lastVisitedAt = date
                 if !title.isEmpty { item.title = title }
                 try item.update(db)
             } else {
-                var item = HistoryItem(profileID: profileID, url: url, title: title, visitCount: 1, lastVisitedAt: date)
+                item = HistoryItem(profileID: profileID, url: url, title: title, visitCount: 1, lastVisitedAt: date)
                 try item.insert(db)
             }
+            // Only a Space that's still there: one deleted meanwhile leaves the visit itself.
+            guard let spaceID, let id = item.id else { return }
+            try db.execute(sql: """
+                INSERT INTO historyVisit (historyItemID, spaceID, visitedAt) SELECT ?, id, ? FROM space WHERE id = ?
+                ON CONFLICT (historyItemID, spaceID) DO UPDATE SET visitedAt = excluded.visitedAt
+                """, arguments: [id, date, spaceID])
         }
     }
 
@@ -245,37 +272,56 @@ public final class HistoryStore: Sendable {
         }
     }
 
-    /// Watches the pages a profile visited, latest first, at most `limit`: all of them, or those
-    /// with a word starting with each of `query`'s words in their title or address. Each page is
-    /// there once, at its latest visit. A page whose address was typed but never loaded isn't.
-    public func observeVisits(matching query: String = "", profileID: Profile.ID, limit: Int) -> AsyncValueObservation<[HistoryItem]> {
+    /// Watches the pages visited, latest first, at most `limit`: in every Space of every profile,
+    /// or in one Space. `query` leaves those with a word starting with each of its words in their
+    /// title or address. Each page is there once (once per profile, for all of them), at its latest
+    /// visit. A page whose address was typed but never loaded isn't.
+    ///
+    /// A page visited before Axo remembered Spaces, imported, or added by an extension is only in
+    /// the history of every Space.
+    public func observeVisits(matching query: String = "", in spaceID: Space.ID? = nil, limit: Int) -> AsyncValueObservation<[HistoryVisit]> {
         // Each request always reads the same tables, so GRDB can read again off the writer, which
         // a search of a long history would hold up after every visit.
         ValueObservation
-            .trackingConstantRegion { db in try Self.visits(matching: query, profileID: profileID, limit: limit, db) }
+            .trackingConstantRegion { db in try Self.visits(matching: query, in: spaceID, limit: limit, db) }
             .removeDuplicates()
             .values(in: database.writer)
     }
 
-    private static func visits(matching query: String, profileID: Profile.ID, limit: Int, _ db: Database) throws -> [HistoryItem] {
-        guard query.contains(where: { !$0.isWhitespace }) else {
-            return try HistoryItem
-                .filter(HistoryItem.Columns.profileID == profileID)
-                .filter(HistoryItem.Columns.visitCount > 0)
-                .order(HistoryItem.Columns.lastVisitedAt.desc)
-                .limit(limit)
-                .fetchAll(db)
+    private static func visits(matching query: String, in spaceID: Space.ID?, limit: Int, _ db: Database) throws -> [HistoryVisit] {
+        var joins = "", conditions = ["historyItem.visitCount > 0"], arguments: StatementArguments = []
+        if query.contains(where: { !$0.isWhitespace }) {
+            // Nothing to look for, such as only punctuation.
+            guard let pattern = FTS5Pattern(matchingAllPrefixesIn: query) else { return [] }
+            joins += " JOIN historyItem_ft ON historyItem_ft.rowid = historyItem.id"
+            conditions.append("historyItem_ft MATCH ?")
+            arguments += [pattern]
         }
-        // Nothing to look for, such as only punctuation.
-        guard let pattern = FTS5Pattern(matchingAllPrefixesIn: query) else { return [] }
-        return try HistoryItem.fetchAll(db, sql: """
-            SELECT historyItem.*
-            FROM historyItem
-            JOIN historyItem_ft ON historyItem_ft.rowid = historyItem.id
-            WHERE historyItem_ft MATCH ? AND historyItem.profileID = ? AND historyItem.visitCount > 0
-            ORDER BY historyItem.lastVisitedAt DESC
+        let place: String, order: String
+        if let spaceID {
+            joins += " JOIN historyVisit ON historyVisit.historyItemID = historyItem.id"
+            conditions.append("historyVisit.spaceID = ?")
+            arguments += [spaceID]
+            place = "historyVisit.spaceID AS visitSpaceID, historyVisit.visitedAt AS spaceVisitedAt"
+            order = "historyVisit.visitedAt"
+        } else {
+            place = """
+                (SELECT spaceID FROM historyVisit WHERE historyItemID = historyItem.id ORDER BY visitedAt DESC LIMIT 1) AS visitSpaceID, \
+                historyItem.lastVisitedAt AS spaceVisitedAt
+                """
+            order = "historyItem.lastVisitedAt"
+        }
+        return try Row.fetchAll(db, sql: """
+            SELECT historyItem.*, \(place)
+            FROM historyItem\(joins)
+            WHERE \(conditions.joined(separator: " AND "))
+            ORDER BY \(order) DESC, historyItem.id DESC
             LIMIT ?
-            """, arguments: [pattern, profileID, limit])
+            """, arguments: arguments + [limit]).map { row in
+            var page = try HistoryItem(row: row)
+            page.lastVisitedAt = row["spaceVisitedAt"]
+            return HistoryVisit(page: page, spaceID: row["visitSpaceID"])
+        }
     }
 
     /// Deletes pages from a profile's history, in one transaction.

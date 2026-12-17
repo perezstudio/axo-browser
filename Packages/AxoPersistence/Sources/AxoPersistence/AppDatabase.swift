@@ -525,6 +525,30 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        // Which Spaces each page of history was visited in, and when last in each, so the Library
+        // can show one Space's history. History itself stays per profile, and neither syncs.
+        migrator.registerMigration("v22-history-spaces") { db in
+            try db.create(table: "historyVisit") { t in
+                t.column("historyItemID", .integer).notNull().references("historyItem", onDelete: .cascade)
+                t.column("spaceID", .blob).notNull().references("space", onDelete: .cascade)
+                t.column("visitedAt", .datetime).notNull()
+                t.primaryKey(["historyItemID", "spaceID"])
+            }
+            try db.create(index: "historyVisit_on_spaceID_visitedAt", on: "historyVisit", columns: ["spaceID", "visitedAt"])
+            // Every profile's history in one list, latest first.
+            try db.create(index: "historyItem_on_lastVisitedAt", on: "historyItem", columns: ["lastVisitedAt"])
+            // Earlier visits didn't say where they were, which only a profile with one Space
+            // leaves no doubt about.
+            try db.execute(sql: """
+                INSERT INTO historyVisit (historyItemID, spaceID, visitedAt)
+                SELECT historyItem.id, MIN(space.id), historyItem.lastVisitedAt
+                FROM historyItem JOIN space ON space.profileID = historyItem.profileID
+                WHERE historyItem.visitCount > 0
+                GROUP BY historyItem.id
+                HAVING COUNT(*) = 1
+                """)
+        }
+
         return migrator
     }
 

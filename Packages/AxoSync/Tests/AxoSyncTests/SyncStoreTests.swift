@@ -248,6 +248,25 @@ struct SyncStoreTests {
         #expect(try await iPad.sync.pendingChanges().isEmpty)
     }
 
+    /// A Space merged away hands the Spaces its history was visited in over, with the profile both
+    /// share; a page visited in both keeps one visit.
+    @Test func historyFollowsAMergedSpace() async throws {
+        let (space, _, _) = try await makeSidebar()
+        try await mac.sync()
+        _ = try await iPad.tabs.bootstrap()
+        try await iPad.fetch()
+        let localHome = try #require(try await iPad.tabs.spaces().first { $0.id != space.id })
+        try await iPad.tabs.setProfile(space.profileID, spaceID: localHome.id)
+        for (path, spaceID) in [("a", localHome.id), ("b", localHome.id), ("b", space.id)] {
+            try await iPad.tabs.history.recordVisit(to: URL(string: "https://example.com/\(path)")!, title: path, profileID: space.profileID, spaceID: spaceID)
+        }
+        #expect(try await iPad.sync.finishFirstSync()?.mergedInto == space.id)
+        for try await visits in iPad.tabs.history.observeVisits(in: space.id, limit: 10) {
+            #expect(Set(visits.map(\.page.title)) == ["a", "b"] && visits.count == 2)
+            break
+        }
+    }
+
     @Test func aNewDeviceWithItsOwnSetupKeepsIt() async throws {
         _ = try await makeSidebar()
         try await mac.sync()

@@ -107,9 +107,6 @@ public struct BrowserCommands: Commands {
             // Not ⇧⌘L: Bitwarden's extension fills in passwords with it, and Axo's menus win.
             .keyboardShortcut("l", modifiers: [.command, .control])
             .disabled(model == nil)
-            Button("Show Archived Tabs") { model?.showLibrary(.archive) }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(model == nil)
             Button("Show History") { model?.showLibrary(.history) }
                 .keyboardShortcut("y")
                 .disabled(model == nil)

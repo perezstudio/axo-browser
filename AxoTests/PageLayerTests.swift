@@ -606,14 +606,10 @@ struct PageLayerTests {
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
         await model.openTab(url: URL(string: "data:text/html,<title>Library%20page</title><body>page")!)
         let tabID = try #require(model.selectedTabID)
-        // One to list, archived in this Space.
-        await model.openTab(url: URL(string: "data:text/html,<title>Archived</title>")!)
-        await model.closeTab(try #require(model.selectedTabID))
-        model.select(tabID)
         try await Self.waitUntil("the page is in the window") { Self.pageFrame(in: window) != nil }
         let before = try #require(Self.pageFrame(in: window))
 
-        model.showLibrary(.archive)
+        model.showLibrary(.history)
         try await Self.waitUntil("the page slid aside") { (Self.pageFrame(in: window)?.minX ?? 0) > before.minX + 40 }
         var last = CGRect.zero
         try await Self.waitUntil("it stopped moving") {
@@ -629,7 +625,7 @@ struct PageLayerTests {
             ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
         }
         let content = try #require(window.contentView)
-        let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search Archived Tabs" })
+        let field = try #require(fields(in: content).first { $0.isEditable && $0.placeholderString == "Search History" })
         // AppKit can place it a moment after the page stops.
         try await Self.waitUntil("the field is in its place") {
             let place = field.convert(field.bounds, to: nil)
@@ -639,7 +635,7 @@ struct PageLayerTests {
 
         model.hideLibrary()
         try await Self.waitUntil("the page is back, and the Library gone") {
-            Self.pageFrame(in: window) == before && !fields(in: content).contains { $0.placeholderString == "Search Archived Tabs" }
+            Self.pageFrame(in: window) == before && !fields(in: content).contains { $0.placeholderString == "Search History" }
         }
         await model.closeTab(tabID)
     }
@@ -681,7 +677,7 @@ struct PageLayerTests {
             model.beginEditingTheme(for: try #require(model.space).id, in: .board)
             try await Task.sleep(for: .milliseconds(300))
             #expect(model.themeEditing?.isOpen == true)
-            model.showLibrary(.archive)
+            model.showLibrary(.history)
             try await Self.waitUntil("the theme editor closes") { model.themeEditing == nil }
             model.showLibrary(.spaces)
             model.isCreatingSpace = true
@@ -803,7 +799,7 @@ struct PageLayerTests {
             let own = role == NSAccessibility.Role.unknown.rawValue ? ["\((object as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero)"] : []
             return own + (value("accessibilityChildren", of: object) as? [Any] ?? []).flatMap { unknown(in: $0, depth: depth + 1) }
         }
-        for section in [nil, LibrarySection.downloads, .archive] {
+        for section in [nil, LibrarySection.downloads, .history] {
             if let section { model.showLibrary(section) }
             let expected = section == nil ? "sidebarAddressBar" : "librarySearchField"
             try await Self.waitUntil("\(expected) is in the tree") {
@@ -826,7 +822,7 @@ struct PageLayerTests {
         model.focusPage()
         try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
         model.focusPage()
-        model.showLibrary(.archive)
+        model.showLibrary(.history)
         defer { model.hideLibrary() }
         // Long enough for the page to have taken it.
         try await Task.sleep(for: .milliseconds(500))
@@ -889,18 +885,18 @@ struct PageLayerTests {
         for delay in [0, 30, 60, 90, 120, 150] {
             model.showLibrary(.downloads)
             try await Task.sleep(for: .milliseconds(delay))
-            model.showLibrary(.archive)
+            model.showLibrary(.history)
             try await Task.sleep(for: .milliseconds(delay))
             model.hideLibrary()
             await model.openTab(url: try #require(URL(string: "data:text/html,<title>Quick</title>")))
             let tabID = try #require(model.selectedTabID)
             model.focusPage()
             try await Self.waitUntil("the page is on screen") { window.firstResponder is WKWebView }
-            model.showLibrary(.archive)
+            model.showLibrary(.history)
             // Long enough for a section left to have faded out, and taken the keyboard along.
             try await Task.sleep(for: .milliseconds(900))
             try await Self.waitUntil("the search has the keyboard, \(delay) ms between") {
-                Self.searchWithKeyboard(in: window) == "Search Archived Tabs"
+                Self.searchWithKeyboard(in: window) == "Search History"
             }
             model.hideLibrary()
             await model.closeTab(tabID)
@@ -930,9 +926,9 @@ struct PageLayerTests {
         for _ in 0..<2 {
             window.makeFirstResponder(shown)
             #expect(window.firstResponder === shown)
-            model.showLibrary(.archive)
-            try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search Archived Tabs" }
-            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.history, "Search History"), (.archive, "Search Archived Tabs")] {
+            model.showLibrary(.history)
+            try await Self.waitUntil("the search has the keyboard") { Self.searchWithKeyboard(in: window) == "Search History" }
+            for (section, prompt) in [(LibrarySection.downloads, "Search Downloads"), (.history, "Search History")] {
                 model.showLibrary(section)
                 try await Self.waitUntil("\(prompt) has the keyboard") { Self.searchWithKeyboard(in: window) == prompt }
             }
@@ -1025,8 +1021,6 @@ struct PageLayerTests {
             let own = isLazyStack && (value("accessibilityLabel", of: object) as? String ?? "").isEmpty ? 1 : 0
             return (value("accessibilityChildren", of: object) as? [Any] ?? []).reduce(own) { $0 + unnamed(in: $1, depth: depth + 1) }
         }
-        await model.openTab(url: try #require(URL(string: "data:text/html,<title>Named</title>")))
-        await model.closeTab(try #require(model.selectedTabID))
         let download = model.pool.downloads.begin(sourceURL: URL(string: "https://example.com/named.zip"), sourceTabID: nil, profileID: try #require(model.space).profileID) {}
         defer {
             model.hideLibrary()
@@ -1039,7 +1033,7 @@ struct PageLayerTests {
         // Only web pages are history, which tests never load.
         let profileID = try #require(model.space?.profileID)
         try await (try #require(AppEnvironment.store)).history.recordVisit(to: try #require(URL(string: "https://example.com/named")), title: "Named", profileID: profileID)
-        for (section, row) in [(LibrarySection.archive, "restoreTabButton"), (.history, "historyPageButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
+        for (section, row) in [(LibrarySection.history, "historyPageButton"), (.downloads, "downloadRow"), (.spaces, "boardTabRow")] {
             model.showLibrary(section)
             try await Self.waitUntil("\(row) is in the tree") {
                 seen = []
