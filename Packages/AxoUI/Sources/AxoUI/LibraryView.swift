@@ -283,6 +283,9 @@ private struct LibraryHeader<Accessory: View>: View {
         }
         .padding(.trailing, SidebarFill.rowInset)
         .frame(height: SidebarTopRow.height)
+        // The list's scroll view reaches up into the title bar's place, and would take the clicks
+        // here if it came later in the stack.
+        .zIndex(1)
     }
 }
 

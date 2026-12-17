@@ -640,6 +640,110 @@ struct PageLayerTests {
         await model.closeTab(tabID)
     }
 
+    /// A click on the history's filter opens its menu, every Space in it, and choosing one
+    /// filters the list. With pages listed: their scroll view reaches up behind the filter, and
+    /// took its clicks.
+    @Test func theHistoryFilterOpensItsMenu() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let home = try #require(model.space)
+        await model.createSpace(name: "Pond")
+        let pond = try #require(model.space)
+        await model.selectSpace(home.id)
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func filter() -> NSObject? { Self.element("historySpaceFilter", in: window) }
+        /// Closes the menu as soon as it opens, and keeps it.
+        final class MenuWatcher: NSObject {
+            var menu: NSMenu?
+            @objc func opened(_ note: Notification) {
+                menu = note.object as? NSMenu
+                menu?.cancelTracking()
+            }
+        }
+        let watcher = MenuWatcher()
+        NotificationCenter.default.addObserver(watcher, selector: #selector(MenuWatcher.opened), name: NSMenu.didBeginTrackingNotification, object: nil)
+        defer { NotificationCenter.default.removeObserver(watcher) }
+
+        let history = try #require(AppEnvironment.store).history
+        for page in 0..<30 {
+            let url = try #require(URL(string: "https://pond.example/\(page)"))
+            try await history.recordVisit(to: url, title: "Page \(page)", profileID: home.profileID, spaceID: home.id)
+        }
+        model.showLibrary(.history)
+        try await Self.waitUntil("its pages are listed") { Self.element("historyPages", in: window) != nil }
+        let point = try await Self.restingMiddle(of: "historySpaceFilter", in: window)
+        try Self.click(at: point, in: window)
+        try await Self.waitUntil("its menu opens") { watcher.menu != nil }
+        let opened = try #require(watcher.menu)
+        let titles = opened.items.filter { !$0.isSeparatorItem }.map(\.title)
+        #expect(titles.first == "All Spaces" && titles.contains(home.name) && titles.contains("Pond"), "\(titles)")
+        opened.performActionForItem(at: try #require(opened.items.firstIndex { $0.title == "Pond" }))
+        try await Self.waitUntil("it's filtered") { Self.accessibility("accessibilityValue", of: filter()) as? String == "Pond" }
+        model.hideLibrary()
+        await model.deleteSpace(pond.id)
+    }
+
+    /// A click on Clear, beside the search over the downloads, reaches it with downloads listed
+    /// (see ``theHistoryFilterOpensItsMenu()``).
+    @Test func theLibrarysClearButtonTakesClicks() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let space = try #require(model.space), downloads = model.pool.downloads
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        let item = downloads.begin(sourceURL: URL(string: "https://pond.example/axolotl.zip"), sourceTabID: nil, profileID: space.profileID) {}
+        item.reportFailed("Stopped")
+        #expect(!item.isActive)
+        model.showLibrary(.downloads)
+        let point = try await Self.restingMiddle(of: "clearDownloadsButton", in: window)
+        try Self.click(at: point, in: window)
+        try await Self.waitUntil("the downloads are cleared") { downloads.items.isEmpty }
+        model.hideLibrary()
+    }
+
+    /// What `name`, an accessibility getter, answers for `object`. SwiftUI's elements have them
+    /// without declaring the protocol.
+    private static func accessibility(_ name: String, of object: Any?) -> Any? {
+        let selector = NSSelectorFromString(name)
+        guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+        return object.perform(selector)?.takeUnretainedValue()
+    }
+
+    /// The accessibility element with `identifier` under `object`.
+    private static func element(_ identifier: String, in object: Any, depth: Int = 0) -> NSObject? {
+        guard depth < 60 else { return nil }
+        if accessibility("accessibilityIdentifier", of: object) as? String == identifier { return object as? NSObject }
+        for child in accessibility("accessibilityChildren", of: object) as? [Any] ?? [] {
+            if let found = element(identifier, in: child, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+
+    /// The middle of the element with `identifier`, in the window, once it has stopped moving.
+    private static func restingMiddle(of identifier: String, in window: NSWindow) async throws -> NSPoint {
+        func middle() -> NSPoint? {
+            guard let frame = (element(identifier, in: window) as? NSAccessibilityElementProtocol)?.accessibilityFrame(), !frame.isEmpty else { return nil }
+            return window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+        }
+        // Several looks in a row: it can stand still a moment before it starts to move.
+        var last: NSPoint?, still = 0
+        try await waitUntil("\(identifier) rests in place") {
+            let now = middle()
+            still = now != nil && now == last ? still + 1 : 0
+            last = now
+            return still >= 8
+        }
+        return try #require(last)
+    }
+
+    /// Clicks `point` in `window` with events sent to Axo alone.
+    private static func click(at point: NSPoint, in window: NSWindow) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)), atStart: false)
+        }
+    }
+
     /// With the navigation bar in the sidebar, Show Downloads opens the Library on them.
     @Test func downloadsShowInTheLibrary() async throws {
         let model = try #require(AppEnvironment.browserModel)
