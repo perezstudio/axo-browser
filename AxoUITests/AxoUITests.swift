@@ -2488,9 +2488,10 @@ final class AxoUITests: XCTestCase {
         let rename = app.menuBars.menuItems["Rename Folder…"]
         XCTAssertTrue(rename.isEnabled, "A selected folder enables its commands")
         rename.click()
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Projects\n")
+        let folderName = sidebar.textFields["folderNameField"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5), "In the folder's row")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Projects\n")
         XCTAssertTrue(sidebar.staticTexts["Projects"].waitForExistence(timeout: 5))
     }
 

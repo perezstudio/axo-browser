@@ -77,10 +77,10 @@ extension BrowserModel {
         await move(item, toFolder: folder)
     }
 
-    /// Asks for a new name for the selected folder.
+    /// Renames the selected folder: in its row, or in a sheet with no sidebar on screen.
     public func renameSelectedFolder() {
         guard let folder = selectedFolder else { return }
-        namingRequest = .renameFolder(folder)
+        beginRenamingFolder(folder.id)
     }
 
     /// Deletes the selected folder. What's inside moves up a level.

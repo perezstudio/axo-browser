@@ -504,10 +504,12 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertEqual(work.value as? String, "1 item", "Inner is inside Work")
 
         choose("Rename…", on: folderRow("Inner", in: sidebar), in: app)
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        XCTAssertEqual(nameField.value as? String, "Inner")
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Drafts\n")
+        // In the folder's row, as tabs are named.
+        let folderName = sidebar.textFields["folderNameField"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5))
+        XCTAssertEqual(folderName.value as? String, "Inner")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Drafts\n")
         let drafts = folderRow("Drafts", in: sidebar)
         XCTAssertTrue(drafts.waitForExistence(timeout: 5))
         XCTAssertFalse(folderRow("Inner", in: sidebar).exists)

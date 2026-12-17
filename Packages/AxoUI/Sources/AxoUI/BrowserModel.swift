@@ -176,6 +176,8 @@ public final class BrowserModel {
     /// sidebar's (#67), which can both be there for a moment as one replaces the other.
     /// The tab whose sidebar row shows its name being edited in place (#80), if any.
     public internal(set) var renamingTabID: AxoCore.Tab.ID?
+    /// The folder whose sidebar row shows its name being edited in place, if any.
+    public internal(set) var renamingFolderID: Folder.ID?
     /// Whether the window's docked sidebar is showing (not collapsed, tabs not at the top), which
     /// the window keeps in step, so Rename Tab… edits in a row when there's one on screen.
     public var isDockedSidebarShown = false

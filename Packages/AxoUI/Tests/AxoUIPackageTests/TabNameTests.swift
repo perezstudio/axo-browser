@@ -140,4 +140,30 @@ struct TabNameTests {
         #expect(model.renamingTabID == nil)
         await model.endRenaming(id, saving: "Again")
     }
+
+    @Test func foldersRenameInTheirRowLikeTabs() async throws {
+        await model.createFolder(named: "Work", parent: nil, moving: nil)
+        try await waitUntil { model.folders.count == 1 }
+        let folder = try #require(model.folders.first)
+
+        model.isDockedSidebarShown = false
+        model.beginRenamingFolder(folder.id)
+        #expect(model.namingRequest == .renameFolder(folder), "No sidebar on screen: a sheet")
+        model.namingRequest = nil
+
+        model.isDockedSidebarShown = true
+        model.beginRenamingFolder(folder.id)
+        #expect(model.renamingFolderID == folder.id && model.namingRequest == nil)
+        await model.endRenamingFolder(folder.id, saving: "   ")
+        #expect(model.renamingFolderID == nil)
+        #expect(model.folders.first?.name == "Work", "An empty name keeps the old one")
+
+        model.beginRenamingFolder(folder.id)
+        await model.endRenamingFolder(folder.id, saving: nil)
+        #expect(model.folders.first?.name == "Work", "Esc keeps it")
+
+        model.beginRenamingFolder(folder.id)
+        await model.endRenamingFolder(folder.id, saving: "Projects")
+        try await waitUntil { model.folders.first?.name == "Projects" }
+    }
 }

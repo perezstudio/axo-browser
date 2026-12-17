@@ -802,7 +802,10 @@ struct PinnedLevel: View {
                                        selectedTabID: selectedTabID, isLive: isLive)
                     }
                 } label: {
-                    FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id)
+                    FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id,
+                                   rename: model.renamingFolderID == folder.id ? { name in
+                                       Task { await model.endRenamingFolder(folder.id, saving: name) }
+                                   } : nil)
                         // A click anywhere on the row opens or closes it, as in Arc, not only on
                         // the chevron. Alongside the list's own click, which still selects the
                         // folder so the Tabs menu's folder commands apply to it; a drag moves
@@ -840,18 +843,22 @@ struct PinnedLevel: View {
 struct FolderRowLabel: View {
     let folder: Folder
     let isSelected: Bool
+    /// While the folder is being renamed in place, ends it with the name typed (nil cancels);
+    /// its name is then a field.
+    var rename: ((String?) -> Void)?
     @State private var isHovering = false
 
     var body: some View {
-        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
-        Label {
-            Text(folder.name)
-        } icon: {
-            Group {
-                if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        Group {
+            #if os(macOS)
+            if let rename {
+                InlineNameField("Folder Name", text: folder.name, identifier: "folderNameField", onEnd: rename) { icon }
+            } else {
+                label
             }
-            // No wider than the icons' column, or its title would start right of the others.
-            .frame(width: SidebarRowLabelStyle.iconWidth)
+            #else
+            label
+            #endif
         }
             .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)
@@ -864,6 +871,19 @@ struct FolderRowLabel: View {
             #endif
             .sidebarRowBackground(isSelected: false, isHovering: isHovering, isOutlined: isSelected)
     }
+
+    private var label: some View {
+        Label { Text(folder.name) } icon: { icon }
+    }
+
+    private var icon: some View {
+        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
+        Group {
+            if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        }
+        // No wider than the icons' column, or its title would start right of the others.
+        .frame(width: SidebarRowLabelStyle.iconWidth)
+    }
 }
 
 /// The actions for a folder in the sidebar.
@@ -873,7 +893,7 @@ struct FolderContextMenu: View {
 
     var body: some View {
         Button("New Folder Inside…") { model.namingRequest = .newFolder(parent: folder.id, moving: nil) }
-        Button("Rename…") { model.namingRequest = .renameFolder(folder) }
+        Button("Rename…") { model.beginRenamingFolder(folder.id) }
         MoveToFolderMenu(
             model: model,
             item: .folder(folder.id),
