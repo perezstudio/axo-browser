@@ -184,4 +184,14 @@ struct MultiSelectionTests {
         await model.closeTab(others[1], byPerson: false)
         #expect(!model.hasMultipleSelection, "One row left is the ordinary selection")
     }
+
+    /// A chosen row is filled in the outline's color, more than hovering fills a row, so the
+    /// rows chosen stand out (#79).
+    @Test func chosenRowsAreFilledMoreThanHoveredOnes() {
+        let chosen = SidebarRowBackground.level(isHovering: false, isChosen: true)
+        #expect(chosen == SidebarFill.level(.rowOutline))
+        #expect(chosen > SidebarRowBackground.level(isHovering: true))
+        #expect(SidebarRowBackground.level(isHovering: true, isChosen: true) == chosen)
+        #expect(SidebarRowBackground.level(isHovering: false, isChosen: false) == 0)
+    }
 }

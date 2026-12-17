@@ -507,9 +507,10 @@ struct SidebarTabRow: View {
         .onDisappear { model.endTabPreview(rowTabIDs) }
         // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
         // While a new tab is being chosen, New Tab's row is the active one.
-        // One of several chosen (#79) but not the one showing: outlined, as a selected folder is.
+        // One of several chosen (#79) but not the one showing: filled and outlined in the
+        // outline's color, so it stands out from rows that aren't chosen.
         .sidebarRowBackground(isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering,
-                              isOutlined: isChosenWithOthers && !isSelected)
+                              isChosen: isChosenWithOthers && !isSelected)
         .accessibilityAddTraits(isChosenWithOthers ? .isSelected : [])
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
         // which redraws when it changes. A row chosen with others gets the menu for all of them.
