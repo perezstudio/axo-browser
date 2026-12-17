@@ -39,8 +39,9 @@ struct SpacePage: View {
                 // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
                 // doing, and choosing a tab would close the Library.
                 guard isShown, !model.library.isOpen else { return }
-                // ⌘ and ⇧ (a click or an arrow key) choose rows; the list doesn't say, the event does.
-                let flags = NSApp.currentEvent?.modifierFlags ?? []
+                // ⌘ and ⇧ (a click or an arrow key) choose rows. The list doesn't say, and it can
+                // write the selection after the click's event has passed, so read the keys held.
+                let flags = NSEvent.modifierFlags
                 let extending = flags.contains(.command) || flags.contains(.shift)
                 if items != model.sidebarSelection {
                     model.setSidebarSelection(items, extending: extending, isRange: flags.contains(.shift))
