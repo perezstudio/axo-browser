@@ -52,7 +52,8 @@ public struct HistoryItem: Codable, Hashable, Identifiable, Sendable, FetchableR
 public struct HistoryVisit: Hashable, Identifiable, Sendable {
     /// The page. In one Space's history, ``HistoryItem/lastVisitedAt`` is the last visit there.
     public var page: HistoryItem
-    /// The Space it was last visited in, if that's known and the Space is still there.
+    /// The Space of that visit, if that's known and the Space is still there with the page's
+    /// profile.
     public var spaceID: Space.ID?
 
     public var id: Int64? { page.id }
@@ -299,14 +300,19 @@ public final class HistoryStore: Sendable {
         }
         let place: String, order: String
         if let spaceID {
-            joins += " JOIN historyVisit ON historyVisit.historyItemID = historyItem.id"
+            // A Space moved to another profile leaves the old one's pages behind.
+            joins += """
+                 JOIN historyVisit ON historyVisit.historyItemID = historyItem.id \
+                JOIN space ON space.id = historyVisit.spaceID AND space.profileID = historyItem.profileID
+                """
             conditions.append("historyVisit.spaceID = ?")
             arguments += [spaceID]
             place = "historyVisit.spaceID AS visitSpaceID, historyVisit.visitedAt AS spaceVisitedAt"
             order = "historyVisit.visitedAt"
         } else {
             place = """
-                (SELECT spaceID FROM historyVisit WHERE historyItemID = historyItem.id ORDER BY visitedAt DESC LIMIT 1) AS visitSpaceID, \
+                (SELECT space.id FROM historyVisit JOIN space ON space.id = historyVisit.spaceID AND space.profileID = historyItem.profileID \
+                WHERE historyItemID = historyItem.id AND visitedAt = historyItem.lastVisitedAt LIMIT 1) AS visitSpaceID, \
                 historyItem.lastVisitedAt AS spaceVisitedAt
                 """
             order = "historyItem.lastVisitedAt"

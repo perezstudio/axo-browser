@@ -46,7 +46,7 @@ extension BrowserModel {
         postNotice("Link copied", placement: id == selectedTabID ? .addressBar : .page)
     }
 
-    /// Copies the address of an archived tab or a page in history, from the Library.
+    /// Copies the address of a page in history, from the Library.
     func copyLink(fromLibrary url: URL) {
         if let copyLink { copyLink(url) } else { copyToPasteboard(url) }
         postNotice("Link copied", placement: .page)
@@ -262,7 +262,7 @@ extension BrowserModel {
     }
 
     /// Closes every other unpinned row (`id`'s split stays together). Pinned tabs stay; each
-    /// closed tab can come back with Reopen Closed Tab or from the archive.
+    /// closed tab can come back with Reopen Closed Tab.
     public func closeOtherTabs(than id: AxoCore.Tab.ID) async {
         await closeTabs(otherUnpinnedTabs(than: id), keeping: id)
     }

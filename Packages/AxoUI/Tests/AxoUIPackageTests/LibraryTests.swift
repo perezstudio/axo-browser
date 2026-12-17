@@ -202,6 +202,83 @@ struct LibraryTests {
         #expect(model.space?.id == first.id && model.tabs.count == count && model.notice != nil)
     }
 
+    /// The filter goes back to every Space when its own is deleted, and when it's the last one,
+    /// which hides its button. Spaces of one name are told apart by their profiles.
+    @Test func theHistoryFilterFollowsTheSpaces() async throws {
+        let (model, store) = try await makeModel()
+        let home = try #require(model.space)
+        #expect(model.historyFilter(keeping: home.id) == nil, "The only Space")
+        let work = try await store.createProfile(name: "Work")
+        let twin = try await store.createSpace(name: home.name, profileID: work.id)
+        let other = try await store.createSpace(name: "Other", profileID: work.id)
+        try await waitUntil { model.spaces.count == 3 && model.allProfiles.count == 2 }
+        #expect(model.historyFilter(keeping: twin.id) == twin.id)
+        #expect(model.historyFilter(keeping: nil) == nil)
+        #expect(model.historyFilter(keeping: UUID()) == nil)
+        #expect(model.historyName(of: twin) == "\(home.name) (Work)")
+        #expect(model.historyName(of: other) == "Other")
+        await model.deleteSpace(twin.id)
+        await model.deleteSpace(other.id)
+        try await waitUntil { model.spaces.count == 1 }
+        #expect(model.historyFilter(keeping: home.id) == nil)
+        #expect(model.historyName(of: home) == home.name)
+    }
+
+    /// Visits go to the profile and Space of their page, whatever Space shows when it's saved.
+    @Test func visitsBelongToTheirPagesSpace() async throws {
+        let (model, store) = try await makeModel()
+        let home = try #require(model.space)
+        let work = try await store.createProfile(name: "Work")
+        let office = try await store.createSpace(name: "Office", profileID: work.id)
+        let garden = try await store.createSpace(name: "Garden", profileID: home.profileID)
+        try await waitUntil { model.spaces.count == 3 }
+        /// The pages in a Space's history, or every Space's with their profile and Space.
+        func pages(_ spaceID: Space.ID? = nil) async throws -> [HistoryVisit] {
+            for try await visits in store.history.observeVisits(in: spaceID, limit: 50) { return visits }
+            return []
+        }
+        func expect(_ name: String, in space: Space, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await waitUntilAsync { try await pages().contains { $0.page.url == url(name) } }
+            let visit = try #require(try await pages().first { $0.page.url == url(name) })
+            #expect(visit.spaceID == space.id && visit.page.profileID == space.profileID, "\(name)", sourceLocation: sourceLocation)
+        }
+        let tab = try #require(await model.openTab(url: url("tab")))
+        model.pool.onPageChange?(tab, url("tab"), "Tab")
+        try await expect("tab", in: home)
+
+        // A mini window and a favorite of Home's, then another profile's Space shows.
+        model.openMiniWindow(url("mini"))
+        let mini = try #require(model.miniWindows.first)
+        model.pool.onPageChange?(mini.id, url("mini"), "Mini")
+        try await expect("mini", in: home)
+        await model.selectSpace(office.id)
+        model.pool.onPageChange?(mini.id, url("mini-link"), "Mini")
+        try await expect("mini-link", in: home)
+        model.pool.onPageChange?(tab, url("tab-link"), "Tab")
+        try await expect("tab-link", in: home)
+
+        // A favorite is the Space's it shows in; its title changing in the background is no visit.
+        await model.selectSpace(home.id)
+        let favorite = try await store.favorites.add(url: url("mail"), title: "Mail", profileID: home.profileID)
+        try await waitUntil { model.isFavorite(favorite.id) }
+        model.select(favorite.id)
+        try await waitUntil { model.selectedTabID == favorite.id }
+        model.pool.onPageChange?(favorite.id, url("mail"), "Mail")
+        try await expect("mail", in: home)
+        await model.selectSpace(garden.id)
+        await model.openTab(url: url("garden"))
+        model.pool.onPageChange?(favorite.id, url("mail"), "Mail (4)")
+        model.pool.onPageChange?(favorite.id, url("mail-later"), "Later")
+        try await expect("mail-later", in: home)
+        let mail = try #require(try await pages().first { $0.page.url == url("mail") })
+        #expect(mail.page.title == "Mail (4)" && mail.page.visitCount == 1 && mail.spaceID == home.id)
+        #expect(try await !pages(garden.id).contains { $0.page.url == url("mail") })
+        model.select(favorite.id)
+        try await waitUntil { model.selectedTabID == favorite.id }
+        model.pool.onPageChange?(favorite.id, url("mail-garden"), "Garden")
+        try await expect("mail-garden", in: garden)
+    }
+
     @Test func historyIsGroupedByDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))

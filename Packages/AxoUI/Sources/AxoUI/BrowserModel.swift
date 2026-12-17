@@ -396,6 +396,10 @@ public final class BrowserModel {
     /// Tabs whose current page was already counted as a visit since launch. A tab's first page
     /// change counts even if its saved URL is unchanged, since that's a fresh load.
     @ObservationIgnored private var hasRecordedVisit: Set<AxoCore.Tab.ID> = []
+    /// The page each Peek, mini window, and favorite last recorded, whose new titles aren't visits.
+    @ObservationIgnored private var lastRecordedURL: [AxoCore.Tab.ID: URL] = [:]
+    /// The Space each favorite's page was last on screen in: its history while it's hidden.
+    @ObservationIgnored private var favoriteSpaces: [AxoCore.Tab.ID: Space.ID] = [:]
     /// Addresses typed in the command bar whose pages haven't committed yet, by tab, with the
     /// query that led to them (#121). The typed visit and the choice are counted for the URL the
     /// page commits (`github.com` loads as `https://github.com/`), so a typo that never loads
@@ -1106,7 +1110,7 @@ public final class BrowserModel {
         }
     }
 
-    /// Closes a tab, the way Arc does: an unpinned tab is archived (⇧⌘T or the archive brings
+    /// Closes a tab, the way Arc does: an unpinned tab is archived (⇧⌘T brings
     /// it back), and a pinned tab stays in the sidebar but unloads and returns to its home page.
     /// If the tab was selected, the tab below it (or above, if it was last) is selected.
     /// `byPerson` (⌘W, the context menu) shows a notice with Undo for an unpinned tab; closes
@@ -2038,15 +2042,20 @@ public final class BrowserModel {
     /// moments apart; saving them concurrently let both read the old URL and count two visits.
     private func persistPageChange(tabID: AxoCore.Tab.ID, url: URL, title: String) {
         let previousSave = pageChangeSave
+        // Read now: another Space can show by the time it's saved.
+        let place = visitPlace(of: tabID)
         pageChangeSave = Task {
             await previousSave?.value
             do {
                 if isTemporaryPage(tabID) || isFavorite(tabID) {
                     // Peek, mini windows, and favorites aren't sidebar tabs, but their pages are
                     // history. A favorite keeps its home page.
-                    if let space {
-                        let profileID = space.profileID
-                        try await store.history.recordVisit(to: url, title: title, profileID: profileID, spaceID: space.id, at: now())
+                    guard let place else { return }
+                    if lastRecordedURL[tabID] == url {
+                        try await store.history.updateTitle(title, for: url, profileID: place.profileID)
+                    } else {
+                        lastRecordedURL[tabID] = url
+                        try await store.history.recordVisit(to: url, title: title, profileID: place.profileID, spaceID: place.spaceID, at: now())
                         try await learnTypedVisit(to: url, in: tabID)
                     }
                     return
@@ -2069,6 +2078,22 @@ public final class BrowserModel {
                 logger.error("Couldn't save page change: \(error)")
             }
         }
+    }
+
+    /// Whose history a page outside the sidebar's tabs belongs to: the profile it was made with,
+    /// never the shown Space's when that's another one, and a Space of that profile. Peek and
+    /// mini windows belong to the Space they were opened in, a favorite to the one it shows in
+    /// or last showed in.
+    private func visitPlace(of tabID: AxoCore.Tab.ID) -> (profileID: Profile.ID, spaceID: Space.ID?)? {
+        let mini = miniWindows.first { $0.id == tabID }
+        let openedIn = (mini?.tab ?? peek.flatMap { $0.tab.id == tabID ? $0.tab : nil })?.spaceID
+        guard let profileID = mini?.profileID ?? pool.liveProfileID(for: tabID)
+                ?? (openedIn.flatMap { id in spaces.first { $0.id == id } } ?? space)?.profileID else { return nil }
+        if isFavorite(tabID), let space, space.profileID == profileID, selectedTabID == tabID || favoriteSpaces[tabID] == nil {
+            favoriteSpaces[tabID] = space.id
+        }
+        let spaceID = openedIn ?? favoriteSpaces[tabID]
+        return (profileID, spaces.first { $0.id == spaceID && $0.profileID == profileID }?.id)
     }
 
     func report(_ error: Error, _ message: String) {

@@ -35,6 +35,7 @@ Part of [Axo](../../CLAUDE.md), a native WebKit browser for macOS. See `docs/PLA
 | `v7-extension-access` | adds `webExtension.siteAccess` (`all` or `click`) and `grantedOptional` (a JSON array of approved optional permissions and patterns) |
 | `v6-extensions` | `webExtension` (installed extensions per profile with folder and enabled state; → profile, cascade) |
 | `v21-downloads` | `download`: the downloads list, remembered after quitting (name, web address, path, state, size, start); → profile, cascade; it never syncs |
+| `v22-history-spaces` | `historyVisit`: the Spaces each page in history was visited in, with the last visit there; → historyItem, space, cascade. Earlier visits get their profile's Space if it has just one; it never syncs |
 | `v5-history` | `historyItem` (→ profile, cascade; unique per profile and URL) and `historyItem_ft`, an FTS5 index over title and URL kept in sync by triggers |
 | `v4-folders` | `folder` (→ space, cascade; `parentID` → folder, cascade) and `tab.folderID` (→ folder, set null) |
 | `v3-pinned-home-and-activity` | adds `tab.homeURL` and `tab.lastActiveAt` (existing tabs count as active at migration time), and an index on `tab.archivedAt` |

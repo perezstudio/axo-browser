@@ -542,7 +542,7 @@ private struct LibraryHistory: View {
     var body: some View {
         VStack(spacing: 0) {
             LibraryHeader(library: model.library, prompt: "Search History", query: $query) {
-                if model.spaces.count > 1 { HistorySpaceFilter(spaces: model.spaces, spaceID: $spaceID) }
+                if model.spaces.count > 1 { HistorySpaceFilter(model: model, spaceID: $spaceID) }
             }
             if let visits {
                 if visits.isEmpty { empty } else { list(visits) }
@@ -567,10 +567,7 @@ private struct LibraryHistory: View {
         }
         // Never one Space's pages under another's name.
         .onChange(of: spaceID) { visits = nil }
-        // Its Space was deleted.
-        .onChange(of: model.spaces.map(\.id)) { _, ids in
-            if let spaceID, !ids.contains(spaceID) { self.spaceID = nil }
-        }
+        .onChange(of: model.spaces.map(\.id)) { spaceID = model.historyFilter(keeping: spaceID) }
     }
 
     @ViewBuilder
@@ -611,23 +608,24 @@ private struct LibraryHistory: View {
     /// The Space a page was last visited in, while several Spaces' pages are listed.
     private func spaceName(of visit: HistoryVisit) -> String? {
         guard spaceID == nil, model.spaces.count > 1 else { return nil }
-        return model.spaces.first { $0.id == visit.spaceID }?.name
+        return model.spaces.first { $0.id == visit.spaceID }.map(model.historyName(of:))
     }
 }
 
 /// Chooses whose history shows, all Spaces' or one's: a round glass button like the navigation
 /// bar's, tinted while it's one Space's.
 private struct HistorySpaceFilter: View {
-    let spaces: [Space]
+    let model: BrowserModel
     @Binding var spaceID: Space.ID?
 
     var body: some View {
-        let name = spaces.first { $0.id == spaceID }?.name ?? "All Spaces"
+        let spaces = model.spaces
+        let name = spaces.first { $0.id == spaceID }.map(model.historyName(of:)) ?? "All Spaces"
         Menu {
             Picker("Space", selection: $spaceID) {
                 Text("All Spaces").tag(Space.ID?.none)
                 Divider()
-                ForEach(spaces) { Text($0.name).tag(Space.ID?.some($0.id)) }
+                ForEach(spaces) { Text(model.historyName(of: $0)).tag(Space.ID?.some($0.id)) }
             }
             .pickerStyle(.inline)
             .labelsHidden()

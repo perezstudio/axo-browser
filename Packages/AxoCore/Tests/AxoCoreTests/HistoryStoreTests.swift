@@ -335,15 +335,32 @@ struct HistoryStoreTests {
 
         // A Space's pages stay in every Space's history once it's gone.
         try await store.deleteSpace(id: lake.id)
-        #expect(try await listed() == ["both.com@Pond", "nowhere.com", "pond.com@Pond"])
+        #expect(try await listed() == ["both.com", "nowhere.com", "pond.com@Pond"], "Not its earlier visit's Space")
         // A visit saved just after its Space went still counts.
         try await visit("late.com", in: lake.id, at: 40)
         #expect(try await listed().first == "late.com")
+        // The latest visit's Space is the one named, not one with an earlier visit.
+        try await visit("pond.com", in: nil, at: 50)
+        #expect(try await listed().first == "pond.com")
         // Deleted history leaves every Space's.
         try await history.delete([url("https://both.com/")], profileID: profileID)
         #expect(try await listed(in: pond.id) == ["pond.com@Pond"])
         try await history.clear(profileID: profileID)
         #expect(try await listed(in: pond.id).isEmpty)
+    }
+
+    /// A Space moved to another profile starts afresh: the old profile's pages stay that profile's.
+    @Test func aSpaceMovedToAnotherProfileLeavesItsPagesBehind() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let work = try await store.createProfile(name: "Work").id
+        let pond = try await store.createSpace(name: "Pond", profileID: profileID)
+        try await history.recordVisit(to: url("https://old.com/"), title: "", profileID: profileID, spaceID: pond.id, at: start)
+        _ = try await store.moveSpace(id: pond.id, toProfile: work)
+        try await history.recordVisit(to: url("https://new.com/"), title: "", profileID: work, spaceID: pond.id, at: start + 10)
+        #expect(try await listed(in: pond.id) == ["new.com@Pond"])
+        #expect(try await listed() == ["new.com@Pond", "old.com"])
+        _ = try await store.moveSpace(id: pond.id, toProfile: profileID)
+        #expect(try await listed(in: pond.id) == ["old.com@Pond"], "And back")
     }
 
     @Test func theListFollowsNewVisitsAndLateTitles() async throws {

@@ -244,6 +244,19 @@ extension BrowserModel {
     /// How many pages of history the Library lists at most; searching reaches older ones.
     static let historyLimit = 500
 
+    /// The Space history's filter keeps as Spaces come and go: none once its Space is gone, or is
+    /// the only one, since the filter then has no button to clear it with.
+    func historyFilter(keeping spaceID: Space.ID?) -> Space.ID? {
+        spaces.count > 1 && spaces.contains { $0.id == spaceID } ? spaceID : nil
+    }
+
+    /// A Space's name in history, with its profile's when another Space has the same one.
+    func historyName(of space: Space) -> String {
+        guard spaces.contains(where: { $0.id != space.id && $0.name == space.name }),
+              let profile = allProfiles.first(where: { $0.id == space.profileID }) else { return space.name }
+        return "\(space.name) (\(profile.name))"
+    }
+
     /// Opens a page from history in a new tab, which closes the Library. A page of another
     /// profile opens in a Space of that profile, the one it was visited in if it can, so it has
     /// the sign-ins it was visited with and no other profile sees it (hard rule 6).
