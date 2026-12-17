@@ -452,8 +452,8 @@ struct SidebarTabRow: View {
                 // Double-clicking a pinned tab's title names it, as in Arc (#80). Simultaneous,
                 // so the list's own click still selects the row and a drag still drags it.
                 .simultaneousGesture(TapGesture(count: 2).onEnded {
-                    model.namingRequest = .renameTab(tab.id)
-                }, including: tab.isPinned && panes == nil ? .all : .none)
+                    model.beginRenaming(tab.id)
+                }, including: tab.isPinned && panes == nil && !isRenaming ? .all : .none)
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -518,10 +518,15 @@ struct SidebarTabRow: View {
         .contextMenu { TabContextMenu(model: model, tab: tab, media: media) }
     }
 
+    /// Whether the row's tab is being named in place (#80).
+    private var isRenaming: Bool { panes == nil && model.renamingTabID == tab.id }
+
     @ViewBuilder
     private var content: some View {
         Group {
-            if let panes {
+            if isRenaming {
+                InlineTabNameField(model: model, tab: tab, favicon: model.favicon(for: tab))
+            } else if let panes {
                 SplitRow(panes: panes, favicon: model.favicon(for:),
                          isLoading: panes.contains { model.isTabLoading($0.id) },
                          // Dimmed only when every pane is unloaded.
@@ -632,7 +637,7 @@ struct TabContextMenu: View {
             Button("Add to Split View") { Task { await model.addToSplit(tab.id) } }
             Divider()
         }
-        Button("Rename Tab…") { model.namingRequest = .renameTab(tab.id) }
+        Button("Rename Tab…") { model.beginRenaming(tab.id) }
         if tab.customTitle != nil {
             Button("Reset Name") { Task { await model.renameTab(tab.id, to: nil) } }
         }

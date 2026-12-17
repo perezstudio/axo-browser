@@ -211,7 +211,7 @@ public struct BrowserCommands: Commands {
             .disabled(model?.shownTabMedia.hasSound != true)
             Button("Rename Tab…") {
                 guard let model, let tab = model.selectedTab else { return }
-                model.namingRequest = .renameTab(tab.id)
+                model.beginRenaming(tab.id)
             }
             .disabled(model?.selectedTab == nil || model?.selectedFolderID != nil)
             Button("Duplicate Tab") {

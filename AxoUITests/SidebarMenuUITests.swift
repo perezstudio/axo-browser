@@ -159,8 +159,8 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
-    /// Rename Tab… gives a pinned tab a name of its own (#80), shown in place of its page's title,
-    /// and Reset Name brings the page's title back.
+    /// Rename Tab… gives a pinned tab a name of its own (#80), typed in its row and shown in place
+    /// of its page's title, and Reset Name brings the page's title back.
     @MainActor
     func testRenamingAPinnedTab() throws {
         let (app, sidebar) = launchApp()
@@ -171,11 +171,13 @@ final class SidebarMenuUITests: XCTestCase {
         let rename = menuItem("Rename Tab…", on: sidebar.staticTexts["Docs"], in: app)
         XCTAssertFalse(app.windows.firstMatch.menuItems["Reset Name"].exists, "No name to reset yet")
         rename.click()
-        let field = app.textFields["nameField"]
+        // In the row itself, not a sheet.
+        let field = sidebar.textFields["tabNameField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Docs", "It starts with the title the row shows")
         field.typeKey("a", modifierFlags: .command)
         field.typeText("Notes\r")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Return saves and ends editing")
         XCTAssertTrue(sidebar.staticTexts["Notes"].waitForExistence(timeout: 5))
         XCTAssertFalse(sidebar.staticTexts["Docs"].exists)
 

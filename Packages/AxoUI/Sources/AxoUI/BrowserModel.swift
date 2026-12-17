@@ -174,6 +174,12 @@ public final class BrowserModel {
     public private(set) var sidebarAddressBarRequest: (count: Int, shown: Bool) = (0, true)
     /// How many of the sidebar's address bars are on screen: the sidebar's, and the floating
     /// sidebar's (#67), which can both be there for a moment as one replaces the other.
+    /// The tab whose sidebar row shows its name being edited in place (#80), if any.
+    public internal(set) var renamingTabID: AxoCore.Tab.ID?
+    /// Whether the window's docked sidebar is showing (not collapsed, tabs not at the top), which
+    /// the window keeps in step, so Rename Tab… edits in a row when there's one on screen.
+    public var isDockedSidebarShown = false
+
     public var sidebarAddressBarsOnScreen = 0 {
         // The address being edited there has nowhere to show.
         didSet { if !isSidebarAddressBarOnScreen, isAddressEditedInSidebar { hideCommandBar(focusingPage: false) } }

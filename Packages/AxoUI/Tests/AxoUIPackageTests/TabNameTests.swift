@@ -109,4 +109,35 @@ struct TabNameTests {
         model.beginTabPreview([id], anchor: .zero, edge: .trailing)
         try await waitUntil { model.tabPreview?.pages.first?.title == "Mail" }
     }
+
+    @Test func renamingIsInTheRowWhenASidebarShowsAndASheetOtherwise() async throws {
+        let id = try await open("mail", title: "Inbox")
+        model.isDockedSidebarShown = false
+        model.beginRenaming(id)
+        #expect(model.namingRequest == .renameTab(id), "Tabs at the top or a hidden sidebar: a sheet")
+        #expect(model.renamingTabID == nil)
+        model.namingRequest = nil
+
+        model.isDockedSidebarShown = true
+        model.beginRenaming(id)
+        #expect(model.renamingTabID == id && model.namingRequest == nil)
+        await model.endRenaming(id, saving: "Mail")
+        #expect(model.renamingTabID == nil)
+        try await waitUntil { model.tabs.first { $0.id == id }?.customTitle == "Mail" }
+    }
+
+    @Test func escapeLeavesTheNameAndAClosedTabSavesNothing() async throws {
+        let id = try await open("mail", title: "Inbox")
+        model.isDockedSidebarShown = true
+        model.beginRenaming(id)
+        await model.endRenaming(id, saving: nil)
+        #expect(model.renamingTabID == nil)
+        #expect(model.tabs.first { $0.id == id }?.customTitle == nil)
+
+        model.beginRenaming(id)
+        await model.closeTab(id, byPerson: false)
+        await model.endRenaming(id, saving: "Mail")
+        #expect(model.renamingTabID == nil)
+        await model.endRenaming(id, saving: "Again")
+    }
 }
