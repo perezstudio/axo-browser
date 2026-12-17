@@ -19,7 +19,7 @@ public struct BrowserCommands: Commands {
         guard let model else { return "Pin Tab" }
         if model.hasMultipleSelection {
             let rows = model.selectedRowTabs
-            return rows.allSatisfy(\.isPinned) ? "Unpin \(rows.count) Tabs" : "Pin \(rows.count) Tabs"
+            return rows.allSatisfy(\.isPinned) ? "Unpin \(BrowserModel.tabCount(rows.count))" : "Pin \(BrowserModel.tabCount(rows.count))"
         }
         return model.selectedTab?.isPinned == true ? "Unpin Tab" : "Pin Tab"
     }
@@ -61,7 +61,7 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(model == nil)
-            Button(model?.hasMultipleSelection == true ? "Close \(model?.selectedRowTabs.count ?? 0) Tabs" : "Close Tab") {
+            Button(model?.hasMultipleSelection == true ? "Close \(BrowserModel.tabCount(model?.selectedRowTabs.count ?? 0))" : "Close Tab") {
                 // With no tab open, ⌘W closes the window instead, since this item owns ⌘W.
                 guard let model, model.selectedTabID != nil else {
                     NSApp.keyWindowUnderCommandBar?.performClose(nil)

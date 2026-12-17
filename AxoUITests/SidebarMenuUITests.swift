@@ -159,8 +159,8 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
-    /// ⌘-click chooses several rows (#79), whose menu acts on all of them; Close Tabs closes
-    /// them together.
+    /// ⌘-click chooses rows (#79) without changing the tab showing or choosing it too; their
+    /// menu acts on all of them.
     @MainActor
     func testCommandClickChoosesSeveralTabs() throws {
         let (app, sidebar) = launchApp()
@@ -171,13 +171,16 @@ final class SidebarMenuUITests: XCTestCase {
         expectSelected("First", in: app)
         XCUIElement.perform(withKeyModifiers: .command) {
             sidebar.staticTexts["Second"].click()
+            sidebar.staticTexts["Third"].click()
         }
-        expectSelected("Second", in: app)
+        expectSelected("First", in: app)
 
+        // Only the rows clicked are chosen, not the one showing.
         choose("Close 2 Tabs", on: sidebar.staticTexts["Second"], in: app)
-        XCTAssertTrue(sidebar.staticTexts["First"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Second"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(sidebar.staticTexts["Third"].exists, "The row not chosen stays")
+        XCTAssertTrue(sidebar.staticTexts["Third"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["First"].exists, "The tab showing stays")
+        expectSelected("First", in: app)
     }
 
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its

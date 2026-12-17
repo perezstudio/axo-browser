@@ -39,8 +39,13 @@ struct SpacePage: View {
                 // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
                 // doing, and choosing a tab would close the Library.
                 guard isShown, !model.library.isOpen else { return }
-                if items != model.sidebarSelection { model.setSidebarSelection(items) }
-                let item = items.count == 1 ? items.first : nil
+                // ⌘ and ⇧ (a click or an arrow key) choose rows; the list doesn't say, the event does.
+                let flags = NSApp.currentEvent?.modifierFlags ?? []
+                let extending = flags.contains(.command) || flags.contains(.shift)
+                if items != model.sidebarSelection {
+                    model.setSidebarSelection(items, extending: extending, isRange: flags.contains(.shift))
+                }
+                let item = !extending && items.count == 1 ? items.first : nil
                 // A click on a tab hands keyboard focus to its page, as in Arc, so typing and
                 // scrolling go there. Only a click: the arrow keys in a focused list, VoiceOver,
                 // and SwiftUI writing the selection back leave focus where it is.
