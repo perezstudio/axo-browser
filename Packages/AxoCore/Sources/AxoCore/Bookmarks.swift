@@ -107,7 +107,7 @@ extension TabStore {
         // Each level of a pinned section: its tabs and folders, by their shared sort key.
         var levels: [LevelKey: [(key: String, item: BookmarkItem)]] = [:]
         for tab in tabs {
-            let item = BookmarkItem(id: tab.id, title: tab.title, url: tab.homeURL ?? tab.url)
+            let item = BookmarkItem(id: tab.id, title: tab.customTitle ?? tab.title, url: tab.homeURL ?? tab.url)
             levels[LevelKey(spaceID: tab.spaceID, folderID: tab.folderID), default: []].append((tab.sortKey, item))
         }
         func children(of spaceID: Space.ID, _ folderID: Folder.ID?) -> [BookmarkItem] {
@@ -164,10 +164,17 @@ extension TabStore {
             case .favorite(let favorite):
                 try await favorites.setHome(pageURL ?? favorite.url, title: change.title, for: favorite.id)
             case .tab(let tab):
-                // The title and home page only; the page showing stays.
+                // The name and home page only; the page showing stays. The bookmark's title is the
+                // tab's own name, or its page's (#80): renaming it to anything else names the tab,
+                // and back to the page's title clears the name.
                 try await database.writer.write { db in
-                    var columns = [Column("title").set(to: change.title)]
+                    var columns: [ColumnAssignment] = []
+                    if change.title != tab.customTitle ?? tab.title {
+                        let name = change.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        columns.append(Column("customTitle").set(to: name.isEmpty || name == tab.title ? nil : name))
+                    }
                     if let pageURL { columns.append(Column("homeURL").set(to: pageURL)) }
+                    guard !columns.isEmpty else { return }
                     _ = try Tab.filter(id: tab.id).updateAll(db, columns)
                 }
             case .folder(let folder):

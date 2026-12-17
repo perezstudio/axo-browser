@@ -21,6 +21,28 @@ struct TabStoreTests {
         try await store.tabs(in: space.id).map(\.title)
     }
 
+    // MARK: Names (#80)
+
+    @Test func renamingATabKeepsItsPagesTitleAndResetClearsIt() async throws {
+        let space = try await store.bootstrap()
+        let tab = try await store.openTab(url: url("mail"), title: "Inbox (3)", in: space.id)
+
+        try await store.renameTab(id: tab.id, to: "  Mail ")
+        #expect(try await store.tab(id: tab.id)?.customTitle == "Mail", "Names are trimmed")
+
+        try await store.updateTab(id: tab.id, url: url("mail"), title: "Inbox (4)")
+        let updated = try #require(try await store.tab(id: tab.id))
+        #expect(updated.customTitle == "Mail" && updated.title == "Inbox (4)", "The page's title changes under the name")
+
+        try await store.renameTab(id: tab.id, to: "   ")
+        #expect(try await store.tab(id: tab.id)?.customTitle == nil, "A blank name is none")
+        try await store.renameTab(id: tab.id, to: "Mail")
+        try await store.renameTab(id: tab.id, to: nil)
+        #expect(try await store.tab(id: tab.id)?.customTitle == nil)
+
+        await #expect(throws: TabStoreError.self) { try await store.renameTab(id: UUID(), to: "Gone") }
+    }
+
     // MARK: Bootstrap
 
     @Test func bootstrapCreatesADefaultProfileAndSpaceOnce() async throws {

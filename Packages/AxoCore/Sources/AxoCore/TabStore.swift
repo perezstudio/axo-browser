@@ -408,6 +408,18 @@ public final class TabStore: Sendable {
         }
     }
 
+    /// Gives a tab its own name (#80), shown in place of its page's title, or with `nil` (or a
+    /// name of only spaces) resets it to the page's. Only the name is written, so a page reporting
+    /// its title meanwhile isn't undone.
+    public func renameTab(id: Tab.ID, to name: String?) async throws {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customTitle = trimmed?.isEmpty == false ? trimmed : nil
+        try await database.writer.write { db in
+            guard try Tab.exists(db, id: id) else { throw TabStoreError.tabNotFound(id) }
+            _ = try Tab.filter(id: id).updateAll(db, Column("customTitle").set(to: customTitle))
+        }
+    }
+
     /// Deletes a tab for good. Closing a tab in the sidebar archives it instead; see
     /// ``archiveTab(id:at:)``.
     ///

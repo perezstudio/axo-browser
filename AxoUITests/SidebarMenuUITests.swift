@@ -159,6 +159,30 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// Rename Tab… gives a pinned tab a name of its own (#80), shown in place of its page's title,
+    /// and Reset Name brings the page's title back.
+    @MainActor
+    func testRenamingAPinnedTab() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        choose("Pin Tab", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
+
+        let rename = menuItem("Rename Tab…", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertFalse(app.windows.firstMatch.menuItems["Reset Name"].exists, "No name to reset yet")
+        rename.click()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Docs", "It starts with the title the row shows")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("Notes\r")
+        XCTAssertTrue(sidebar.staticTexts["Notes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(sidebar.staticTexts["Docs"].exists)
+
+        choose("Reset Name", on: sidebar.staticTexts["Notes"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Back to the page's title")
+    }
+
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its
     /// ••• button opens the Space's menu.
     @MainActor

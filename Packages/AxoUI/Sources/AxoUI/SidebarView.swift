@@ -449,6 +449,11 @@ struct SidebarTabRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Double-clicking a pinned tab's title names it, as in Arc (#80). Simultaneous,
+                // so the list's own click still selects the row and a drag still drags it.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    if tab.isPinned, panes == nil { model.namingRequest = .renameTab(tab) }
+                })
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -627,6 +632,11 @@ struct TabContextMenu: View {
             Button("Add to Split View") { Task { await model.addToSplit(tab.id) } }
             Divider()
         }
+        Button("Rename Tab…") { model.namingRequest = .renameTab(tab) }
+        if tab.customTitle != nil {
+            Button("Reset Name") { Task { await model.renameTab(tab.id, to: nil) } }
+        }
+        Divider()
         Button("Duplicate Tab") { Task { await model.duplicateTab(tab.id) } }
         Button("Copy Link") { model.copyLink(of: tab.id) }
         Button("Add to Favorites") { Task { await model.addToFavorites(tab.id) } }
@@ -957,6 +967,7 @@ struct TabRow: View {
         .modifier(PinnedPageContent(tab: tab))
         // The title is the label, so a value can add state without replacing it.
         .accessibilityLabel(Self.displayTitle(for: tab))
+        .accessibilityHint(Self.pageTitleHint(for: tab).map { Text(verbatim: $0) } ?? Text(""))
         .accessibilityValue(Self.stateDescription(
             isLoading: isLoading, isDimmed: isDimmed, isAwayFromHome: tab.hasLeftHome, media: media,
             problem: problem))
@@ -984,10 +995,21 @@ struct TabRow: View {
         return "Pinned page: \(page)"
     }
 
-    /// The page title, or the host (or full URL) for pages without one.
+    /// The tab's own name (#80), or its page's title.
     static func displayTitle(for tab: AxoCore.Tab) -> String {
+        tab.customTitle ?? pageTitle(for: tab)
+    }
+
+    /// The page title, or the host (or full URL) for pages without one.
+    static func pageTitle(for tab: AxoCore.Tab) -> String {
         if !tab.title.isEmpty { return tab.title }
         return tab.url.host() ?? tab.url.absoluteString
+    }
+
+    /// For a tab with a name of its own (#80), its page's title, which VoiceOver gives as the
+    /// row's hint; nil otherwise.
+    static func pageTitleHint(for tab: AxoCore.Tab) -> String? {
+        tab.customTitle == nil ? nil : "Page title: \(pageTitle(for: tab))"
     }
 }
 

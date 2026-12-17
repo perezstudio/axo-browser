@@ -1306,6 +1306,26 @@ public final class BrowserModel {
         }
     }
 
+    /// Gives a tab a name of its own (#80), shown in the sidebar and tab bar in place of its
+    /// page's title, or with `nil` resets it to the page's. Its page, history, and what extensions
+    /// see keep the page's title.
+    public func renameTab(_ id: AxoCore.Tab.ID, to name: String?) async {
+        let before = tabs.first { $0.id == id }
+        do {
+            try await store.renameTab(id: id, to: name)
+            try await refreshSidebar()
+        } catch {
+            report(error, "Axo couldn't rename the tab.")
+            return
+        }
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        if let customTitle = tab.customTitle {
+            announce("Renamed \(before.map(TabRow.displayTitle(for:)) ?? "tab") to \(customTitle)")
+        } else if before?.customTitle != nil {
+            announce("Name reset to \(TabRow.pageTitle(for: tab))")
+        }
+    }
+
     /// Renames a folder.
     public func renameFolder(_ id: Folder.ID, to name: String) async {
         await changeFolders("Axo couldn't rename the folder.") { try await self.store.renameFolder(id: id, to: name) }

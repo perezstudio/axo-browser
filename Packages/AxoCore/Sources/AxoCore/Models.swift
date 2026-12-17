@@ -112,6 +112,9 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
     public var splitID: TabSplit.ID?
     /// The tab's pane order within its split. See ``SortKey``.
     public var splitSortKey: String?
+    /// The tab's own name (#80), shown in the sidebar in place of the page's title, or `nil`
+    /// for none. A pinned tab's syncs.
+    public var customTitle: String?
 
     /// Creates a tab.
     public init(
@@ -126,7 +129,8 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
         lastActiveAt: Date = Date(),
         folderID: Folder.ID? = nil,
         splitID: TabSplit.ID? = nil,
-        splitSortKey: String? = nil
+        splitSortKey: String? = nil,
+        customTitle: String? = nil
     ) {
         self.id = id
         self.spaceID = spaceID
@@ -140,6 +144,7 @@ public struct Tab: Codable, Hashable, Identifiable, Sendable, FetchableRecord, P
         self.folderID = folderID
         self.splitID = splitID
         self.splitSortKey = splitSortKey
+        self.customTitle = customTitle
     }
 
     /// Whether a pinned tab has navigated away from its home page.

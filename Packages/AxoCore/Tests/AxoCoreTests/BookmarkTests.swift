@@ -191,4 +191,24 @@ struct BookmarkTests {
         try await apply(change(.removed, theirs.id, in: .bar))
         #expect(try await store.favorites.favorites(for: otherProfile.id).count == 1)
     }
+
+    /// A pinned tab's bookmark carries its own name (#80), and an extension renaming the bookmark
+    /// names the tab, leaving the page's own title alone.
+    @Test func bookmarksCarryTabNamesAndRenameThem() async throws {
+        let docs = try await pinnedTab("Docs", in: home.id)
+        try await store.renameTab(id: docs.id, to: "Notes")
+        #expect(try await describe(tree.other) == "Home[Notes]")
+
+        try await apply(change(.updated, docs.id, in: .inside(home.id), title: "Wiki"))
+        var tab = try #require(try await store.tab(id: docs.id))
+        #expect(tab.customTitle == "Wiki" && tab.title == "Docs", "The page's title stays the page's")
+
+        try await apply(change(.updated, docs.id, in: .inside(home.id), title: "Docs"))
+        tab = try #require(try await store.tab(id: docs.id))
+        #expect(tab.customTitle == nil, "Back to the page's title clears the name")
+
+        try await apply(change(.updated, docs.id, in: .inside(home.id), title: "Docs", url: url("notes")))
+        tab = try #require(try await store.tab(id: docs.id))
+        #expect(tab.customTitle == nil && tab.homeURL == url("notes"), "A new home page alone doesn't name it")
+    }
 }
