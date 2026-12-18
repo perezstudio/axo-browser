@@ -53,7 +53,6 @@ extension BrowserModel {
     }
 }
 
-#if os(macOS)
 /// The field a row shows while it's being renamed in place: its icon, then the name to edit,
 /// with focus. Return or clicking away saves (`onEnd` with the text), Esc cancels (`nil`), and
 /// the row going (a Space switch, the sidebar hidden) keeps what was typed.
@@ -86,13 +85,15 @@ struct InlineNameField<Icon: View>: View {
                 .focused($isFocused)
                 .onSubmit { end(text) }
                 // Esc reaches a focused text field (it's a web view that keeps it from SwiftUI).
-                .onExitCommand { end(nil) }
+                .onExitCommandIfAvailable { end(nil) }
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(identifier)
         } icon: {
             icon().accessibilityHidden(true)
         }
+        #if os(macOS)
         .background { InlineFieldFocus(prompt: label).accessibilityHidden(true) }
+        #endif
         .task {
             // Ask for the keyboard until it stays, for under a second.
             for _ in 0..<20 {
@@ -115,6 +116,7 @@ struct InlineNameField<Icon: View>: View {
     }
 }
 
+#if os(macOS)
 /// Gives the inline name field the keyboard through AppKit as it opens, since SwiftUI's focus
 /// request alone loses to the sidebar's list (the table AppKit had focused). Draws nothing and
 /// takes no clicks.
@@ -181,6 +183,7 @@ struct InlineFieldFocus: NSViewRepresentable {
         }
     }
 }
+#endif
 
 /// The field a tab's row shows while it's being named (#80).
 struct InlineTabNameField: View {
@@ -196,4 +199,3 @@ struct InlineTabNameField: View {
         }
     }
 }
-#endif
