@@ -120,6 +120,24 @@ public final class BrowserModel {
     public var arePagesCovered: Bool { peek != nil || isFloatingSidebarShown || library.isOpen || (isCommandBarVisible && !isAddressEditedInSidebar) }
     /// Incremented to ask the address field to take focus.
     public private(set) var addressFocusRequest = 0
+    /// The ⌃⇥ switcher (#101) while it's open.
+    public internal(set) var recentSwitcher: RecentTabSwitcher?
+    /// Tabs and favorites shown this launch, most recent first, for ⌃⇥.
+    @ObservationIgnored var recentlyUsed: [UUID] = []
+    @ObservationIgnored var recentSwitcherShowTask: Task<Void, Never>?
+    /// Whether ⌃ is held, which decides whether ⌃⇥ opens the switcher or (chosen from the menu)
+    /// switches at once. Tests replace it.
+    @ObservationIgnored public var isControlHeld: @MainActor () -> Bool = {
+        #if os(macOS)
+        NSEvent.modifierFlags.contains(.control)
+        #else
+        false
+        #endif
+    }
+    #if os(macOS)
+    /// The key monitor the open switcher uses.
+    @ObservationIgnored var recentTabKeyMonitor: Any?
+    #endif
     /// A problem worth telling the user about, such as the database failing to open.
     public var alertMessage: String?
     /// Whether the downloads list is open.
@@ -979,6 +997,11 @@ public final class BrowserModel {
         }
         // Both the tab being left and the one being shown were just in use.
         markActive([selectedTabID, id].compactMap { $0 })
+        // Something else chose what shows (a click in the sidebar, a Space switch), so the ⌃⇥
+        // switcher's choice is stale: it closes without switching.
+        if recentSwitcher != nil { closeRecentSwitcher() }
+        noteUsed(selectedTabID)
+        noteUsed(id)
         let previous = selectedTabID
         selectedTabID = id
         if id != nil { selectedFolderID = nil }

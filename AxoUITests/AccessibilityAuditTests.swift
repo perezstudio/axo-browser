@@ -215,6 +215,24 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(app, "stopped page")
     }
 
+    /// The ⌃⇥ switcher (#101), open as it is while ⌃ is held.
+    @MainActor
+    func testAuditRecentTabSwitcher() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        for title in ["Pond", "Lake"] {
+            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
+        }
+        // XCUITest's held keys never reach the app as ⌃ going down, so the Testing menu opens it
+        // as if ⌃ stayed down.
+        app.menuBars.menuBarItems["Testing"].click()
+        app.menuBars.menuItems["Hold the Recent Tab Switcher Open"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+        try audit(app, "recent tab switcher")
+    }
+
     /// A tab row's hover card (#76).
     @MainActor
     func testAuditTabHoverCard() throws {
