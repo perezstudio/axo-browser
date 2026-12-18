@@ -513,9 +513,10 @@ struct SidebarTabRow: View {
         .sidebarRowBackground(isSelected: model.hasMultipleSelection ? isChosenWithOthers : isSelected && !model.isChoosingNewTab,
                               isHovering: isHovering)
         .accessibilityAddTraits(isChosenWithOthers ? .isSelected : [])
-        // ⌘-click chooses this row or takes it out, ⇧-click the rows from the one showing (#79).
-        .simultaneousGesture(TapGesture().modifiers(.command).onEnded { model.toggleChosen(tab.id) })
-        .simultaneousGesture(TapGesture().modifiers(.shift).onEnded { model.chooseRange(to: tab.id) })
+        #if os(macOS)
+        // Says which tab a ⌘- or ⇧-click landed on (#79, `SidebarRowMarker`).
+        .background { SidebarRowMarker(tabID: tab.id).accessibilityHidden(true) }
+        #endif
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
         // which redraws when it changes. A row chosen with others gets the menu for all of them.
         .contextMenu {

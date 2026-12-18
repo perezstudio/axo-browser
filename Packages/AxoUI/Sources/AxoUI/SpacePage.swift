@@ -43,9 +43,15 @@ struct SpacePage: View {
                 // write the selection after the click's event has passed, so read the keys held.
                 let flags = NSEvent.modifierFlags
                 let extending = flags.contains(.command) || flags.contains(.shift)
-                // A ⌘- or ⇧-click is the row's to handle (`toggleChosen`, `chooseRange`): the
-                // list's set can still hold the row it showed before, or repeat the click.
-                if extending, SidebarClick.isClick(NSApp.currentEvent?.type) { return }
+                // A ⌘- or ⇧-click chooses the row under the pointer, read from AppKit: the list's
+                // set can still hold the row it showed before (after switching tabs), so it can't
+                // say which row was clicked.
+                if extending, let event = NSApp.currentEvent, SidebarClick.isClick(event.type) {
+                    if let tabID = SidebarRowMarker.tabID(under: event) {
+                        if flags.contains(.shift) { model.chooseRange(to: tabID) } else { model.toggleChosen(tabID) }
+                    }
+                    return
+                }
                 if items != model.sidebarSelection {
                     model.setSidebarSelection(items, extending: extending, isRange: flags.contains(.shift))
                 }
@@ -177,6 +183,41 @@ struct SidebarListMask: View {
 }
 
 /// Tells a click on a sidebar row from other ways its selection changes.
+/// An empty AppKit view behind each tab row that names its tab, so a ⌘- or ⇧-click can tell
+/// which row it landed on (#79). Draws nothing and takes no clicks.
+struct SidebarRowMarker: NSViewRepresentable {
+    let tabID: AxoCore.Tab.ID
+
+    func makeNSView(context: Context) -> MarkerView { MarkerView(tabID: tabID) }
+    func updateNSView(_ view: MarkerView, context: Context) { view.tabID = tabID }
+
+    final class MarkerView: NSView {
+        var tabID: AxoCore.Tab.ID
+        init(tabID: AxoCore.Tab.ID) {
+            self.tabID = tabID
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    /// The tab of the sidebar row under `event`'s pointer: the marker in the table row view
+    /// AppKit finds there.
+    static func tabID(under event: NSEvent) -> AxoCore.Tab.ID? {
+        guard let content = event.window?.contentView,
+              let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        else { return nil }
+        var view: NSView? = hit
+        while let current = view, !(current is NSTableRowView) { view = current.superview }
+        guard let row = view else { return nil }
+        func marker(in view: NSView) -> MarkerView? {
+            if let marker = view as? MarkerView { return marker }
+            return view.subviews.lazy.compactMap(marker(in:)).first
+        }
+        return marker(in: row)?.tabID
+    }
+}
+
 enum SidebarClick {
     /// Whether the event behind a selection change is a mouse click on the row.
     static func isClick(_ type: NSEvent.EventType?) -> Bool {
