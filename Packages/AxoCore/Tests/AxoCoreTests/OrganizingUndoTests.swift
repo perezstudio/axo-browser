@@ -62,6 +62,95 @@ struct OrganizingUndoTests {
         #expect(try await store.tab(id: mail.id)?.isPinned == true)
     }
 
+    /// Deleting a folder moves its folders and tabs up a level; undoing and redoing it must
+    /// never let the database's cascades delete them or take them out of their folders.
+    @Test func nestedFoldersSurviveUndoAndRedo() async throws {
+        let outer = try await store.createFolder(named: "Outer", in: space.id)
+        let middle = try await store.createFolder(named: "Middle", in: space.id, parent: outer.id)
+        let inner = try await store.createFolder(named: "Inner", in: space.id, parent: middle.id)
+        let tab = try await pinnedTab("Docs")
+        try await store.movePinnedItem(.tab(tab.id), into: middle.id, after: nil)
+        let state = try await everything()
+
+        let step = try await record("Delete Folder") { try await store.deleteFolder(id: outer.id) }
+        let deleted = try await everything()
+        #expect(try await store.applyOrganizing(step.change, undoing: true))
+        #expect(try await everything() == state)
+        #expect(try await store.applyOrganizing(step.change, undoing: false))
+        #expect(try await everything() == deleted)
+        let folders = try await store.folders(in: space.id)
+        #expect(folders.first { $0.id == inner.id }?.parentID == middle.id)
+        #expect(folders.first { $0.id == middle.id }?.parentID == nil)
+        #expect(try await store.tab(id: tab.id)?.folderID == middle.id)
+    }
+
+    /// Undoing a new folder that a folder was moved into takes the folder back out first.
+    @Test func undoingANewFolderKeepsTheFolderMovedIntoIt() async throws {
+        let moved = try await store.createFolder(named: "Moved", in: space.id)
+        let inside = try await store.createFolder(named: "Inside", in: space.id, parent: moved.id)
+        let state = try await everything()
+
+        let step = try await record("New Folder") {
+            let made = try await store.createFolder(named: "New", in: space.id)
+            try await store.movePinnedItem(.folder(moved.id), into: made.id, after: nil)
+        }
+        #expect(try await store.applyOrganizing(step.change, undoing: true))
+        #expect(try await everything() == state)
+        #expect(try await store.folders(in: space.id).contains { $0.id == inside.id })
+    }
+
+    /// A new Space with tabs opened in it since isn't deleted by Undo: it would take them along.
+    @Test func undoingANewSpaceWithTabsOpenedSinceWritesNothing() async throws {
+        var made: Space?
+        let step = try await record("New Space", scope: OrganizingScope()) {
+            made = try await store.createSpace(name: "Work", profileID: space.profileID)
+        }
+        let work = try #require(made)
+        let tab = try await store.openTab(url: URL(string: "https://example.com/w")!, title: "w", in: work.id)
+        let state = try await everything()
+
+        #expect(try await store.applyOrganizing(step.change, undoing: true) == false)
+        #expect(try await everything() == state)
+        #expect(try await store.tab(id: tab.id) != nil)
+    }
+
+    /// Asking whether a step would apply writes nothing.
+    @Test func checkingAStepWritesNothing() async throws {
+        let tab = try await pinnedTab("Mail")
+        let step = try await record("Unpin Tab") { try await store.setPinned(false, tabID: tab.id) }
+        let state = try await everything()
+        #expect(try await store.canApplyOrganizing(step.change, undoing: true))
+        #expect(try await everything() == state)
+        try await store.archiveTab(id: tab.id)
+        #expect(try await store.canApplyOrganizing(step.change, undoing: true) == false)
+    }
+
+    /// Undo never puts a folder inside itself, however the folders moved since.
+    @Test func anUndoThatWouldMakeAFolderCycleWritesNothing() async throws {
+        let parent = try await store.createFolder(named: "B", in: space.id)
+        let child = try await store.createFolder(named: "A", in: space.id, parent: parent.id)
+        let step = try await record("Move") { try await store.movePinnedItem(.folder(child.id), into: nil, after: nil) }
+        // Elsewhere (another device, an extension), B goes into A.
+        try await store.movePinnedItem(.folder(parent.id), into: child.id, after: nil)
+        let state = try await everything()
+
+        #expect(try await store.applyOrganizing(step.change, undoing: true) == false)
+        #expect(try await everything() == state)
+    }
+
+    /// Undo never leaves a split with one tab.
+    @Test func anUndoThatWouldLeaveASplitWithOneTabWritesNothing() async throws {
+        let first = try await store.openTab(url: URL(string: "https://example.com/1")!, title: "1", in: space.id)
+        let second = try await store.openTab(url: URL(string: "https://example.com/2")!, title: "2", in: space.id)
+        let split = try await store.addToSplit(second.id, with: first.id)
+        let step = try await record("Separate Split View") { try await store.separateSplit(split.id) }
+        try await store.archiveTab(id: second.id)
+        let state = try await everything()
+
+        #expect(try await store.applyOrganizing(step.change, undoing: true) == false)
+        #expect(try await everything() == state)
+    }
+
     @Test func undoKeepsWhatPagesChangedSince() async throws {
         let tab = try await pinnedTab("Mail")
         let step = try await record("Unpin Tab") { try await store.setPinned(false, tabID: tab.id) }

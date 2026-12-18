@@ -182,12 +182,11 @@ public final class BrowserModel {
     @ObservationIgnored var noticeDismissal: Task<Void, Never>?
     /// The sidebar changes Edit › Undo and Redo take back (#118, `OrganizingUndo.swift`).
     public internal(set) var organizingHistory = OrganizingHistory()
-    /// How deep `recordingUndo` calls are nested; only the outermost records a step.
-    @ObservationIgnored var organizingRecordingDepth = 0
-    /// The step being recorded, for a notice's Undo (``undoForNotice()``).
-    @ObservationIgnored var organizingRecordingStepID: OrganizingStep.ID?
-    /// Whether a step is being undone or redone, during which nothing is pruned.
-    @ObservationIgnored var isRunningOrganizingStep = false
+    /// Whether a step is being recorded, undone, or redone. They take turns
+    /// (`takeOrganizingTurn`), and nothing is pruned meanwhile.
+    @ObservationIgnored var isOrganizing = false
+    /// Steps waiting for their turn, first come first served.
+    @ObservationIgnored var organizingWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var organizingPruneTask: Task<Void, Never>?
     /// Waits out a notice's time on screen. Tests replace it to decide when notices go, and the
     /// app keeps notices up longer in test runs, where each UI query can take seconds.
@@ -723,8 +722,12 @@ public final class BrowserModel {
     ) async {
         guard let current = space else { return }
         // Every Space record is in each step, so the new one's is too.
+        // A Space made with a new profile isn't a step: Undo would leave the profile behind.
+        guard newProfileName == nil else {
+            return await createSpace(name: name, newProfileName: newProfileName, profileID: chosenProfileID, icon: icon, theme: theme, from: current)
+        }
         await recordingUndo("New Space", in: OrganizingScope()) {
-            await createSpace(name: name, newProfileName: newProfileName, profileID: chosenProfileID, icon: icon, theme: theme, from: current)
+            await createSpace(name: name, newProfileName: nil, profileID: chosenProfileID, icon: icon, theme: theme, from: current)
         }
     }
 

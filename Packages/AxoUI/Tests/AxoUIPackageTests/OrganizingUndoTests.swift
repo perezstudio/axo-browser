@@ -242,16 +242,75 @@ struct OrganizingUndoTests {
         #expect(model.organizingRedoName == nil)
     }
 
-    @Test func undoingAStepWhoseRowsAreAllGoneSaysSo() async throws {
+    @Test func aStepWhoseRowsAreAllGoneIsForgotten() async throws {
         let a = try await open("a")
         try await open("b")
         await model.setPinned(true, tabID: a)
-        // Gone by other means: the window forgets the step when it hears, or Undo finds it
-        // stale and says so. Either way the tab stays closed.
+        // Closed by other means (an extension), which isn't a step.
         try await model.store.archiveTab(id: a)
-        await model.undoOrganizing()
-        #expect(model.notice == nil || model.notice?.message == "Can't undo Pin Tab")
+        await model.pruneOrganizingHistory()
         #expect(model.organizingUndoName == nil)
         #expect(try await model.store.tab(id: a)?.archivedAt != nil)
+    }
+
+    /// Undoing a new Space that has tabs opened in it since would delete them too, so it says
+    /// it can't, and leaves the Space and its tabs.
+    @Test func undoingANewSpaceWithTabsOpenedSinceSaysItCant() async throws {
+        await model.createSpace(name: "Work")
+        let work = try #require(model.space)
+        try await open("w")
+        await model.undoOrganizing()
+        #expect(model.notice?.message == "Can't undo New Space")
+        #expect(model.space?.id == work.id)
+        #expect(paths == ["w"])
+        #expect(model.organizingUndoName == nil)
+    }
+
+    /// Two actions at once (⌘W pressed twice quickly) are two steps, each its own notice's.
+    @Test func actionsAtOnceAreStepsOfTheirOwn() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        try await open("c")
+        let first = Task { await model.closeTab(a, byPerson: true) }
+        let second = Task { await model.closeTab(b, byPerson: true) }
+        await first.value
+        await second.value
+        #expect(model.organizingHistory.undoSteps.map(\.name) == ["Close Tab", "Close Tab"])
+        #expect(paths == ["c"])
+        await model.undoNotice()
+        #expect(paths == ["b", "c"], "The notice says b closed, and its Undo brings back only b")
+        await model.undoOrganizing()
+        #expect(paths == ["a", "b", "c"])
+    }
+
+    /// Undo pressed while an action is still being saved waits for it, and undoes it.
+    @Test func undoDuringAnActionWaitsForIt() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        await model.setPinned(true, tabID: a)
+        let closing = Task { await model.closeTab(b, byPerson: true) }
+        let undoing = Task { await model.undoOrganizing() }
+        await closing.value
+        await undoing.value
+        #expect(model.organizingUndoName == "Pin Tab")
+        #expect(model.organizingRedoName == "Close Tab")
+        #expect(model.tabs.contains { $0.id == b && $0.archivedAt == nil })
+        #expect(model.tabs.first { $0.id == a }?.isPinned == true)
+    }
+
+    /// A page keeps its profile (hard rule 6): a favorite that comes back as a tab of a Space
+    /// that has moved to another profile since doesn't keep its page.
+    @Test func aPageNeverComesBackUnderAnotherProfile() async throws {
+        let a = try await open("a")
+        try await open("b")
+        model.select(a)
+        let home = try #require(model.space)
+        await model.addToFavorites(a)
+        let other = try await model.store.createProfile(name: "Work")
+        await model.moveSpace(home.id, toProfile: other.id)
+        try await waitUntil { model.space?.profileID == other.id }
+        await model.undoOrganizing()
+        #expect(model.tabs.contains { $0.id == a })
+        #expect(model.pool.liveProfileID(for: a) != home.profileID)
     }
 }

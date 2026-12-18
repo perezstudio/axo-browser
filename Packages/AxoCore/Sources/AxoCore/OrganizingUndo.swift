@@ -324,11 +324,16 @@ public struct OrganizingHistory: Sendable {
 extension TabStore {
     /// The rows of `scope` as they are now, for recording an organizing step.
     public func organizingSnapshot(of scope: OrganizingScope) async throws -> OrganizingSnapshot {
-        try await database.writer.read { db in
+        try await database.writer.read { db in try Self.snapshot(of: scope, db) }
+    }
+
+    private static func snapshot(of scope: OrganizingScope, tables: [OrganizingTable] = OrganizingTable.allCases,
+                                 _ db: Database) throws -> OrganizingSnapshot {
+        do {
             var rows: [OrganizingRowKey: OrganizingRow] = [:]
             let spaces = scope.spaceIDs.map(\.databaseValue)
             let profiles = scope.profileIDs.map(\.databaseValue)
-            for table in OrganizingTable.allCases {
+            for table in tables {
                 let selection: (sql: String, arguments: [DatabaseValue])?
                 switch table {
                 case .space:
@@ -344,7 +349,7 @@ extension TabStore {
                 }
                 guard let selection else { continue }
                 for row in try Row.fetchAll(db, sql: selection.sql, arguments: StatementArguments(selection.arguments)) {
-                    let columns = Self.columns(of: row)
+                    let columns = columns(of: row)
                     let key = OrganizingRowKey(table: table, values: table.primaryKey.map { columns[$0] ?? .null })
                     rows[key] = columns
                 }
@@ -367,18 +372,48 @@ extension TabStore {
     /// Undoes (`undoing`) or redoes an organizing step: writes the rows it changed back as they
     /// were before it, or as it left them. Only rows still where the step left them (or, to
     /// redo, where the undo left them) are written: one closed, reopened, or deleted since is
-    /// left as it is. When none are, or what's left can't stand on its own (a tab whose folder
-    /// went), nothing is written and it returns false: the step is stale. History visits come
-    /// back only for pages still in the history.
+    /// left as it is. When none are, or what's left can't stand on its own, nothing is written
+    /// and it returns false: the step is stale. What's left can't stand when it would change a
+    /// row the step doesn't name (deleting a Space or folder that has rows added since, which
+    /// the database would delete or take out of it), break a reference (a tab whose folder
+    /// went), put a folder inside itself, or leave a split with fewer than two tabs. History
+    /// visits come back only for pages still in the history.
     public func applyOrganizing(_ change: OrganizingChange, undoing: Bool) async throws -> Bool {
         do {
             return try await writeOrganizing(change, undoing: undoing)
         } catch let error as DatabaseError where error.extendedResultCode == .SQLITE_CONSTRAINT_FOREIGNKEY {
             return false
+        } catch is StaleOrganizingStep {
+            return false
         }
     }
 
-    private func writeOrganizing(_ change: OrganizingChange, undoing: Bool) async throws -> Bool {
+    /// Whether ``applyOrganizing(_:undoing:)`` would write the step now, without writing it,
+    /// so the window can get ready for it (or leave everything as it is).
+    public func canApplyOrganizing(_ change: OrganizingChange, undoing: Bool) async throws -> Bool {
+        do {
+            _ = try await writeOrganizing(change, undoing: undoing, dryRun: true)
+            return false
+        } catch is WouldApplyOrganizing {
+            return true
+        } catch let error as DatabaseError where error.extendedResultCode == .SQLITE_CONSTRAINT_FOREIGNKEY {
+            return false
+        } catch is StaleOrganizingStep {
+            return false
+        }
+    }
+
+    /// Thrown inside the write to roll it back.
+    private struct StaleOrganizingStep: Error {}
+
+    /// Thrown at the end of a dry run, which rolls back what it wrote.
+    private struct WouldApplyOrganizing: Error {}
+
+    /// The tables whose rows belong to a Space, which deleting a Space or folder can reach.
+    /// History visits aren't checked: deleting a Space takes its history with it.
+    private static let spaceTables: [OrganizingTable] = [.tabSplit, .folder, .tab, .linkRoute]
+
+    private func writeOrganizing(_ change: OrganizingChange, undoing: Bool, dryRun: Bool = false) async throws -> Bool {
         try await database.writer.write { db in
             var skipped: Set<OrganizingRowKey> = []
             for (key, expected) in change.presence(undone: !undoing)
@@ -391,10 +426,13 @@ extension TabStore {
             try db.execute(sql: "PRAGMA defer_foreign_keys = ON")
             let order = Dictionary(uniqueKeysWithValues: OrganizingTable.allCases.enumerated().map { ($1, $0) })
             let entries = change.entries.filter { !skipped.contains($0.key) }.sorted { order[$0.key.table]! < order[$1.key.table]! }
-            // Children first, so deleting a parent never cascades into rows still to be written.
-            for entry in entries.reversed() where (undoing ? entry.before : entry.after) == nil {
-                try Self.delete(entry.key, db)
-            }
+            // The rows of the Spaces involved that the step doesn't write, which must come
+            // through untouched.
+            let scope = OrganizingScope(spaceIDs: change.spaceIDs)
+            let written = Set(entries.map(\.key))
+            let others = try Self.snapshot(of: scope, tables: Self.spaceTables, db).rows.filter { !written.contains($0.key) }
+            // Inserts and updates first, then deletes, children first: a row moving out of a
+            // folder or Space that goes has moved before the database's cascades could reach it.
             for entry in entries {
                 guard let target = undoing ? entry.before : entry.after else { continue }
                 if try Self.row(entry.key, db) != nil {
@@ -405,8 +443,50 @@ extension TabStore {
                     try Self.insert(target, into: entry.key.table, db)
                 }
             }
+            for entry in entries.reversed() where (undoing ? entry.before : entry.after) == nil {
+                try Self.delete(entry.key, db)
+            }
+            let now = try Self.snapshot(of: scope, tables: Self.spaceTables, db).rows
+            guard others.allSatisfy({ now[$0.key] == $0.value }),
+                  try Self.foldersFormATree(in: change.spaceIDs, db),
+                  try Self.splitsHaveTwoTabs(in: change.spaceIDs, db) else {
+                throw StaleOrganizingStep()
+            }
+            if dryRun { throw WouldApplyOrganizing() }
             return true
         }
+    }
+
+    /// Whether no folder in `spaceIDs` is inside itself.
+    private static func foldersFormATree(in spaceIDs: Set<Space.ID>, _ db: Database) throws -> Bool {
+        guard !spaceIDs.isEmpty else { return true }
+        let ids = spaceIDs.map(\.databaseValue)
+        var parents: [DatabaseValue: DatabaseValue] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, parentID FROM folder WHERE spaceID IN \(placeholders(ids.count))",
+                                    arguments: StatementArguments(ids)) {
+            parents[row["id"]] = row["parentID"]
+        }
+        for start in parents.keys {
+            var seen: Set<DatabaseValue> = [start]
+            var next = parents[start]
+            while let current = next, !current.isNull {
+                guard seen.insert(current).inserted else { return false }
+                next = parents[current]
+            }
+        }
+        return true
+    }
+
+    /// Whether every split in `spaceIDs` has at least two tabs.
+    private static func splitsHaveTwoTabs(in spaceIDs: Set<Space.ID>, _ db: Database) throws -> Bool {
+        guard !spaceIDs.isEmpty else { return true }
+        let ids = spaceIDs.map(\.databaseValue)
+        return try Bool.fetchOne(db, sql: """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM tabSplit WHERE spaceID IN \(placeholders(ids.count))
+                AND (SELECT COUNT(*) FROM tab WHERE tab.splitID = tabSplit.id) < 2
+            )
+            """, arguments: StatementArguments(ids)) ?? true
     }
 
     private static func placeholders(_ count: Int) -> String {

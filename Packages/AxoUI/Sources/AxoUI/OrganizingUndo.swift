@@ -7,6 +7,13 @@ import Foundation
 // it changed (AxoCore's `OrganizingChange`); undoing writes them back, and this file keeps the
 // window in step: pages, the selection, the Space shown, and the extensions' view of the tabs.
 
+/// The step the current task is recording, if any: an action inside another (in the same
+/// task, or a task it started) is part of the outer step, while other tasks' actions wait their
+/// turn and record steps of their own.
+enum OrganizingRecording {
+    @TaskLocal static var stepID: OrganizingStep.ID?
+}
+
 extension BrowserModel {
     /// The name of the step Edit › Undo would undo ("Delete Folder"), if any.
     public var organizingUndoName: String? { organizingHistory.nextUndo?.name }
@@ -35,21 +42,22 @@ extension BrowserModel {
     /// named `name` ("Delete Folder"). `scope` is every row it could change (the shown Space
     /// and its profile's favorites by default). An action that changes nothing (it failed, or
     /// only touched pages) records nothing, and one inside another is part of the outer step.
-    /// While it runs, ``organizingRecordingStepID`` names the step, for a notice's Undo.
+    /// Steps take turns with each other and with Undo and Redo, so two actions never land in
+    /// one step and an undo never lands in an action's. While it runs,
+    /// ``OrganizingRecording/stepID`` names the step, for a notice's Undo.
     @discardableResult
     func recordingUndo<Result>(_ name: String, in scope: OrganizingScope? = nil,
                                _ action: () async -> Result) async -> Result {
-        guard organizingRecordingDepth == 0 else { return await action() }
+        guard OrganizingRecording.stepID == nil else { return await action() }
+        await takeOrganizingTurn()
+        defer { endOrganizingTurn() }
+        // Read once it's this action's turn: the one before may have changed the Space shown.
         let scope = scope ?? shownOrganizingScope
         let id = UUID()
-        organizingRecordingDepth += 1
-        organizingRecordingStepID = id
         let focus = organizingFocus
         let before = try? await store.organizingSnapshot(of: scope)
-        let result = await action()
+        let result = await OrganizingRecording.$stepID.withValue(id) { await action() }
         let after = try? await store.organizingSnapshot(of: scope)
-        organizingRecordingDepth -= 1
-        organizingRecordingStepID = nil
         if let before, let after {
             let change = OrganizingChange(from: before, to: after)
             if !change.isEmpty {
@@ -78,22 +86,37 @@ extension BrowserModel {
         await performOrganizing(undoing: true, stepID: id)
     }
 
-    /// A notice's Undo for the action being recorded now.
+    /// A notice's Undo for the action being recorded now. Pressed before the action has
+    /// finished, it waits for the step.
     func undoForNotice() -> @MainActor () async -> Void {
-        let id = organizingRecordingStepID
+        let id = OrganizingRecording.stepID
         return { [weak self] in await self?.undoOrganizingStep(id) }
     }
 
-    private func performOrganizing(undoing: Bool, stepID: OrganizingStep.ID?) async {
-        // One at a time, in order with the sidebar's drops: each reads the sidebar the one
-        // before left.
-        let previous = sidebarMoveTask
-        let task = Task { [weak self] in
-            await previous?.value
-            await self?.runOrganizing(undoing: undoing, stepID: stepID)
+    /// Waits until no other step is being recorded, undone, or redone, in the order asked.
+    func takeOrganizingTurn() async {
+        if isOrganizing {
+            await withCheckedContinuation { organizingWaiters.append($0) }
+        } else {
+            isOrganizing = true
         }
-        sidebarMoveTask = task
-        await task.value
+    }
+
+    /// Hands the turn to the next step waiting, if any.
+    func endOrganizingTurn() {
+        if organizingWaiters.isEmpty {
+            isOrganizing = false
+        } else {
+            organizingWaiters.removeFirst().resume()
+        }
+    }
+
+    private func performOrganizing(undoing: Bool, stepID: OrganizingStep.ID?) async {
+        // One at a time, after the actions and steps before: each reads the sidebar the one
+        // before left.
+        await takeOrganizingTurn()
+        defer { endOrganizingTurn() }
+        await runOrganizing(undoing: undoing, stepID: stepID)
     }
 
     private func runOrganizing(undoing: Bool, stepID: OrganizingStep.ID?) async {
@@ -110,8 +133,12 @@ extension BrowserModel {
         let targetPresence = change.presence(undone: undoing)
         let target = change.tabStates(undone: undoing)
         let current = Dictionary(change.tabStates(undone: !undoing).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        isRunningOrganizingStep = true
-        defer { isRunningOrganizingStep = false }
+
+        // A step that can't be written leaves the window as it is.
+        guard (try? await store.canApplyOrganizing(change, undoing: undoing)) == true else {
+            refuse(step, undoing: undoing)
+            return
+        }
 
         // The shown Space going away: another first, the one the step left if it can.
         if let shown = space?.id, targetPresence[OrganizingRowKey(.space, id: shown)] == .absent {
@@ -133,11 +160,14 @@ extension BrowserModel {
             let tab = states.first { !$0.isFavorite && $0.presence == .present }
             let favorite = states.first { $0.isFavorite && $0.presence == .present }
             if tab?.spaceID != shownID, favorite == nil { leaving.insert(id) }
+            // The profile the row will belong to: a favorite's own, or its Space's.
+            let profile = favorite?.profileID
+                ?? tab?.spaceID.flatMap { profileID(ofSpace: $0) ?? change.profileID(ofSpace: $0, undone: undoing) }
             if tab == nil, favorite == nil {
                 closing.append(id)
-            } else if let tab, let from = current[id]?.spaceID.flatMap(profileID(ofSpace:)),
-                      let to = tab.spaceID.flatMap({ profileID(ofSpace: $0) ?? change.profileID(ofSpace: $0, undone: undoing) }),
-                      from != to {
+            } else if let live = pool.liveProfileID(for: id), live != profile {
+                // A page keeps the profile it was made with (hard rule 6), however its row got
+                // to another one since (a Space moved to another profile, a move undone).
                 closing.append(id)
             }
         }
@@ -162,9 +192,7 @@ extension BrowserModel {
             return
         }
         guard applied else {
-            // What it acts on went another way since (closed, deleted, moved by another device).
-            organizingHistory.remove(step.id)
-            postNotice(undoing ? "Can't undo \(step.name)" : "Can't redo \(step.name)")
+            refuse(step, undoing: undoing)
             return
         }
         if !inOrder {
@@ -208,6 +236,13 @@ extension BrowserModel {
         scheduleOrganizingPrune()
     }
 
+    /// Forgets a step that can't be undone or redone any more, since what it acts on went
+    /// another way (closed, deleted, moved by another device), and says so.
+    private func refuse(_ step: OrganizingStep, undoing: Bool) {
+        organizingHistory.remove(step.id)
+        postNotice(undoing ? "Can't undo \(step.name)" : "Can't redo \(step.name)")
+    }
+
     /// A Space's profile, from the window's list.
     private func profileID(ofSpace id: Space.ID) -> Profile.ID? {
         spaces.first { $0.id == id }?.profileID
@@ -226,11 +261,11 @@ extension BrowserModel {
     }
 
     func pruneOrganizingHistory() async {
-        guard organizingRecordingDepth == 0, !isRunningOrganizingStep else { return }
+        guard !isOrganizing else { return }
         let history = organizingHistory
         guard let current = try? await store.organizingPresence(of: history.keys), !Task.isCancelled else { return }
         // Only for the history read: a step recorded or applied meanwhile has its own prune.
-        guard organizingRecordingDepth == 0, !isRunningOrganizingStep,
+        guard !isOrganizing,
               organizingHistory.undoSteps.map(\.id) == history.undoSteps.map(\.id),
               organizingHistory.redoSteps.map(\.id) == history.redoSteps.map(\.id) else { return }
         organizingHistory.prune(current: current)
