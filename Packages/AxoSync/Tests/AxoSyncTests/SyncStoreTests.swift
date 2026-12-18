@@ -81,6 +81,38 @@ struct SyncStoreTests {
         #expect(moved.url == elsewhere && moved.title == "Elsewhere", "The iPad keeps the page it's showing")
     }
 
+    /// A pinned tab's own name (#80) follows to the other device, and so does resetting it.
+    @Test func tabNamesFollowAndSoDoesResettingThem() async throws {
+        let (_, _, tab) = try await makeSidebar()
+        try await mac.tabs.renameTab(id: tab.id, to: "Headlines")
+        try await mac.sync()
+        try await iPad.sync()
+        var synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.customTitle == "Headlines" && synced.title == "News")
+
+        try await mac.tabs.renameTab(id: tab.id, to: nil)
+        try await mac.sync()
+        try await iPad.sync()
+        synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.customTitle == nil, "An empty name clears it")
+    }
+
+    /// A record from an Axo before tab names has no name field, which leaves the name alone.
+    @Test func recordsWithoutANameKeepIt() async throws {
+        let (_, _, tab) = try await makeSidebar()
+        try await mac.tabs.renameTab(id: tab.id, to: "Headlines")
+        try await mac.sync()
+        try await iPad.sync()
+        var older = try #require(try await mac.sync.outgoingRecord(for: SyncRecordID(.tab, tab.id))).record
+        older.fields["customTitle"] = nil
+        older.fields["sortKey"] = "z"
+        older.modifiedAt = Date().addingTimeInterval(60)
+        _ = try await iPad.sync.applyRemoteChanges(saved: [StampedSyncRecord(record: older, systemFields: nil)], deleted: [])
+        let synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.sortKey == "z", "The record applied")
+        #expect(synced.customTitle == "Headlines", "Its name stayed")
+    }
+
     @Test func unpinningAndDeletingRemoveFromTheOtherDevice() async throws {
         let (space, folder, tab) = try await makeSidebar()
         let other = try await mac.tabs.createSpace(name: "Work", profileID: space.profileID)
@@ -220,7 +252,8 @@ struct SyncStoreTests {
             "url": "https://example.com/news",
             "title": "News",
             "sortKey": tab.sortKey,
-        ])
+            "customTitle": "",
+        ], "A tab without a name of its own says so, which an empty name does")
         try await mac.tabs.setPinned(false, tabID: tab.id)
         #expect(try await mac.sync.outgoingRecord(for: change.id) == nil, "An unpinned tab is sent as a deletion")
     }

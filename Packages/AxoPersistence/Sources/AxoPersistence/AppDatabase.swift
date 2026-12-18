@@ -549,6 +549,26 @@ public final class AppDatabase: Sendable {
                 """)
         }
 
+        // A tab's own name (#80), shown in place of its page's title until it's reset. Any tab can
+        // have one; a pinned tab's syncs, so the tab trigger from v12 is recreated to notice it.
+        migrator.registerMigration("v23-tab-names") { db in
+            try db.alter(table: "tab") { t in
+                t.add(column: "customTitle", .text)
+            }
+            let now = "strftime('%Y-%m-%d %H:%M:%f', 'now')"
+            let changed = ["isPinned", "homeURL", "sortKey", "folderID", "spaceID", "customTitle"]
+                .map { "OLD.\($0) IS NOT NEW.\($0)" }.joined(separator: " OR ")
+            try db.execute(sql: """
+                DROP TRIGGER tab_sync_update;
+                CREATE TRIGGER tab_sync_update AFTER UPDATE ON tab
+                WHEN NOT EXISTS (SELECT 1 FROM syncApplying) AND NEW.isPinned AND (\(changed))
+                BEGIN
+                INSERT INTO syncChange (recordType, recordID, isDeletion, changedAt) VALUES ('Tab', NEW.id, 0, \(now))
+                ON CONFLICT (recordType, recordID) DO UPDATE SET isDeletion = excluded.isDeletion, changedAt = excluded.changedAt;
+                END;
+                """)
+        }
+
         return migrator
     }
 

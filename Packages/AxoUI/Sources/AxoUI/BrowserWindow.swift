@@ -192,6 +192,7 @@ public struct BrowserWindow: View {
         // A change of the binding (Hide Sidebar, or SwiftUI's own) counts too, in case the split
         // view's item reports later.
         .onChange(of: columns) { if columns == .detailOnly { isSidebarCollapsed = true } }
+        .onChange(of: !tabsOnTop && !isSidebarCollapsed, initial: true) { _, shown in model.isDockedSidebarShown = shown }
         .onChange(of: showsSidebarAddressBar, initial: true) { model.isSidebarAddressBarShown = showsSidebarAddressBar }
         .onChange(of: addressEditingPlacement, initial: true) { model.editsAddressInSidebar = addressEditingPlacement == .sidebar }
         // The Space theme editor from the Spaces menu (#137), outside the sidebar so it has the

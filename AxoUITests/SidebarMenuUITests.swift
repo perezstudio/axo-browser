@@ -159,6 +159,33 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// Rename Tab… gives a pinned tab a name of its own (#80), typed in its row and shown in place
+    /// of its page's title, and Reset Name brings the page's title back.
+    @MainActor
+    func testRenamingAPinnedTab() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        choose("Pin Tab", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
+
+        let rename = menuItem("Rename Tab…", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertFalse(app.windows.firstMatch.menuItems["Reset Name"].exists, "No name to reset yet")
+        rename.click()
+        // In the row itself, not a sheet.
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's.
+        let field = sidebar.textFields["Tab Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Docs", "It starts with the title the row shows")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("Notes\r")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Return saves and ends editing")
+        XCTAssertTrue(sidebar.staticTexts["Notes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(sidebar.staticTexts["Docs"].exists)
+
+        choose("Reset Name", on: sidebar.staticTexts["Notes"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Back to the page's title")
+    }
+
     /// ⌃⇥ goes back to the tab used before (#101), a quick press toggling between the two most
     /// recent; held, the switcher shows, ⇥ again moves down it, and Return switches.
     @MainActor
@@ -535,10 +562,14 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertEqual(work.value as? String, "1 item", "Inner is inside Work")
 
         choose("Rename…", on: folderRow("Inner", in: sidebar), in: app)
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        XCTAssertEqual(nameField.value as? String, "Inner")
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Drafts\n")
+        // In the folder's row, as tabs are named.
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's, and
+        // the list makes a folder's row (a disclosure group's label) one static text.
+        let folderName = sidebar.descendants(matching: .any)["Folder Name"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5))
+        XCTAssertEqual(folderName.value as? String, "Inner")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Drafts\n")
         let drafts = folderRow("Drafts", in: sidebar)
         XCTAssertTrue(drafts.waitForExistence(timeout: 5))
         XCTAssertFalse(folderRow("Inner", in: sidebar).exists)

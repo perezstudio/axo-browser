@@ -452,6 +452,11 @@ struct SidebarTabRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Double-clicking a tab's title names it (#80). Simultaneous, so the list's own
+                // click still selects the row and a drag still drags it.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    model.beginRenaming(tab.id)
+                }, including: panes == nil && !isRenaming ? .all : .none)
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -531,6 +536,9 @@ struct SidebarTabRow: View {
         }
     }
 
+    /// Whether the row's tab is being named in place (#80).
+    private var isRenaming: Bool { panes == nil && model.renamingTabID == tab.id }
+
     /// Whether the row is one of several chosen together (#79). Reads only the chosen set, which
     /// changes rarely, so a row doesn't redraw for other rows' changes.
     private var isChosenWithOthers: Bool { model.multiSelection.contains(.tab(tab.id)) }
@@ -538,7 +546,9 @@ struct SidebarTabRow: View {
     @ViewBuilder
     private var content: some View {
         Group {
-            if let panes {
+            if isRenaming {
+                InlineTabNameField(model: model, tab: tab, favicon: model.favicon(for: tab))
+            } else if let panes {
                 SplitRow(panes: panes, favicon: model.favicon(for:),
                          isLoading: panes.contains { model.isTabLoading($0.id) },
                          // Dimmed only when every pane is unloaded.
@@ -656,6 +666,11 @@ struct TabContextMenu: View {
             Button("Add to Split View") { Task { await model.addToSplit(tab.id) } }
             Divider()
         }
+        Button("Rename Tab…") { model.beginRenaming(tab.id) }
+        if tab.customTitle != nil {
+            Button("Reset Name") { Task { await model.renameTab(tab.id, to: nil) } }
+        }
+        Divider()
         Button("Duplicate Tab") { Task { await model.duplicateTab(tab.id) } }
         Button("Copy Link") { model.copyLink(of: tab.id) }
         Button("Add to Favorites") { Task { await model.addToFavorites(tab.id) } }
@@ -816,28 +831,32 @@ struct PinnedLevel: View {
                                        selectedTabID: selectedTabID, isLive: isLive)
                     }
                 } label: {
-                    FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id)
+                    FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id,
+                                   rename: model.renamingFolderID == folder.id ? { name in
+                                       Task { await model.endRenamingFolder(folder.id, saving: name) }
+                                   } : nil)
                         // A click anywhere on the row opens or closes it, as in Arc, not only on
                         // the chevron. Alongside the list's own click, which still selects the
                         // folder so the Tabs menu's folder commands apply to it; a drag moves
                         // more than a tap allows, so dragging a folder never toggles it.
                         .simultaneousGesture(TapGesture().onEnded {
-                            guard isLive else { return }
+                            guard isLive, model.renamingFolderID != folder.id else { return }
                             Task { await model.toggleFolderExpanded(folder.id) }
                         })
+                        // A double-click names it, as a tab's does; its two clicks open and
+                        // close it again on the way, so it ends as it was.
+                        .simultaneousGesture(TapGesture(count: 2).onEnded {
+                            guard isLive else { return }
+                            model.beginRenamingFolder(folder.id)
+                        }, including: model.renamingFolderID == folder.id ? .none : .all)
+                        .modifier(FolderRowAccessibility(
+                            model: model, folder: folder, isRenaming: model.renamingFolderID == folder.id,
+                            // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
+                            // as the list does, so its value says it isn't.
+                            value: (children.count == 1 ? "1 item" : "\(children.count) items")
+                                + (keepsTabs ? ", collapsed" : "")))
                         .tag(PinnedItem.folder(folder.id))
                         .sidebarDraggable(.folder(folder.id), isEnabled: isLive)
-                        // The name is the label, so the value can add the item count.
-                        .accessibilityLabel(folder.name)
-                        // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
-                        // as the list does, so its value says it isn't.
-                        .accessibilityValue((children.count == 1 ? "1 item" : "\(children.count) items")
-                            + (keepsTabs ? ", collapsed" : ""))
-                        .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
-                            Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
-                        }
-                        .sidebarMoveActions(model: model, item: .folder(folder.id))
-                        .accessibilityIdentifier("folderRow")
                         .contextMenu { FolderContextMenu(model: model, folder: folder) }
                         .folderDropTarget(model: model, folder: folder)
                 }
@@ -848,24 +867,55 @@ struct PinnedLevel: View {
     }
 }
 
+/// A folder row's name, value, and actions for VoiceOver, while it isn't being renamed. Its name
+/// is the label, so the value can add the item count. While it's renamed they're left off, as a
+/// tab row's are: on the row they'd make the name field part of one static element, with no field
+/// for VoiceOver (or UI tests) to reach. A disclosure group's label is still one element in the
+/// list, so the field shows as static text there, with its label and the name typed as its value.
+struct FolderRowAccessibility: ViewModifier {
+    let model: BrowserModel
+    let folder: Folder
+    let isRenaming: Bool
+    let value: String
+
+    func body(content: Content) -> some View {
+        if isRenaming {
+            content
+        } else {
+            content
+                .accessibilityLabel(folder.name)
+                .accessibilityValue(value)
+                .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
+                    Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
+                }
+                .sidebarMoveActions(model: model, item: .folder(folder.id))
+                .accessibilityIdentifier("folderRow")
+        }
+    }
+}
+
 /// A folder's row: its icon (an open folder while it is open) and its name in semibold, as
 /// Arc draws folders, with the rows' soft fill under the pointer and an outline while it's
 /// selected (a click or the keyboard), so the strong fill always marks the page on screen.
 struct FolderRowLabel: View {
     let folder: Folder
     let isSelected: Bool
+    /// While the folder is being renamed in place, ends it with the name typed (nil cancels);
+    /// its name is then a field.
+    var rename: ((String?) -> Void)?
     @State private var isHovering = false
 
     var body: some View {
-        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
-        Label {
-            Text(folder.name)
-        } icon: {
-            Group {
-                if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        Group {
+            #if os(macOS)
+            if let rename {
+                InlineNameField("Folder Name", text: folder.name, identifier: "folderNameField", onEnd: rename) { icon }
+            } else {
+                label
             }
-            // No wider than the icons' column, or its title would start right of the others.
-            .frame(width: SidebarRowLabelStyle.iconWidth)
+            #else
+            label
+            #endif
         }
             .labelStyle(SidebarRowLabelStyle())
             .fontWeight(.semibold)
@@ -878,6 +928,19 @@ struct FolderRowLabel: View {
             #endif
             .sidebarRowBackground(isSelected: false, isHovering: isHovering, isOutlined: isSelected)
     }
+
+    private var label: some View {
+        Label { Text(folder.name) } icon: { icon }
+    }
+
+    private var icon: some View {
+        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
+        Group {
+            if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        }
+        // No wider than the icons' column, or its title would start right of the others.
+        .frame(width: SidebarRowLabelStyle.iconWidth)
+    }
 }
 
 /// The actions for a folder in the sidebar.
@@ -887,7 +950,7 @@ struct FolderContextMenu: View {
 
     var body: some View {
         Button("New Folder Inside…") { model.namingRequest = .newFolder(parent: folder.id, moving: nil) }
-        Button("Rename…") { model.namingRequest = .renameFolder(folder) }
+        Button("Rename…") { model.beginRenamingFolder(folder.id) }
         MoveToFolderMenu(
             model: model,
             item: .folder(folder.id),
@@ -986,6 +1049,7 @@ struct TabRow: View {
         .modifier(PinnedPageContent(tab: tab))
         // The title is the label, so a value can add state without replacing it.
         .accessibilityLabel(Self.displayTitle(for: tab))
+        .accessibilityHint(Self.pageTitleHint(for: tab).map { Text(verbatim: $0) } ?? Text(""))
         .accessibilityValue(Self.stateDescription(
             isLoading: isLoading, isDimmed: isDimmed, isAwayFromHome: tab.hasLeftHome, media: media,
             problem: problem))
@@ -1013,10 +1077,21 @@ struct TabRow: View {
         return "Pinned page: \(page)"
     }
 
-    /// The page title, or the host (or full URL) for pages without one.
+    /// The tab's own name (#80), or its page's title.
     static func displayTitle(for tab: AxoCore.Tab) -> String {
+        tab.customTitle ?? pageTitle(for: tab)
+    }
+
+    /// The page title, or the host (or full URL) for pages without one.
+    static func pageTitle(for tab: AxoCore.Tab) -> String {
         if !tab.title.isEmpty { return tab.title }
         return tab.url.host() ?? tab.url.absoluteString
+    }
+
+    /// For a tab with a name of its own (#80), its page's title, which VoiceOver gives as the
+    /// row's hint; nil otherwise.
+    static func pageTitleHint(for tab: AxoCore.Tab) -> String? {
+        tab.customTitle == nil ? nil : "Page title: \(pageTitle(for: tab))"
     }
 }
 

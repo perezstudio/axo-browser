@@ -2488,9 +2488,12 @@ final class AxoUITests: XCTestCase {
         let rename = app.menuBars.menuItems["Rename Folder…"]
         XCTAssertTrue(rename.isEnabled, "A selected folder enables its commands")
         rename.click()
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Projects\n")
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's, and
+        // the list makes a folder's row (a disclosure group's label) one static text.
+        let folderName = sidebar.descendants(matching: .any)["Folder Name"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5), "In the folder's row")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Projects\n")
         XCTAssertTrue(sidebar.staticTexts["Projects"].waitForExistence(timeout: 5))
     }
 

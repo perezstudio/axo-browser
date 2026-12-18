@@ -114,6 +114,9 @@ public enum NamingRequest: Identifiable, Hashable {
     case newFolder(parent: Folder.ID?, moving: PinnedItem?)
     /// A new name for a folder.
     case renameFolder(Folder)
+    /// A name of its own for a tab (#80), by its ID, so asking again while the sheet is open
+    /// keeps it.
+    case renameTab(Tab.ID)
 
     public var id: Self { self }
 }

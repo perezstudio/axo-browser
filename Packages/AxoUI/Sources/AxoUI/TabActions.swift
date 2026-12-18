@@ -27,6 +27,8 @@ extension BrowserModel {
             let copy = try await store.openTab(
                 url: currentURL(of: tab), title: pool.state(for: id)?.title ?? tab.title,
                 in: space.id, at: tab.isPinned ? .start : .after(anchor))
+            // A name of its own (#80) comes along.
+            if let customTitle = tab.customTitle { try await store.renameTab(id: copy.id, to: customTitle) }
             // Before the page is made, so it restores the history instead of loading the URL.
             pool.copyHistory(from: id, to: copy.id)
             tabs = try await store.tabs(in: space.id)

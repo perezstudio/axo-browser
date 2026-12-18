@@ -178,7 +178,7 @@ public final class SyncStore: Sendable {
     /// The record types and fields this version syncs. Raise it when ``SyncRecordType`` or
     /// ``SyncRecord/fieldNames(for:)`` grows: an older Axo skipped what it didn't know, and
     /// CloudKit's change token moved past it, so a device that updates fetches everything again.
-    static let schemaVersion: UInt8 = 2
+    static let schemaVersion: UInt8 = 3
 
     /// The sync engine's saved state, if any, or `nil` when it was saved by a version that synced
     /// fewer record types or fields, so the engine fetches everything again.
@@ -298,7 +298,7 @@ public final class SyncStore: Sendable {
         case .favorite: "SELECT profileID, url, title, sortKey FROM favorite WHERE id = ?"
         case .space: "SELECT profileID, name, sortKey, color, icon, theme FROM space WHERE id = ?"
         case .folder: "SELECT spaceID, parentID, name, sortKey FROM folder WHERE id = ?"
-        case .tab: "SELECT spaceID, folderID, COALESCE(homeURL, url) AS url, title, sortKey FROM tab WHERE id = ? AND isPinned"
+        case .tab: "SELECT spaceID, folderID, COALESCE(homeURL, url) AS url, title, sortKey, COALESCE(customTitle, '') AS customTitle FROM tab WHERE id = ? AND isPinned"
         }
         guard let row = try Row.fetchOne(db, sql: sql, arguments: [id.id]) else { return nil }
         var fields: [String: String] = [:]
@@ -375,19 +375,24 @@ public final class SyncStore: Sendable {
             guard let url = record.fields["url"], let sortKey = record.fields["sortKey"],
                   try exists("space", record.uuid("spaceID")),
                   try optionalParentExists("folderID", in: "folder") else { return false }
-            // A pinned tab here keeps its current page and title; only its home page and place
-            // change. A tab that leaves its Space leaves its split there.
+            // A pinned tab here keeps its current page and title; only its home page, place, and
+            // name change. A tab that leaves its Space leaves its split there. An empty name is
+            // none, and a record from an Axo before tab names (#80) has no name field, which
+            // leaves the name as it is.
+            let customTitle = record.fields["customTitle"]
             try db.execute(sql: """
-                INSERT INTO tab (id, spaceID, folderID, url, homeURL, title, sortKey, isPinned, lastActiveAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+                INSERT INTO tab (id, spaceID, folderID, url, homeURL, title, sortKey, isPinned, lastActiveAt, customTitle)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NULLIF(?, ''))
                 ON CONFLICT (id) DO UPDATE SET
+                    customTitle = CASE WHEN ? THEN excluded.customTitle ELSE customTitle END,
                     splitID = CASE WHEN spaceID IS excluded.spaceID THEN splitID END,
                     splitSortKey = CASE WHEN spaceID IS excluded.spaceID THEN splitSortKey END,
                     url = CASE WHEN isPinned THEN url ELSE excluded.url END,
                     title = CASE WHEN isPinned THEN title ELSE excluded.title END,
                     spaceID = excluded.spaceID, folderID = excluded.folderID, homeURL = excluded.homeURL,
                     sortKey = excluded.sortKey, isPinned = 1, archivedAt = NULL
-                """, arguments: [id, record.uuid("spaceID"), record.uuid("folderID"), url, url, record.fields["title"] ?? "", sortKey, Date()])
+                """, arguments: [id, record.uuid("spaceID"), record.uuid("folderID"), url, url, record.fields["title"] ?? "", sortKey, Date(),
+                                 customTitle ?? "", customTitle != nil])
         }
         try db.execute(sql: "DELETE FROM syncParkedRecord WHERE recordType = ? AND recordID = ?", arguments: [record.id.type.rawValue, id])
         if let systemFields = stamped.systemFields { try setSystemFields(systemFields, for: record.id, db) }

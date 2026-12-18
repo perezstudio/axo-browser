@@ -19,7 +19,7 @@ Part of [Axo](../../CLAUDE.md), a native WebKit browser for macOS. See `docs/PLA
 | Folder | Space, parent folder, name, sort key (expanded state stays local) |
 | Tab (pinned only) | Space, folder, home page, title, sort key |
 
-Open tabs, history, extensions, settings, and website data don't sync. A pinned tab keeps the page it's showing on each device; only its home page and place sync. Unpinning a tab removes it from other devices.
+Open tabs, history, extensions, settings, and website data don't sync. A pinned tab keeps the page it's showing on each device; only its home page, place, and its own name (#80) sync. A name travels as `customTitle`, empty for none; a record from an older Axo has no such field, which leaves the name as it is. Unpinning a tab removes it from other devices.
 
 ## Public API
 

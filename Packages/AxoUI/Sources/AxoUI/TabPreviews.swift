@@ -98,7 +98,8 @@ extension BrowserModel {
     private func tabPreviewPage(for id: AxoCore.Tab.ID) -> TabPreview.Page? {
         guard let tab = tabs.first(where: { $0.id == id }) else { return nil }
         let state = pool.state(for: id)
-        let title = state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? TabRow.displayTitle(for: tab)
+        // The tab's own name (#80) when it has one, as its row shows, live or not.
+        let title = tab.customTitle ?? state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? TabRow.pageTitle(for: tab)
         let expectsPicture = pool.isHibernated(id) ? pool.snapshot(for: id) != nil : pool.liveTabIDs.contains(id)
         return TabPreview.Page(id: id, title: title, url: state?.url ?? tab.url,
                                pinnedPageNote: TabRow.pinnedPageNote(for: tab), expectsPicture: expectsPicture)
