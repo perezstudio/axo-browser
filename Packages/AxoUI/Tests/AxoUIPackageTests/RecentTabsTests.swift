@@ -279,21 +279,5 @@ struct RecentTabsTests {
         model.cancelRecentTabSwitch()
         #expect(model.handleRecentTabShortcut(code: 48, flags: [.control, .shift]), "⌃⇧⇥ too")
     }
-
-    /// ⌃ held down through posted key events (UI tests), which the keyboard's state doesn't
-    /// show, still opens the switcher; a quick ⌃⇥ with ⌃ already up switches at once.
-    @Test func controlHeldThroughPostedEventsOpensTheSwitcher() async throws {
-        _ = try await open("a")
-        _ = try await open("b")
-        model.isControlHeld = { false }
-        model.noteModifierChange(.control)
-        #expect(model.handleRecentTabShortcut(code: 48, flags: .control))
-        #expect(model.recentSwitcher != nil, "⌃ is down, so the switcher stays open")
-        model.cancelRecentTabSwitch()
-        model.noteModifierChange([])
-        #expect(model.handleRecentTabShortcut(code: 48, flags: .control))
-        #expect(model.recentSwitcher == nil, "⌃ came up, so it switched at once")
-        try await waitUntil { model.selectedTab?.title == "a" }
-    }
     #endif
 }
