@@ -127,6 +127,10 @@ public final class BrowserModel {
         #endif
     }
     #if os(macOS)
+    /// Whether the last modifier change the browser window heard left ⌃ down. `isControlHeld`
+    /// reads the keyboard's state, which keys posted as events (UI tests, remote control) don't
+    /// change, so ⌃ held that way opened no switcher; either one counts.
+    @ObservationIgnored var isControlDownByModifierEvents = false
     /// The key monitor the open switcher uses.
     @ObservationIgnored var recentTabKeyMonitor: Any?
     #endif

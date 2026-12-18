@@ -120,6 +120,11 @@ extension BrowserModel {
     /// (or, backward, the one used longest ago), or moves its highlight while it's open. Chosen
     /// from the menu without ⌃ held, it switches at once.
     public func switchToRecentTab(backward: Bool = false) {
+        switchToRecentTab(backward: backward, controlHeld: isControlHeld())
+    }
+
+    /// ⌃⇥ or ⌃⇧⇥, knowing whether ⌃ is still down.
+    func switchToRecentTab(backward: Bool, controlHeld: Bool) {
         if recentSwitcher != nil {
             moveRecentTabHighlight(by: backward ? -1 : 1)
             return
@@ -127,7 +132,7 @@ extension BrowserModel {
         let items = recentTabItems()
         guard items.count > 1 else { return }
         recentSwitcher = RecentTabSwitcher(items: items, highlighted: backward ? items.count - 1 : 1, pointerLocation: currentPointerLocation())
-        guard isControlHeld() else {
+        guard controlHeld else {
             commitRecentTabSwitch()
             return
         }
@@ -402,13 +407,19 @@ struct RecentTabKeyCatcher: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
                 // Only what's read from the event crosses to the main actor.
-                let code = event.keyCode
+                let isFlagsChange = event.type == .flagsChanged
+                let code = isFlagsChange ? 0 : event.keyCode
                 let flags = event.modifierFlags
                 let fromWindow = event.window.map(ObjectIdentifier.init)
                 let handled = MainActor.assumeIsolated {
-                    guard let self, let window = self.window, fromWindow == ObjectIdentifier(window) else { return false }
+                    guard let self else { return false }
+                    if isFlagsChange {
+                        self.model.noteModifierChange(flags)
+                        return false
+                    }
+                    guard let window = self.window, fromWindow == ObjectIdentifier(window) else { return false }
                     return self.model.handleRecentTabShortcut(code: code, flags: flags)
                 }
                 return handled ? nil : event
@@ -425,8 +436,13 @@ extension BrowserModel {
         let modifiers = flags.intersection([.control, .shift, .option, .command])
         guard code == 48, modifiers == .control || modifiers == [.control, .shift],
               recentSwitcher == nil, firstRun == nil, hasRecentTabsToSwitchTo else { return false }
-        switchToRecentTab(backward: modifiers.contains(.shift))
+        switchToRecentTab(backward: modifiers.contains(.shift), controlHeld: isControlHeld() || isControlDownByModifierEvents)
         return true
+    }
+
+    /// A modifier went down or up: remembers whether ⌃ is down (see `isControlDownByModifierEvents`).
+    func noteModifierChange(_ flags: NSEvent.ModifierFlags) {
+        isControlDownByModifierEvents = flags.contains(.control)
     }
 }
 #endif
