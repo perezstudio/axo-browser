@@ -169,13 +169,15 @@ final class SidebarMenuUITests: XCTestCase {
         openTab("Third", in: app, sidebar: sidebar)
         sidebar.staticTexts["First"].click()
         expectSelected("First", in: app)
+        // As in Arc, the first ⌘-click chooses the tab showing too; a ⌘-click on it takes it
+        // out again, and it keeps showing.
         XCUIElement.perform(withKeyModifiers: .command) {
             sidebar.staticTexts["Second"].click()
             sidebar.staticTexts["Third"].click()
+            sidebar.staticTexts["First"].click()
         }
         expectSelected("First", in: app)
 
-        // Only the rows clicked are chosen, not the one showing.
         choose("Close 2 Tabs", on: sidebar.staticTexts["Second"], in: app)
         XCTAssertTrue(sidebar.staticTexts["Second"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Third"].waitForNonExistence(timeout: 5))

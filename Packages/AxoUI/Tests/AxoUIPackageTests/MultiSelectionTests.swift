@@ -51,22 +51,26 @@ struct MultiSelectionTests {
         #expect(model.sidebarSelection == [.tab(a)])
     }
 
-    @Test func aFirstCommandClickChoosesOnlyTheRowClickedAndKeepsThePageShowing() async throws {
+    /// As in Arc and Finder: the first ⌘-click chooses the row showing and the row clicked.
+    @Test func aFirstCommandClickChoosesTheRowShowingTooAndKeepsThePageShowing() async throws {
         let a = try await open("a")
         let b = try await open("b")
         let c = try await open("c")
         model.select(a)
         commandClick(b)
-        #expect(model.multiSelection == [.tab(b)], "The tab showing isn't chosen with it")
+        #expect(model.multiSelection == [.tab(a), .tab(b)], "The tab showing is chosen with it")
         #expect(model.selectedTabID == a, "The tab showing stays")
-        #expect(recorder.messages.last == "1 tab chosen")
-        commandClick(c)
-        #expect(model.multiSelection == [.tab(b), .tab(c)])
-        #expect(model.selectedTabID == a)
-        #expect(model.selectedRowTabs.map(\.id) == [b, c], "In sidebar order")
         #expect(recorder.messages.last == "2 tabs chosen")
+        commandClick(c)
+        #expect(model.multiSelection == [.tab(a), .tab(b), .tab(c)])
+        #expect(model.selectedTabID == a)
+        #expect(model.selectedRowTabs.map(\.id) == [a, b, c], "In sidebar order")
+        #expect(recorder.messages.last == "3 tabs chosen")
         commandClick(b)
-        #expect(model.multiSelection == [.tab(c)], "⌘-click again takes a row out")
+        #expect(model.multiSelection == [.tab(a), .tab(c)], "⌘-click again takes a row out")
+        commandClick(a)
+        #expect(model.multiSelection == [.tab(c)], "The tab showing can be taken out too")
+        #expect(model.selectedTabID == a, "and still shows")
         commandClick(c)
         #expect(!model.hasMultipleSelection, "Nothing chosen: back to the tab showing")
         #expect(model.selectedTabID == a)
@@ -87,7 +91,7 @@ struct MultiSelectionTests {
         let b = try await open("b")
         model.select(a)
         model.setSidebarSelection([.tab(a), .tab(b), .folder(UUID())], extending: true)
-        #expect(model.multiSelection == [.tab(b)])
+        #expect(model.multiSelection == [.tab(a), .tab(b)])
     }
 
     @Test func choosingAnythingElseStopsChoosing() async throws {
@@ -121,7 +125,6 @@ struct MultiSelectionTests {
         let c = try await open("c")
         model.select(a)
         commandClick(b)
-        commandClick(a)
         await model.closeSelectedTabs()
         #expect(paths == ["c"])
         #expect(model.selectedTabID == c)
@@ -138,6 +141,7 @@ struct MultiSelectionTests {
         model.select(c)
         commandClick(a)
         commandClick(b)
+        commandClick(c)
         await model.togglePinSelectedTabs()
         let pinned = Set(model.tabs.filter(\.isPinned).map(\.id))
         #expect(pinned == [a, b])
@@ -156,7 +160,6 @@ struct MultiSelectionTests {
         let work = try #require(model.spacesToMoveTabsTo.first)
         model.select(a)
         commandClick(b)
-        commandClick(a)
         await model.moveSelectedTabs(toSpace: work.id)
         #expect(paths == ["c"])
         #expect(model.pageNotice?.message == "Moved 2 tabs to Work")
@@ -171,7 +174,6 @@ struct MultiSelectionTests {
         await model.setPinned(true, tabID: a)
         model.select(a)
         commandClick(b)
-        commandClick(a)
         await model.closeSelectedTabs()
         #expect(paths == ["c"])
         #expect(model.tabs.contains { $0.id == a && $0.isPinned }, "A pinned row unloads, staying pinned")
@@ -185,6 +187,7 @@ struct MultiSelectionTests {
         model.select(a)
         commandClick(b)
         commandClick(c)
+        commandClick(a)
         await model.closeSelectedTabs()
         #expect(paths == ["a"])
         #expect(model.selectedTabID == a)
@@ -197,6 +200,7 @@ struct MultiSelectionTests {
         model.select(c)
         commandClick(a)
         commandClick(b)
+        commandClick(c)
         await model.moveSelectedTabs(toFolder: nil)
         #expect(model.pageNotice?.message == "Moved 2 tabs to Pinned")
         #expect(Set(model.tabs.filter(\.isPinned).map(\.id)) == [a, b])
@@ -209,6 +213,7 @@ struct MultiSelectionTests {
         model.select(a)
         commandClick(b)
         commandClick(c)
+        commandClick(a)
         await model.closeTab(b, byPerson: false)
         #expect(model.multiSelection == [.tab(c)])
         await model.closeTab(c, byPerson: false)
@@ -225,8 +230,8 @@ struct MultiSelectionTests {
         #expect(SidebarRowBackground.level(isHovering: false, isChosen: false) == 0)
     }
 
-    /// After switching tabs, a ⌘-click chooses only the row clicked, whatever the list's own set
-    /// still holds; ⇧-click chooses from the row showing.
+    /// After switching tabs, a row's own ⌘-click chooses the tab now showing and the row
+    /// clicked, whatever the list's own set still holds; ⇧-click chooses from the row showing.
     @Test func aRowsOwnClickChoosesItAfterSwitchingTabs() async throws {
         let a = try await open("a")
         let b = try await open("b")
@@ -234,15 +239,68 @@ struct MultiSelectionTests {
         model.select(a)
         model.select(b)
         model.toggleChosen(c)
-        #expect(model.multiSelection == [.tab(c)])
+        #expect(model.multiSelection == [.tab(b), .tab(c)], "The tab switched to, not the one before")
         #expect(model.selectedTabID == b)
         model.toggleChosen(b)
-        #expect(model.multiSelection == [.tab(b), .tab(c)], "The tab showing only by a click of its own")
+        #expect(model.multiSelection == [.tab(c)])
         model.toggleChosen(c)
-        model.toggleChosen(b)
         #expect(!model.hasMultipleSelection)
+        model.toggleChosen(b)
+        #expect(!model.hasMultipleSelection, "⌘-clicking the row showing first chooses nothing, as in Finder")
         model.chooseRange(to: a)
         #expect(model.multiSelection == [.tab(a), .tab(b)])
         #expect(model.selectedTabID == b)
+    }
+
+    /// Dragging a chosen row carries every chosen row, in sidebar order, as in Arc; a row that
+    /// isn't chosen moves alone.
+    @Test func draggingAChosenRowMovesThemAll() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        let c = try await open("c")
+        try await open("d")
+        model.select(a)
+        model.toggleChosen(c)
+        await model.dropSidebarRows([.tab(c)], to: .tabs, before: nil)
+        try await waitUntil { paths == ["b", "d", "a", "c"] }
+        #expect(model.selectedTabID == a, "The tab showing stays")
+        #expect(model.multiSelection == [.tab(a), .tab(c)], "They stay chosen")
+
+        // Dropped on one of the rows moving: before the first row after it that isn't.
+        await model.dropSidebarRows([.tab(a)], to: .tabs, before: .tab(b))
+        try await waitUntil { paths == ["a", "c", "b", "d"] }
+        await model.dropSidebarRows([.tab(c)], to: .tabs, before: .tab(a))
+        try await waitUntil { paths == ["a", "c", "b", "d"] }
+
+        // A row that isn't chosen moves alone.
+        await model.dropSidebarRows([.tab(b)], to: .tabs, before: .tab(a))
+        try await waitUntil { paths == ["b", "a", "c", "d"] }
+
+        // Into Pinned, together.
+        await model.dropSidebarRows([.tab(a)], to: .pinned(nil), before: nil)
+        try await waitUntil { model.tabs.filter(\.isPinned).map(\.id) == [a, c] }
+        #expect(paths == ["b", "d"])
+    }
+
+    @Test func droppingAChosenRowOnFavoritesMakesThemAllFavorites() async throws {
+        let a = try await open("a")
+        try await open("b")
+        let c = try await open("c")
+        model.select(a)
+        model.toggleChosen(c)
+        await model.dropTabOnFavorites(c, before: nil)
+        try await waitUntil { model.favorites.map(\.id) == [a, c] }
+        #expect(paths == ["b"])
+    }
+
+    @Test func aChosenRowWithOthersMakesNoSplit() async throws {
+        let a = try await open("a")
+        let b = try await open("b")
+        let c = try await open("c")
+        model.select(a)
+        #expect(model.tabToSplit(droppedAs: "tab:\(c.uuidString)") == c)
+        model.toggleChosen(c)
+        #expect(model.tabToSplit(droppedAs: "tab:\(c.uuidString)") == nil)
+        #expect(model.tabToSplit(droppedAs: "tab:\(b.uuidString)") == b, "A row that isn't chosen still can")
     }
 }

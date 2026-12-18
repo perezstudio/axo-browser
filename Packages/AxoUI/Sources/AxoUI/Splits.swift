@@ -157,7 +157,9 @@ extension BrowserModel {
         guard case .tab(let id) = SidebarDragPayload.item(from: text), let selected = selectedTabID, id != selected,
               tabs.contains(where: { $0.id == id }), tabs.contains(where: { $0.id == selected }), canAddToSplit,
               // Another split's row stands for all its panes: moving one would break it up.
-              split(of: id) == nil else { return nil }
+              split(of: id) == nil,
+              // Several chosen rows can't make one split (#79).
+              draggedRows([.tab(id)]).count == 1 else { return nil }
         return id
     }
 

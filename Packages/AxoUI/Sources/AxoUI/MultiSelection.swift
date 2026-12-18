@@ -4,9 +4,9 @@ import SwiftUI
 
 /// Several sidebar rows chosen at once (#79): ⌘-click adds or removes a row, ⇧-click chooses a
 /// range from the row showing, and the menus and keyboard then act on the rows chosen. Choosing
-/// never changes the tab showing (`selectedTabID`), and a first ⌘-click chooses only the row
-/// clicked, not the one showing too. Esc in the list or a plain click stops choosing. A drag of a
-/// chosen row moves that row alone (the sidebar's drops take one row).
+/// never changes the tab showing (`selectedTabID`); a first ⌘-click chooses the row showing and
+/// the row clicked, as in Arc and Finder. Esc in the list or a plain click stops choosing. A drag
+/// of a chosen row carries every chosen row (``draggedRows(_:)``), wherever it's dropped.
 extension BrowserModel {
     /// The rows the sidebar's list shows selected: the rows chosen while choosing, otherwise the
     /// one selected row.
@@ -20,8 +20,8 @@ extension BrowserModel {
 
     /// Takes the selection the sidebar's list asks for. `extending` is a ⌘- or ⇧-click (or
     /// ⇧-arrow): it chooses rows (tabs only; folders can't be acted on together) and leaves the
-    /// tab showing alone; `isRange` is ⇧, whose range from the row showing includes it. A first
-    /// ⌘-click chooses only the row clicked. Anything else selects one row as before.
+    /// tab showing alone; `isRange` is ⇧, whose range from the row showing includes it. Anything
+    /// else selects one row as before.
     public func setSidebarSelection(_ requested: Set<PinnedItem>, extending: Bool = false, isRange: Bool = false) {
         guard extending else {
             let wasChoosing = hasMultipleSelection
@@ -30,24 +30,25 @@ extension BrowserModel {
             if wasChoosing { announce("Stopped choosing tabs") }
             return
         }
-        let before = sidebarSelection
-        var rows = Set(requested.compactMap { item -> PinnedItem? in
+        let rows = Set(requested.compactMap { item -> PinnedItem? in
             guard case .tab(let id) = item, tabs.contains(where: { $0.id == id }) else { return nil }
             return .tab(sidebarRowTab(for: id))
         })
-        // The list starts from the row showing; a first ⌘-click chooses only the row clicked.
-        if multiSelection.isEmpty, !isRange { rows.subtract(before) }
         guard rows != multiSelection else { return }
         multiSelection = rows
         announce(rows.isEmpty ? "Stopped choosing tabs" : rows.count == 1 ? "1 tab chosen" : "\(rows.count) tabs chosen")
     }
 
-    /// A ⌘-click on `tabID`'s row: adds it to the rows chosen, or takes it out. Only that row,
-    /// never the tab showing unless it's the one clicked. The row says which it is, since the
+    /// A ⌘-click on `tabID`'s row: adds it to the rows chosen, or takes it out. The first one
+    /// starts from the row showing (as in Arc and Finder), so ⌘-clicking another row chooses
+    /// both, and ⌘-clicking the row showing stops choosing. The row says which it is, since the
     /// list's own set can still hold the row it showed before (after switching tabs) or repeat
     /// a click.
     public func toggleChosen(_ tabID: AxoCore.Tab.ID) {
         let row = PinnedItem.tab(sidebarRowTab(for: tabID))
+        if multiSelection.isEmpty, let shown = selectedTabID, tabs.contains(where: { $0.id == shown }) {
+            multiSelection = [.tab(sidebarRowTab(for: shown))]
+        }
         if multiSelection.contains(row) { multiSelection.remove(row) } else { multiSelection.insert(row) }
         announceChosen()
     }
@@ -65,6 +66,29 @@ extension BrowserModel {
     private func announceChosen() {
         let count = multiSelection.count
         announce(count == 0 ? "Stopped choosing tabs" : count == 1 ? "1 tab chosen" : "\(count) tabs chosen")
+    }
+
+    /// The rows a drag of `items` moves (#79): when a dragged row is one of the rows chosen,
+    /// every chosen row, in sidebar order, as in Arc; otherwise `items` alone.
+    func draggedRows(_ items: [PinnedItem]) -> [PinnedItem] {
+        guard hasMultipleSelection, items.contains(where: multiSelection.contains) else { return items }
+        let chosen = sidebarRowOrder.map(PinnedItem.tab).filter(multiSelection.contains)
+        return chosen + items.filter { !chosen.contains($0) }
+    }
+
+    /// Rows dropped in a section (#77, #79): a chosen row brings the other chosen rows along.
+    /// A drop on one of the rows moving lands before the first row after it that isn't.
+    public func dropSidebarRows(_ items: [PinnedItem], to collection: SidebarCollection, before target: PinnedItem?) async {
+        let moving = draggedRows(items)
+        var before = target
+        if let target, moving.contains(target) {
+            let order: [PinnedItem] = switch collection {
+            case .pinned(let folder): PinnedNode.items(at: folder, in: pinnedTree)
+            case .tabs: unpinnedTabs.map { .tab($0.id) }
+            }
+            before = order.firstIndex(of: target).flatMap { index in order[(index + 1)...].first { !moving.contains($0) } }
+        }
+        await moveSidebarItems(moving, to: collection, before: before)
     }
 
     /// Stops choosing rows: Esc in the list.
