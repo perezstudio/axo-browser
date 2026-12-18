@@ -397,7 +397,7 @@ Features beyond the milestones above, each a GitHub issue with its approach and 
   - [x] [#42](https://github.com/perezstudio/axo-browser/issues/42) Snapshot pages when they're hidden rather than when they hibernate (with Chromium's snapshots).
   - [ ] [#116](https://github.com/perezstudio/axo-browser/issues/116) A Tab Lifecycle window in the developer tools (after #100).
 - Tabs and navigation:
-  - [ ] [#101](https://github.com/perezstudio/axo-browser/issues/101) ⌃⇥ switches to recently used tabs.
+  - [x] [#101](https://github.com/perezstudio/axo-browser/issues/101) ⌃⇥ switches to recently used tabs.
   - [ ] [#112](https://github.com/perezstudio/axo-browser/issues/112) History menus on Back and Forward.
   - [ ] [#102](https://github.com/perezstudio/axo-browser/issues/102) Unread badges on favorites and pinned tabs, from page titles.
   - [ ] [#108](https://github.com/perezstudio/axo-browser/issues/108) Short tab titles, made on device.

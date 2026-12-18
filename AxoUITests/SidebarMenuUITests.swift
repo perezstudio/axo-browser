@@ -159,6 +159,37 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// ⌃⇥ goes back to the tab used before (#101), a quick press toggling between the two most
+    /// recent; held, the switcher shows, ⇥ again moves down it, and Return switches.
+    @MainActor
+    func testControlTabSwitchesToRecentTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("Third", in: app)
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("First", in: app)
+
+        // Held, the switcher shows. XCUITest's held keys only ride on the keys it types (the app
+        // never sees ⌃ go down or up), so the Testing menu opens it as if ⌃ stayed down; ⌃⇥ then
+        // moves down it and ⌃↩ switches, as releasing ⌃ does (checked by RecentTabsTests).
+        app.menuBars.menuBarItems["Testing"].click()
+        app.menuBars.menuItems["Hold the Recent Tab Switcher Open"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+        app.typeKey(.tab, modifierFlags: .control)
+        app.typeKey(.return, modifierFlags: .control)
+        expectSelected("Second", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForNonExistence(timeout: 5))
+        // ⌃⇧⇥ goes the other way, to the one used longest ago (AppKit reports ⇧⇥ as a back tab).
+        app.typeKey(.tab, modifierFlags: [.control, .shift])
+        expectSelected("Third", in: app)
+    }
+
     /// ⌘-click chooses rows (#79) without changing the tab showing or choosing it too; their
     /// menu acts on all of them.
     @MainActor
