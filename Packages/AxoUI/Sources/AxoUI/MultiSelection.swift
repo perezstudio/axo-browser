@@ -196,7 +196,6 @@ extension BrowserModel {
     }
 }
 
-#if os(macOS)
 /// The context menu of a row chosen with others (#79): what can be done to all of them at once.
 struct SelectedTabsContextMenu: View {
     let model: BrowserModel
@@ -239,4 +238,3 @@ struct SelectedTabsContextMenu: View {
         }
     }
 }
-#endif
