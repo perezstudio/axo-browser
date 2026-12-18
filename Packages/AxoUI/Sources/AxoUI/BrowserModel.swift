@@ -34,6 +34,11 @@ public final class BrowserModel {
     public internal(set) var tabs: [AxoCore.Tab] = [] {
         didSet {
             syncEngineWindow()
+            // Rows of several selected (#79) that closed or left the Space drop out.
+            if !multiSelection.isEmpty {
+                let ids = Set(tabs.map(\.id))
+                multiSelection = multiSelection.filter { if case .tab(let id) = $0 { ids.contains(id) } else { false } }
+            }
             if let spaceID = tabs.first?.spaceID {
                 notePinned(Set(tabs.lazy.filter(\.isPinned).map(\.id)), in: spaceID, kind: \.pinnedTabsSeen)
             }
@@ -95,6 +100,9 @@ public final class BrowserModel {
     /// The folder selected in the sidebar, if a folder row is selected instead of a tab. The
     /// selected tab keeps showing.
     public internal(set) var selectedFolderID: Folder.ID?
+    /// The rows chosen with ⌘- or ⇧-click (#79), by each row's tab; empty when not choosing. See
+    /// `MultiSelection.swift`.
+    public internal(set) var multiSelection: Set<PinnedItem> = []
     /// The Spaces whose pinned tabs are hidden under their name in the sidebar, as in Arc. Kept
     /// while Axo runs, not across launches.
     public internal(set) var pinnedCollapsedSpaceIDs: Set<Space.ID> = []
@@ -943,6 +951,9 @@ public final class BrowserModel {
     /// shows another tab by itself, such as after deleting the shown Space from the board.
     func select(_ id: AxoCore.Tab.ID?, leavingLibrary: Bool) {
         hideTabPreview()
+        // Anything else choosing a tab goes back to one row.
+        // (Only when there is one: rows read it, so an equal write would redraw them all.)
+        if !multiSelection.isEmpty { multiSelection = [] }
         // The page chosen shows, not the Library beside it, and gets back the keyboard the
         // Library took from it.
         let leavesLibrary = leavingLibrary && library.isOpen
@@ -1401,12 +1412,13 @@ public final class BrowserModel {
 
     /// Moves a tab or folder to the end of a folder (or the top level when `folder` is `nil`).
     /// Moving an unpinned tab pins it.
-    public func move(_ item: PinnedItem, toFolder folder: Folder.ID?) async {
+    public func move(_ item: PinnedItem, toFolder folder: Folder.ID?, postsNotice: Bool = true) async {
         // After a split's row means after its last pane, never between its panes.
         let anchor = PinnedNode.items(at: folder, in: pinnedTree).last { $0 != item }.map(anchorAfterRow)
         await changeFolders("Axo couldn't move that.") {
             try await self.store.movePinnedItem(item, into: folder, after: anchor)
         }
+        guard postsNotice else { return }
         let name = folder.flatMap { id in folders.first { $0.id == id }?.name }
         postNotice(name.map { "Moved to \($0)" } ?? "Moved to Pinned")
     }

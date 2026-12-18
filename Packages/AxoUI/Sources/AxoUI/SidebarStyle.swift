@@ -69,6 +69,9 @@ struct SidebarRowBackground: View {
     var topInset: CGFloat = 0
     /// Whether to outline the row: a selected folder, which leaves the fill to the tab showing.
     var isOutlined = false
+    /// Whether the row is one of several chosen (#79) but not the one showing: filled in the
+    /// outline's color as well as outlined, so it reads as chosen at a glance.
+    var isChosen = false
     /// What a click on the background does, for a row whose content starts left of its cell (in
     /// the caret's column), where only the background takes clicks.
     var onTap: (() -> Void)?
@@ -81,12 +84,18 @@ struct SidebarRowBackground: View {
         isHovering ? SidebarFill.level(.rowHover) : 0
     }
 
+    /// The level of a row's fill that isn't the one showing: a chosen row's (#79) the outline's,
+    /// above any hover, so it reads as chosen.
+    nonisolated static func level(isHovering: Bool, isChosen: Bool) -> Double {
+        isChosen ? max(SidebarFill.level(.rowOutline), level(isHovering: isHovering)) : level(isHovering: isHovering)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: SidebarFill.rowCornerRadius, style: .continuous)
-        SurfaceFill(shape: shape, level: isSelected ? 0 : Self.level(isHovering: isHovering), over: 0)
+        SurfaceFill(shape: shape, level: isSelected ? 0 : Self.level(isHovering: isHovering, isChosen: isChosen), over: 0)
             .overlay { if isSelected { ActiveSurface(shape: shape) } }
             .overlay {
-                if isOutlined {
+                if isOutlined || isChosen {
                     SurfaceOutline(shape: shape, level: SidebarFill.level(.rowOutline))
                 }
             }
@@ -105,11 +114,12 @@ struct SidebarRowBackground: View {
 extension View {
     /// Gives a sidebar list row ``SidebarRowBackground``.
     func sidebarRowBackground(isSelected: Bool, isHovering: Bool, topInset: CGFloat = 0, isOutlined: Bool = false,
+                              isChosen: Bool = false,
                               onTap: (() -> Void)? = nil, onHover: ((Bool) -> Void)? = nil) -> some View {
         listRowBackground(SidebarRowBackground(isSelected: isSelected, isHovering: isHovering, topInset: topInset,
-                                               isOutlined: isOutlined, onTap: onTap, onHover: onHover))
+                                               isOutlined: isOutlined, isChosen: isChosen, onTap: onTap, onHover: onHover))
             // The row's buttons stand on its fill.
-            .environment(\.surfaceLevel, SidebarRowBackground.level(isHovering: isHovering))
+            .environment(\.surfaceLevel, SidebarRowBackground.level(isHovering: isHovering, isChosen: isChosen && !isSelected))
             .environment(\.isOnActiveSurface, isSelected)
     }
 }

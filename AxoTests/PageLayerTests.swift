@@ -1173,12 +1173,38 @@ struct PageLayerTests {
         return nil
     }
 
+    /// What the browser window shows, for a wait that timed out: these tests share one window,
+    /// so a timeout often means an earlier test left it in another state.
+    private static func windowState() -> String {
+        guard let model = AppEnvironment.browserModel,
+              let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("browser") == true }) else { return "No browser window." }
+        let sidebar = splitController(in: window.contentView)?.splitViewItems.first { $0.behavior == .sidebar }
+        return [
+            "Library open: \(model.library.isOpen)",
+            "Space: \(model.space?.name ?? "none") of \(model.spaces.map(\.name))",
+            "tabs: \(model.tabs.map(\.title)), selected: \(model.selectedTabID.map { id in model.tabs.first { $0.id == id }?.title ?? "a favorite" } ?? "none")",
+            "sidebar collapsed: \(sidebar.map { "\($0.isCollapsed)" } ?? "no sidebar"), width: \(sidebar?.viewController.view.frame.width ?? -1)",
+            "floating sidebar: \(model.isFloatingSidebarShown), first run: \(model.firstRun != nil)",
+            "window: \(window.frame), key: \(window.isKeyWindow), visible: \(window.isVisible)",
+        ].joined(separator: "; ")
+    }
+
+    /// Attaches a picture of the browser window (Axo's window only) to the test that timed out.
+    private static func recordWindowPicture(named name: String) {
+        guard let view = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("browser") == true })?.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        Attachment.record(png, named: "\(name).png")
+    }
+
     /// Waits for `condition`, failing after a limit that only guards against hangs.
     private static func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
         while !condition() {
             guard ContinuousClock.now < deadline else {
-                Issue.record("Timed out waiting until \(what)")
+                Issue.record("Timed out waiting until \(what). \(windowState())")
+                recordWindowPicture(named: what)
                 return
             }
             try await Task.sleep(for: .milliseconds(50))

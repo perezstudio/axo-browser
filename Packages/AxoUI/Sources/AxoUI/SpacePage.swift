@@ -31,21 +31,42 @@ struct SpacePage: View {
     private var data: SpaceSidebarPreview? { isShown ? model.shownSpaceRows : model.spacePreviews[space.id] }
     private var preview: SpaceSidebarPreview? { isShown ? nil : model.spacePreviews[space.id] }
 
-    var body: some View {
-        // Folders are selectable too, so the keyboard can reach, open, and act on them.
-        List(selection: Binding(
-            get: { isShown ? model.selectedSidebarItem : previewSelection },
-            set: { item in
+    /// The list's selection: a set, so ⌘-click and ⇧-click choose several rows (#79).
+    private var selection: Binding<Set<PinnedItem>> {
+        Binding(
+            get: { isShown ? model.sidebarSelection : previewSelection.map { [$0] } ?? [] },
+            set: { items in
                 // Covered by the Library, the list is out of reach: what it writes then is SwiftUI's
                 // doing, and choosing a tab would close the Library.
                 guard isShown, !model.library.isOpen else { return }
-                model.selectSidebarItem(item)
+                // ⌘ and ⇧ (a click or an arrow key) choose rows. The list doesn't say, and it can
+                // write the selection after the click's event has passed, so read the keys held.
+                let flags = NSEvent.modifierFlags
+                let extending = flags.contains(.command) || flags.contains(.shift)
+                // A ⌘- or ⇧-click chooses the row under the pointer, read from AppKit: the list's
+                // set can still hold the row it showed before (after switching tabs), so it can't
+                // say which row was clicked.
+                if extending, let event = NSApp.currentEvent, SidebarClick.isClick(event.type) {
+                    if let tabID = SidebarRowMarker.tabID(under: event) {
+                        if flags.contains(.shift) { model.chooseRange(to: tabID) } else { model.toggleChosen(tabID) }
+                    }
+                    return
+                }
+                if items != model.sidebarSelection {
+                    model.setSidebarSelection(items, extending: extending, isRange: flags.contains(.shift))
+                }
+                let item = !extending && items.count == 1 ? items.first : nil
                 // A click on a tab hands keyboard focus to its page, as in Arc, so typing and
                 // scrolling go there. Only a click: the arrow keys in a focused list, VoiceOver,
                 // and SwiftUI writing the selection back leave focus where it is.
                 if case .tab = item, SidebarClick.isClick(NSApp.currentEvent?.type) { model.focusPage() }
             }
-        )) {
+        )
+    }
+
+    var body: some View {
+        // Folders are selectable too, so the keyboard can reach, open, and act on them.
+        List(selection: selection) {
             if let data {
                 SidebarSections(model: model, data: data)
             }
@@ -86,6 +107,13 @@ struct SpacePage: View {
             return .handled
         }
         .focused(focusedList, equals: space.id)
+        // Esc in the list goes back to one row from several (#79). On the list, not a menu
+        // shortcut: a bare-Esc menu item would take Esc from the find bar and address field.
+        // Only while several are chosen: `onExitCommand` took every Esc, so one meant for a
+        // popover (the theme editor's Cancel) never reached it.
+        .onKeyPress(.escape) {
+            isShown && model.collapseMultipleSelection() ? .handled : .ignored
+        }
         // No hover card (#76), nor its picture, while the rows move under the pointer.
         .onScrollPhaseChange { _, phase in
             // A hidden page's scrolling stopping still counts, so the flag can't stick.
@@ -159,6 +187,41 @@ struct SidebarListMask: View {
 }
 
 /// Tells a click on a sidebar row from other ways its selection changes.
+/// An empty AppKit view behind each tab row that names its tab, so a ⌘- or ⇧-click can tell
+/// which row it landed on (#79). Draws nothing and takes no clicks.
+struct SidebarRowMarker: NSViewRepresentable {
+    let tabID: AxoCore.Tab.ID
+
+    func makeNSView(context: Context) -> MarkerView { MarkerView(tabID: tabID) }
+    func updateNSView(_ view: MarkerView, context: Context) { view.tabID = tabID }
+
+    final class MarkerView: NSView {
+        var tabID: AxoCore.Tab.ID
+        init(tabID: AxoCore.Tab.ID) {
+            self.tabID = tabID
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    /// The tab of the sidebar row under `event`'s pointer: the marker in the table row view
+    /// AppKit finds there.
+    static func tabID(under event: NSEvent) -> AxoCore.Tab.ID? {
+        guard let content = event.window?.contentView,
+              let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        else { return nil }
+        var view: NSView? = hit
+        while let current = view, !(current is NSTableRowView) { view = current.superview }
+        guard let row = view else { return nil }
+        func marker(in view: NSView) -> MarkerView? {
+            if let marker = view as? MarkerView { return marker }
+            return view.subviews.lazy.compactMap(marker(in:)).first
+        }
+        return marker(in: row)?.tabID
+    }
+}
+
 enum SidebarClick {
     /// Whether the event behind a selection change is a mouse click on the row.
     static func isClick(_ type: NSEvent.EventType?) -> Bool {

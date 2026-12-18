@@ -111,13 +111,17 @@ extension BrowserModel {
     /// again there with that profile's, without its back and forward history. If it was selected,
     /// the tab next to it is selected. A tab that left `source` meanwhile stays where it is, and
     /// a split's tab never leaves its Space, which would break the split up.
-    /// `message` is announced once a move within its Space is saved.
-    func moveTab(_ id: AxoCore.Tab.ID, from sourceID: Space.ID, to place: TabPlace, saying message: String? = nil) async {
+    /// `message` is announced once a move within its Space is saved. With `postsNotice` false, a
+    /// move to another Space posts no notice and returns what its Undo needs, for moving several
+    /// tabs under one notice (#79).
+    @discardableResult
+    func moveTab(_ id: AxoCore.Tab.ID, from sourceID: Space.ID, to place: TabPlace, saying message: String? = nil,
+                 postsNotice: Bool = true) async -> MovedTab? {
         let shownID = space?.id
         guard let source = spaces.first(where: { $0.id == sourceID }),
-              let destination = spaces.first(where: { $0.id == place.spaceID }) else { return }
+              let destination = spaces.first(where: { $0.id == place.spaceID }) else { return nil }
         let known = shownID == sourceID ? tabs.first { $0.id == id } : try? await store.tab(id: id)
-        guard var tab = known, tab.spaceID == sourceID, tab.archivedAt == nil else { return }
+        guard var tab = known, tab.spaceID == sourceID, tab.archivedAt == nil else { return nil }
 
         if source.id == destination.id {
             do {
@@ -128,14 +132,14 @@ extension BrowserModel {
                 report(error, "Axo couldn't move the tab.")
             }
             await refreshPreview(of: sourceID)
-            return
+            return nil
         }
 
         // A tab iCloud left alone in its split isn't one, as in the sidebar.
         if shownID == sourceID {
-            guard split(of: id) == nil else { return }
+            guard split(of: id) == nil else { return nil }
         } else if let splitID = tab.splitID {
-            guard let others = try? await store.tabs(in: sourceID), !others.contains(where: { $0.splitID == splitID && $0.id != id }) else { return }
+            guard let others = try? await store.tabs(in: sourceID), !others.contains(where: { $0.splitID == splitID && $0.id != id }) else { return nil }
         }
         let order = visibleTabOrder
         let wasSelected = shownID == sourceID ? selectedTabID == id : selectedTabBySpace[sourceID] == id
@@ -165,18 +169,30 @@ extension BrowserModel {
             try await showMove(of: id, from: sourceID, order: order)
         } catch {
             report(error, "Axo couldn't move the tab.")
-            return
+            return nil
         }
         if shownID != sourceID, wasSelected { selectedTabBySpace[sourceID] = nil }
         // The Spaces' pages in the sidebar show it, for a swipe there (#84), and so does the board.
         await refreshPreview(of: sourceID)
         await refreshPreview(of: destination.id)
+        let moved = MovedTab(tab: tab, destinationID: destination.id, leftPinned: place.isPinned, wasSelected: wasSelected)
+        guard postsNotice else { return moved }
         let profileNote = changesProfile ? allProfiles.first { $0.id == destination.profileID }.map { " in the \($0.name) profile" } ?? "" : ""
         postNotice("Moved \(TabRow.displayTitle(for: tab)) to \(destination.name)\(profileNote)") { [weak self] in
             // Notices go when the Space changes; one run anyway does nothing.
             guard let self, self.space?.id == shownID else { return }
-            await self.returnMovedTab(tab, from: destination.id, leftPinned: place.isPinned, select: wasSelected)
+            await self.returnMovedTab(moved)
         }
+        return moved
+    }
+
+    /// A tab moved to another Space, with what its Undo needs to put it back.
+    struct MovedTab {
+        /// The tab as it was before the move: its Space, folder, place, and pinned state.
+        let tab: AxoCore.Tab
+        let destinationID: Space.ID
+        let leftPinned: Bool
+        let wasSelected: Bool
     }
 
     /// Shows a tab's move in the shown Space, if it left or joined it. `order` is the sidebar's
@@ -202,7 +218,8 @@ extension BrowserModel {
     /// Undo of a move to another Space (#78): puts the tab back where it was (its folder and
     /// place, pinned or not), and selects it again if it was selected. A tab that moved on since
     /// stays where it is.
-    private func returnMovedTab(_ tab: AxoCore.Tab, from destinationID: Space.ID, leftPinned: Bool, select: Bool) async {
+    func returnMovedTab(_ moved: MovedTab) async {
+        let tab = moved.tab, destinationID = moved.destinationID, leftPinned = moved.leftPinned, select = moved.wasSelected
         guard let source = spaces.first(where: { $0.id == tab.spaceID }) else { return }
         do {
             // From another profile's Space, any page it got there is closed first, as for the move.
@@ -275,7 +292,7 @@ extension BrowserModel {
     }
 
     /// Closes several unpinned tabs at once: one write, one announcement.
-    private func closeTabs(_ ids: [AxoCore.Tab.ID], keeping id: AxoCore.Tab.ID) async {
+    func closeTabs(_ ids: [AxoCore.Tab.ID], keeping id: AxoCore.Tab.ID?) async {
         guard let space, !ids.isEmpty else { return }
         logger.notice("Closing \(ids.count, privacy: .public) tabs at the person's request")
         if selectedTabID.map(ids.contains) ?? false { select(id) }

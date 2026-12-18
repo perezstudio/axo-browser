@@ -42,7 +42,14 @@ extension BrowserModel {
 
     /// A row dropped on Favorites (#77): its tab becomes a favorite, keeping its ID (and page),
     /// placed before `favorite` or at the end. Folders don't become favorites.
+    /// A chosen row brings the other chosen rows (#79), each placed in order before `favorite`.
     public func dropTabOnFavorites(_ tabID: AxoCore.Tab.ID, before favorite: Favorite.ID?) async {
+        for case .tab(let id) in draggedRows([.tab(tabID)]) {
+            await dropOneTabOnFavorites(id, before: favorite)
+        }
+    }
+
+    private func dropOneTabOnFavorites(_ tabID: AxoCore.Tab.ID, before favorite: Favorite.ID?) async {
         // A split's row stands for all its panes; one tab of it can't become a favorite by drag.
         guard tabs.contains(where: { $0.id == tabID }), split(of: tabID) == nil else { return }
         await addToFavorites(tabID)
@@ -183,7 +190,7 @@ extension DynamicViewContent {
         onMove(perform: isEnabled ? { source, destination in
             let moving = source.compactMap { items.indices.contains($0) ? items[$0] : nil }
             let before = SidebarDrop.target(before: destination, in: items, moving: moving)
-            Task { await model.moveSidebarItems(moving, to: collection, before: before) }
+            Task { await model.dropSidebarRows(moving, to: collection, before: before) }
         } : nil)
         .onInsert(of: [.utf8PlainText]) { index, providers in
             guard isEnabled else { return }
@@ -214,7 +221,7 @@ extension BrowserModel {
     /// there. Other text is ignored.
     func receiveSidebarDrop(_ text: String, to collection: SidebarCollection, before target: PinnedItem?) async {
         if let item = SidebarDragPayload.item(from: text) {
-            await moveSidebarItems([item], to: collection, before: target)
+            await dropSidebarRows([item], to: collection, before: target)
         } else if let favorite = UUID(uuidString: text), favorites.contains(where: { $0.id == favorite }) {
             await moveFavoriteToSidebar(favorite, to: collection, before: target)
         }
@@ -248,7 +255,7 @@ private struct FolderDropTarget: ViewModifier {
                 // A sidebar row (`tab:` or `folder:`); anything else isn't for a folder.
                 let moving = items.compactMap(SidebarDragPayload.item(from:)).filter { $0 != .folder(folder.id) }
                 guard !moving.isEmpty else { return false }
-                Task { await model.moveSidebarItems(moving, to: .pinned(folder.id), before: nil) }
+                Task { await model.dropSidebarRows(moving, to: .pinned(folder.id), before: nil) }
                 return true
             } isTargeted: { targeted in
                 isTargeted = targeted
@@ -295,7 +302,7 @@ private struct PinDropTarget: ViewModifier {
                         let moving = items.compactMap(SidebarDragPayload.item(from:))
                         guard !moving.isEmpty else { return false }
                         model.revealPinnedTabs()
-                        Task { await model.moveSidebarItems(moving, to: .pinned(nil), before: nil) }
+                        Task { await model.dropSidebarRows(moving, to: .pinned(nil), before: nil) }
                         return true
                     } isTargeted: { isTargeted = $0 }
                     .accessibilityHidden(true)
