@@ -175,11 +175,14 @@ final class SidebarMenuUITests: XCTestCase {
         app.typeKey(.tab, modifierFlags: .control)
         expectSelected("First", in: app)
 
-        XCUIElement.perform(withKeyModifiers: .control) {
-            app.typeKey(.tab, modifierFlags: [])
-            XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
-            app.typeKey(.tab, modifierFlags: [])
-        }
+        // Held, the switcher shows. XCUITest's held keys only ride on the keys it types (the app
+        // never sees ⌃ go down or up), so the Testing menu opens it as if ⌃ stayed down; ⌃⇥ then
+        // moves down it and ⌃↩ switches, as releasing ⌃ does (checked by RecentTabsTests).
+        app.menuBars.menuBarItems["Testing"].click()
+        app.menuBars.menuItems["Hold the Recent Tab Switcher Open"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+        app.typeKey(.tab, modifierFlags: .control)
+        app.typeKey(.return, modifierFlags: .control)
         expectSelected("Second", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForNonExistence(timeout: 5))
         // ⌃⇧⇥ goes the other way, to the one used longest ago (AppKit reports ⇧⇥ as a back tab).

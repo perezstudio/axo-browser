@@ -106,6 +106,11 @@ struct AxoApp: App {
                     // Ends the shown page's web content process, as a crash would, for the
                     // crashed page's UI test (#75). WebKit only: UI testing mode never uses
                     // Chromium, whose crashes the engine's scripts/test_page_problems.sh checks.
+                    // Opens the ⌃⇥ switcher as if ⌃ stayed down (#101): XCUITest's held keys
+                    // never reach the app as ⌃ going down or up, so its ⌃⇥ always switches at once.
+                    Button("Hold the Recent Tab Switcher Open") {
+                        model.openRecentTabSwitcherHeld()
+                    }
                     Button("End the Page’s Process") {
                         guard let id = model.shownTab?.id, let webView = model.pool.liveWebView(for: id) else { return }
                         WebContentProcess.end(for: webView)

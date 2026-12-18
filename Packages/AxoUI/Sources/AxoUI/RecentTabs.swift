@@ -120,6 +120,18 @@ extension BrowserModel {
     /// (or, backward, the one used longest ago), or moves its highlight while it's open. Chosen
     /// from the menu without ⌃ held, it switches at once.
     public func switchToRecentTab(backward: Bool = false) {
+        switchToRecentTab(backward: backward, controlHeld: isControlHeld())
+    }
+
+    /// Opens the switcher as ⌃⇥ does while ⌃ stays down, for UI tests (the Testing menu): the
+    /// keys XCUITest holds only ride on the keys it types, so the app never sees ⌃ go down, and
+    /// ⌃⇥ from a test always switches at once. ⌃⇥ then moves the highlight and ⌃↩ switches.
+    public func openRecentTabSwitcherHeld() {
+        switchToRecentTab(backward: false, controlHeld: true)
+    }
+
+    /// ⌃⇥ or ⌃⇧⇥, knowing whether ⌃ is still down.
+    func switchToRecentTab(backward: Bool, controlHeld: Bool) {
         if recentSwitcher != nil {
             moveRecentTabHighlight(by: backward ? -1 : 1)
             return
@@ -127,7 +139,7 @@ extension BrowserModel {
         let items = recentTabItems()
         guard items.count > 1 else { return }
         recentSwitcher = RecentTabSwitcher(items: items, highlighted: backward ? items.count - 1 : 1, pointerLocation: currentPointerLocation())
-        guard isControlHeld() else {
+        guard controlHeld else {
             commitRecentTabSwitch()
             return
         }
