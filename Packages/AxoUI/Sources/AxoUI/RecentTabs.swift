@@ -373,4 +373,60 @@ private struct RecentTabRow: View {
         .accessibilityIdentifier("recentTabItem")
     }
 }
+
+/// Takes ⌃⇥ and ⌃⇧⇥ pressed in this window before the view with the keyboard does (#101): a
+/// WebKit page with the keyboard keeps them from the menu's key equivalents, so ⌃⇥ did nothing
+/// while a page had focus. The menu items stay, for their shortcuts' display and VoiceOver. Once
+/// the switcher is open its own monitor reads the keys. Draws nothing and takes no clicks.
+struct RecentTabKeyCatcher: NSViewRepresentable {
+    let model: BrowserModel
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView(model: model) }
+    func updateNSView(_ view: CatcherView, context: Context) { view.model = model }
+
+    final class CatcherView: NSView {
+        var model: BrowserModel
+        private var monitor: Any?
+
+        init(model: BrowserModel) {
+            self.model = model
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                // Only what's read from the event crosses to the main actor.
+                let code = event.keyCode
+                let flags = event.modifierFlags
+                let fromWindow = event.window.map(ObjectIdentifier.init)
+                let handled = MainActor.assumeIsolated {
+                    guard let self, let window = self.window, fromWindow == ObjectIdentifier(window) else { return false }
+                    return self.model.handleRecentTabShortcut(code: code, flags: flags)
+                }
+                return handled ? nil : event
+            }
+        }
+    }
+}
+
+extension BrowserModel {
+    /// Whether a key press in the browser window was ⌃⇥ or ⌃⇧⇥ and opened the switcher (or, with
+    /// nothing to switch to, did nothing). Other keys, and every key while the switcher is open
+    /// or first run shows, go on as usual.
+    func handleRecentTabShortcut(code: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        let modifiers = flags.intersection([.control, .shift, .option, .command])
+        guard code == 48, modifiers == .control || modifiers == [.control, .shift],
+              recentSwitcher == nil, firstRun == nil, hasRecentTabsToSwitchTo else { return false }
+        switchToRecentTab(backward: modifiers.contains(.shift))
+        return true
+    }
+}
 #endif

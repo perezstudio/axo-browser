@@ -174,6 +174,8 @@ public struct BrowserWindow: View {
         // The ⌃⇥ switcher (#101), over the window's middle in every layout, page full screen
         // included. It takes no focus (its keys come through a monitor), so it can sit here.
         .overlay { RecentTabSwitcherOverlay(model: model) }
+        // ⌃⇥ itself, taken before a page can keep it from the menu (#101).
+        .background { RecentTabKeyCatcher(model: model).accessibilityHidden(true) }
         .animation(.easeInOut(duration: 0.4), value: model.firstRun == nil)
         // While first run shows, the toolbar hides and the menus' commands (which need the
         // window's model) are off, so nothing acts on the window behind the card.

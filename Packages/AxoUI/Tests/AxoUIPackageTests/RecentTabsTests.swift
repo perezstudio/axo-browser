@@ -262,4 +262,22 @@ struct RecentTabsTests {
         try await waitUntil { model.split(of: a) != nil }
         #expect(!model.hasRecentTabsToSwitchTo, "Two tabs in one split are one row")
     }
+
+    #if os(macOS)
+    /// ⌃⇥ pressed while a page has the keyboard is taken before the page can keep it from the
+    /// menu; other keys, and ⌃⇥ with ⌥ or ⌘, go on.
+    @Test func controlTabIsTakenBeforeThePage() async throws {
+        _ = try await open("a")
+        _ = try await open("b")
+        #expect(!model.handleRecentTabShortcut(code: 48, flags: []), "A plain ⇥ is the page's")
+        #expect(!model.handleRecentTabShortcut(code: 48, flags: [.control, .option]))
+        #expect(!model.handleRecentTabShortcut(code: 0, flags: .control), "⌃A is the page's")
+        #expect(model.recentSwitcher == nil)
+        #expect(model.handleRecentTabShortcut(code: 48, flags: [.control, .capsLock]))
+        #expect(model.recentSwitcher?.highlightedItem.title == "a")
+        #expect(!model.handleRecentTabShortcut(code: 48, flags: .control), "The open switcher reads its own keys")
+        model.cancelRecentTabSwitch()
+        #expect(model.handleRecentTabShortcut(code: 48, flags: [.control, .shift]), "⌃⇧⇥ too")
+    }
+    #endif
 }
