@@ -180,6 +180,14 @@ public final class BrowserModel {
     /// The notice the pointer is over, which keeps it up.
     var heldNoticeID: Notice.ID?
     @ObservationIgnored var noticeDismissal: Task<Void, Never>?
+    /// The sidebar changes Edit › Undo and Redo take back (#118, `OrganizingUndo.swift`).
+    public internal(set) var organizingHistory = OrganizingHistory()
+    /// Whether a step is being recorded, undone, or redone. They take turns
+    /// (`takeOrganizingTurn`), and nothing is pruned meanwhile.
+    @ObservationIgnored var isOrganizing = false
+    /// Steps waiting for their turn, first come first served.
+    @ObservationIgnored var organizingWaiters: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored var organizingPruneTask: Task<Void, Never>?
     /// Waits out a notice's time on screen. Tests replace it to decide when notices go, and the
     /// app keeps notices up longer in test runs, where each UI query can take seconds.
     @ObservationIgnored public var noticeSleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
@@ -713,6 +721,18 @@ public final class BrowserModel {
         theme: SpaceTheme? = nil
     ) async {
         guard let current = space else { return }
+        // Every Space record is in each step, so the new one's is too.
+        // A Space made with a new profile isn't a step: Undo would leave the profile behind.
+        guard newProfileName == nil else {
+            return await createSpace(name: name, newProfileName: newProfileName, profileID: chosenProfileID, icon: icon, theme: theme, from: current)
+        }
+        await recordingUndo("New Space", in: OrganizingScope()) {
+            await createSpace(name: name, newProfileName: nil, profileID: chosenProfileID, icon: icon, theme: theme, from: current)
+        }
+    }
+
+    private func createSpace(name: String, newProfileName: String?, profileID chosenProfileID: Profile.ID?, icon: String?,
+                             theme: SpaceTheme?, from current: Space) async {
         do {
             // A new profile, a chosen one, or the shown Space's.
             let profileID = if let newProfileName {
@@ -733,6 +753,10 @@ public final class BrowserModel {
 
     /// Renames a Space.
     public func renameSpace(_ id: Space.ID, to name: String) async {
+        await recordingUndo("Rename Space", in: OrganizingScope()) { await saveSpaceName(id, name) }
+    }
+
+    private func saveSpaceName(_ id: Space.ID, _ name: String) async {
         do {
             try await store.renameSpace(id: id, to: name)
             spaces = inMovedOrder(try await store.spaces())
@@ -746,6 +770,13 @@ public final class BrowserModel {
     /// next to it. The last Space can't be deleted.
     public func deleteSpace(_ id: Space.ID) async {
         guard spaces.count > 1, let index = spaces.firstIndex(where: { $0.id == id }) else { return }
+        // Its rows go with it, history visits included (and come back with Undo).
+        await recordingUndo("Delete Space", in: OrganizingScope(spaceIDs: [id], includesHistory: true)) {
+            await removeSpace(id, at: index)
+        }
+    }
+
+    private func removeSpace(_ id: Space.ID, at index: Int) async {
         let name = spaces[index].name
         do {
             let closedTabs = try await store.deleteSpace(id: id)
@@ -844,7 +875,7 @@ public final class BrowserModel {
     /// filled, #84).
     ///
     /// `leavingLibrary` false keeps the Library open, when the window moves on by itself.
-    private func show(_ target: Space, selectingTab: Bool = true, leavingLibrary: Bool = true) async throws {
+    func show(_ target: Space, selectingTab: Bool = true, leavingLibrary: Bool = true) async throws {
         hideTabPreview()
         // The old Space's list may never say its scrolling stopped once it's hidden.
         isSidebarScrolling = false
@@ -951,6 +982,7 @@ public final class BrowserModel {
                     // Re-read for the same reason as tabs: never apply a stale list.
                     guard let self else { return }
                     try await self.refreshSpaces()
+                    self.scheduleOrganizingPrune()
                 }
             } catch {
                 self?.logger.error("Space observation failed: \(error)")
@@ -1158,6 +1190,15 @@ public final class BrowserModel {
     /// `byPerson` (⌘W, the context menu) shows a notice with Undo for an unpinned tab; closes
     /// the engine or an extension asks for are only announced.
     public func closeTab(_ id: AxoCore.Tab.ID, byPerson: Bool = false) async {
+        // Only the person's closes can be undone: the engine's and extensions' are theirs.
+        if byPerson {
+            await recordingUndo("Close Tab") { await closeTab(id, recording: true) }
+        } else {
+            await closeTab(id, recording: false)
+        }
+    }
+
+    private func closeTab(_ id: AxoCore.Tab.ID, recording byPerson: Bool) async {
         // Its row goes, and SwiftUI doesn't always say the pointer left it (#76).
         if tabPreviewRequest?.contains(id) == true { hideTabPreview() }
         logger.notice("Closing tab \(id, privacy: .public)\(byPerson ? " (by the person)" : "", privacy: .public); selected: \(self.selectedTabID?.uuidString ?? "none", privacy: .public)")
@@ -1188,15 +1229,9 @@ public final class BrowserModel {
             return
         }
         if byPerson, !tab.isPinned {
-            let spaceID = space.id
-            postNotice("Closed \(TabRow.displayTitle(for: tab))") { [weak self] in
-                // Only in the Space it left, and only while it's still archived there (not
-                // reopened with ⇧⌘T, or moved to another Space by sync). It comes back as a tab of
-                // its own, at the end, not in a split it was part of.
-                guard let self, self.space?.id == spaceID,
-                      await self.archivedTabs().contains(where: { $0.id == id }) else { return }
-                await self.restoreTab(id)
-            }
+            // Undo is Edit › Undo's: the tab comes back to its place (and its split), only while
+            // it's still closed (not reopened with ⇧⌘T, or moved by another device).
+            postNotice("Closed \(TabRow.displayTitle(for: tab))", undo: undoForNotice())
         } else {
             announce(tab.isPinned ? "Unloaded \(TabRow.displayTitle(for: tab))" : "Closed \(TabRow.displayTitle(for: tab))")
         }
@@ -1288,6 +1323,10 @@ public final class BrowserModel {
 
     /// Pins or unpins a tab. Pinning makes its current page the tab's home page.
     public func setPinned(_ pinned: Bool, tabID: AxoCore.Tab.ID) async {
+        await recordingUndo(pinned ? "Pin Tab" : "Unpin Tab") { await savePinned(pinned, tabID: tabID) }
+    }
+
+    private func savePinned(_ pinned: Bool, tabID: AxoCore.Tab.ID) async {
         guard let space else { return }
         if pinned { revealPinnedTabs() }
         do {
@@ -1337,14 +1376,16 @@ public final class BrowserModel {
     /// folder into it.
     public func createFolder(named name: String, parent: Folder.ID? = nil, moving item: PinnedItem? = nil) async {
         guard let space else { return }
-        do {
-            let folder = try await store.createFolder(named: name, in: space.id, parent: parent)
-            if let item {
-                try await store.movePinnedItem(item, into: folder.id, after: nil)
+        await recordingUndo("New Folder") {
+            do {
+                let folder = try await store.createFolder(named: name, in: space.id, parent: parent)
+                if let item {
+                    try await store.movePinnedItem(item, into: folder.id, after: nil)
+                }
+                try await refreshSidebar()
+            } catch {
+                report(error, "Axo couldn't create the folder.")
             }
-            try await refreshSidebar()
-        } catch {
-            report(error, "Axo couldn't create the folder.")
         }
     }
 
@@ -1352,6 +1393,10 @@ public final class BrowserModel {
     /// page's title, or with `nil` resets it to the page's. Its page, history, and what extensions
     /// see keep the page's title.
     public func renameTab(_ id: AxoCore.Tab.ID, to name: String?) async {
+        await recordingUndo(name == nil ? "Reset Name" : "Rename Tab") { await saveTabName(id, name) }
+    }
+
+    private func saveTabName(_ id: AxoCore.Tab.ID, _ name: String?) async {
         let before = tabs.first { $0.id == id }
         do {
             try await store.renameTab(id: id, to: name)
@@ -1370,13 +1415,17 @@ public final class BrowserModel {
 
     /// Renames a folder.
     public func renameFolder(_ id: Folder.ID, to name: String) async {
-        await changeFolders("Axo couldn't rename the folder.") { try await self.store.renameFolder(id: id, to: name) }
+        await recordingUndo("Rename Folder") {
+            await changeFolders("Axo couldn't rename the folder.") { try await self.store.renameFolder(id: id, to: name) }
+        }
     }
 
     /// Deletes a folder. Its tabs and subfolders move up a level.
     public func deleteFolder(_ id: Folder.ID) async {
         if selectedFolderID == id { selectedFolderID = nil }
-        await changeFolders("Axo couldn't delete the folder.") { try await self.store.deleteFolder(id: id) }
+        await recordingUndo("Delete Folder") {
+            await changeFolders("Axo couldn't delete the folder.") { try await self.store.deleteFolder(id: id) }
+        }
     }
 
     /// Expands or collapses a folder.
@@ -1438,8 +1487,10 @@ public final class BrowserModel {
     public func move(_ item: PinnedItem, toFolder folder: Folder.ID?, postsNotice: Bool = true) async {
         // After a split's row means after its last pane, never between its panes.
         let anchor = PinnedNode.items(at: folder, in: pinnedTree).last { $0 != item }.map(anchorAfterRow)
-        await changeFolders("Axo couldn't move that.") {
-            try await self.store.movePinnedItem(item, into: folder, after: anchor)
+        await recordingUndo("Move to Folder") {
+            await changeFolders("Axo couldn't move that.") {
+                try await self.store.movePinnedItem(item, into: folder, after: anchor)
+            }
         }
         guard postsNotice else { return }
         let name = folder.flatMap { id in folders.first { $0.id == id }?.name }
@@ -1455,8 +1506,10 @@ public final class BrowserModel {
         let insertIndex = destination > sourceIndex ? destination - 1 : destination
         guard insertIndex != sourceIndex else { return }
         let anchor = insertIndex == 0 ? nil : anchorAfterRow(remaining[insertIndex - 1])
-        await changeFolders("Axo couldn't move that.") {
-            try await self.store.movePinnedItem(moving, into: parent, after: anchor)
+        await recordingUndo("Move") {
+            await changeFolders("Axo couldn't move that.") {
+                try await self.store.movePinnedItem(moving, into: parent, after: anchor)
+            }
         }
     }
 
@@ -1523,11 +1576,13 @@ public final class BrowserModel {
         let insertIndex = destination > sourceIndex ? destination - 1 : destination
         guard insertIndex != sourceIndex else { return }
         let position: TabPosition = insertIndex == 0 ? .start : .after(remaining[insertIndex - 1].id)
-        do {
-            try await store.moveTab(id: moving.id, to: position)
-            tabs = try await store.tabs(in: space.id)
-        } catch {
-            report(error, "Axo couldn't move the tab.")
+        await recordingUndo("Move Tab") {
+            do {
+                try await store.moveTab(id: moving.id, to: position)
+                tabs = try await store.tabs(in: space.id)
+            } catch {
+                report(error, "Axo couldn't move the tab.")
+            }
         }
     }
 
@@ -2014,6 +2069,7 @@ public final class BrowserModel {
                     let current = try await self.store.tabs(in: spaceID)
                     guard self.space?.id == spaceID else { return }
                     self.tabs = current
+                    self.scheduleOrganizingPrune()
                     await self.loadSavedFavicons()
                 }
             } catch {

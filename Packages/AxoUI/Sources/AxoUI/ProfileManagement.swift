@@ -116,6 +116,10 @@ extension BrowserModel {
 
     /// Moves a Space in the Space order, after `anchor` or first when it's `nil`.
     public func moveSpace(_ spaceID: Space.ID, after anchor: Space.ID?) async {
+        await recordingUndo("Move Space", in: OrganizingScope()) { await placeSpace(spaceID, after: anchor) }
+    }
+
+    private func placeSpace(_ spaceID: Space.ID, after anchor: Space.ID?) async {
         do {
             // The Space observation updates `spaces`.
             try await store.moveSpace(id: spaceID, after: anchor)

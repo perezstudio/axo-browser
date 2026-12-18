@@ -92,6 +92,8 @@ struct FavoritesModelTests {
         }
         await model.openTab(url: try page("inbox"))
         let id = try #require(model.selectedTabID)
+        // WebKit can refuse a second file asked for while the first one is still loading.
+        try await waitUntil { model.pool.state(for: id)?.title == "inbox" && model.pool.state(for: id)?.isLoading == false }
         await model.addToFavorites(id)
         let profileID = try #require(model.space).profileID
         let elsewhere = try page("archive")

@@ -48,6 +48,10 @@ extension BrowserModel {
 
     /// Makes a tab a favorite of its Space's profile. It keeps its page and stays selected.
     public func addToFavorites(_ tabID: AxoCore.Tab.ID) async {
+        await recordingUndo("Add to Favorites") { await makeFavorite(tabID) }
+    }
+
+    private func makeFavorite(_ tabID: AxoCore.Tab.ID) async {
         guard let space else { return }
         do {
             let favorite = try await store.favorites.add(fromTab: tabID)
@@ -56,7 +60,7 @@ extension BrowserModel {
             tabs = try await store.tabs(in: space.id)
             onTabEvent?(.closed(tabID))
             if selectedTabID == tabID { activateSelectedTab() }
-            postNotice("Added \(Self.title(of: favorite)) to Favorites")
+            postNotice("Added \(Self.title(of: favorite)) to Favorites", undo: undoForNotice())
         } catch {
             report(error, "Axo couldn't add the favorite.")
         }
@@ -64,6 +68,10 @@ extension BrowserModel {
 
     /// Removes a favorite, closing its page.
     public func removeFavorite(_ id: Favorite.ID) async {
+        await recordingUndo("Remove from Favorites") { await deleteFavorite(id) }
+    }
+
+    private func deleteFavorite(_ id: Favorite.ID) async {
         guard let favorite = favorites.first(where: { $0.id == id }) else { return }
         do {
             try await store.favorites.remove(id)
@@ -71,7 +79,7 @@ extension BrowserModel {
             prompts.dismissAll(from: id)
             pool.discard(id)
             if selectedTabID == id { select(visibleTabOrder.first) }
-            postNotice("Removed \(Self.title(of: favorite)) from Favorites")
+            postNotice("Removed \(Self.title(of: favorite)) from Favorites", undo: undoForNotice())
         } catch {
             report(error, "Axo couldn't remove the favorite.")
         }
@@ -80,6 +88,10 @@ extension BrowserModel {
     /// Turns a favorite into a pinned tab of the current Space (or, with `pinned` false, a tab
     /// in its tabs section), keeping its page.
     public func moveFavoriteToPinned(_ id: Favorite.ID, pinned: Bool = true) async {
+        await recordingUndo(pinned ? "Pin Favorite" : "Move to Sidebar") { await favoriteToTab(id, pinned: pinned) }
+    }
+
+    private func favoriteToTab(_ id: Favorite.ID, pinned: Bool) async {
         guard let space else { return }
         do {
             try await store.favorites.moveToTab(id, in: space.id, pinned: pinned)
@@ -106,9 +118,15 @@ extension BrowserModel {
                 shown = order.map(\.id)
             }
         }
-        do {
-            try await store.favorites.move(id, after: anchor)
-        } catch {
+        let saved = await recordingUndo("Move Favorite") { () -> Error? in
+            do {
+                try await store.favorites.move(id, after: anchor)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        if let error = saved {
             // Back where it was, unless something else has changed the order meanwhile (a later
             // move, or a sync), with the favorites' latest records.
             if let shown, favorites.map(\.id) == shown {
@@ -180,6 +198,7 @@ extension BrowserModel {
                     // Re-read, so a value observed before this model's own write can't undo it.
                     guard let self, self.favoritesProfileID == profileID else { return }
                     self.favorites = try await self.store.favorites.favorites(for: profileID)
+                    self.scheduleOrganizingPrune()
                 }
             } catch {
                 self?.logger.error("Favorite observation failed: \(error)")
