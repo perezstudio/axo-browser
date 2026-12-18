@@ -147,6 +147,8 @@ struct RecentTabsTests {
         #expect(model.recentSwitcher == nil && model.selectedTabID == a)
     }
 
+    // The switcher's keys are the Mac's.
+    #if os(macOS)
     /// The Testing menu's Hold the Recent Tab Switcher Open: UI tests can't hold ⌃ where the app
     /// sees it, so it opens as if ⌃ stayed down, and ⌃⇥ and ⌃↩ (as the UI test types them) work it.
     @Test func theTestingMenuHoldsTheSwitcherOpenWithoutControl() async throws {
@@ -161,6 +163,7 @@ struct RecentTabsTests {
         #expect(model.handleRecentTabKey(isFlagsChange: false, code: 36, flags: .control), "⌃↩")
         #expect(model.recentSwitcher == nil && model.selectedTabID == a)
     }
+    #endif
 
     @Test func oneTabHasNothingToSwitchTo() async throws {
         _ = try await open("a")
