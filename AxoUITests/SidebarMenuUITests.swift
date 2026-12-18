@@ -563,8 +563,9 @@ final class SidebarMenuUITests: XCTestCase {
 
         choose("Rename…", on: folderRow("Inner", in: sidebar), in: app)
         // In the folder's row, as tabs are named.
-        // By its label: in a pinned row, the Pinned section's identifier replaces the field's.
-        let folderName = sidebar.textFields["Folder Name"]
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's, and
+        // the list makes a folder's row (a disclosure group's label) one static text.
+        let folderName = sidebar.descendants(matching: .any)["Folder Name"]
         XCTAssertTrue(folderName.waitForExistence(timeout: 5))
         XCTAssertEqual(folderName.value as? String, "Inner")
         folderName.typeKey("a", modifierFlags: .command)
