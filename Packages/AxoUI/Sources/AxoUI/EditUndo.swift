@@ -19,8 +19,35 @@ final class EditUndoRouter {
         case organizing
     }
 
-    /// Bumped whenever the focus or an undo manager changes, so the menu's titles follow.
-    private(set) var revision = 0
+    /// What the menu shows about the focused view, from AppKit. It changes only when one of its
+    /// values does, never on a notification that changed nothing: each change rebuilds the main
+    /// menu, and a rebuild can itself post such notifications.
+    struct Focus: Equatable {
+        var responder: ObjectIdentifier?
+        var isText = false
+        var hasInputContext = false
+        var undoTitle = "Undo"
+        var redoTitle = "Redo"
+        var canUndo = false
+        var canRedo = false
+
+        /// The key window's first responder as it is now.
+        @MainActor static var current: Focus {
+            guard let responder = NSApp.keyWindow?.firstResponder else { return Focus() }
+            let manager = responder.undoManager
+            return Focus(
+                responder: ObjectIdentifier(responder),
+                isText: responder is NSText,
+                hasInputContext: (responder as? NSView)?.inputContext != nil,
+                undoTitle: manager?.undoMenuItemTitle ?? "Undo",
+                redoTitle: manager?.redoMenuItemTitle ?? "Redo",
+                canUndo: manager?.canUndo ?? false,
+                canRedo: manager?.canRedo ?? false
+            )
+        }
+    }
+
+    private(set) var focus = Focus()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var responderObservation: NSKeyValueObservation?
 
@@ -35,18 +62,25 @@ final class EditUndoRouter {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if becameKey { self?.follow(NSApp.keyWindow) }
-                    self?.revision &+= 1
+                    self?.refresh()
                 }
             })
         }
         follow(NSApp?.keyWindow)
+        refresh()
+    }
+
+    /// Reads the focus again, keeping the old value when nothing changed.
+    private func refresh() {
+        let now = Focus.current
+        if now != focus { focus = now }
     }
 
     /// Follows the key window's first responder.
     private func follow(_ window: NSWindow?) {
         responderObservation = window?.observe(\.firstResponder) { [weak self] _, _ in
             // KVO notes come on the thread that changed it, which for AppKit's focus is main.
-            Task { @MainActor in self?.revision &+= 1 }
+            Task { @MainActor in self?.refresh() }
         }
     }
 
@@ -73,7 +107,7 @@ final class EditUndoRouter {
 
     /// The menu item's title: "Undo Delete Folder", or the focused view's own ("Undo Typing").
     func title(undoing: Bool, model: BrowserModel?) -> String {
-        _ = revision
+        _ = focus
         let plain = undoing ? "Undo" : "Redo"
         switch route(undoing: undoing, model: model) {
         case .organizing:
@@ -87,7 +121,7 @@ final class EditUndoRouter {
 
     /// Whether the item can be chosen.
     func isEnabled(undoing: Bool, model: BrowserModel?) -> Bool {
-        _ = revision
+        _ = focus
         switch route(undoing: undoing, model: model) {
         case .organizing:
             return (undoing ? model?.organizingUndoName : model?.organizingRedoName) != nil
