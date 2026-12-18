@@ -41,6 +41,10 @@ public struct BrowserCommands: Commands {
                 .disabled(model?.isDefaultBrowser == nil)
             }
         }
+        // Undo and Redo take back organizing the sidebar (#118), while text keeps its own.
+        CommandGroup(replacing: .undoRedo) {
+            EditUndoCommands(model: model)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { model?.beginNewTab() }
                 .keyboardShortcut("t")

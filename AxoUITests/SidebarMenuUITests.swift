@@ -604,6 +604,31 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Docs"].exists, "Deleting folders keeps what was in them")
     }
 
+    /// Edit › Undo takes back deleting a folder, naming it in the menu, and Redo deletes it
+    /// again (#118).
+    @MainActor
+    func testUndoBringsBackADeletedFolder() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        app.typeKey("n", modifierFlags: [.command, .control])
+        let nameField = app.textFields["nameField"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.typeText("Work\n")
+        let work = folderRow("Work", in: sidebar)
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+
+        choose("Delete Folder", on: work, in: app)
+        XCTAssertTrue(work.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.menuBars.menuItems["Undo Delete Folder"].waitForExistence(timeout: 5), "The menu names the action")
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(folderRow("Work", in: sidebar).waitForExistence(timeout: 5), "⌘Z brings it back")
+        XCTAssertTrue(app.menuBars.menuItems["Redo Delete Folder"].waitForExistence(timeout: 5))
+
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertTrue(folderRow("Work", in: sidebar).waitForNonExistence(timeout: 5), "⇧⌘Z deletes it again")
+    }
+
     // MARK: Favorites
 
     /// A favorite's menu: Move Left and Move Right (each disabled at its end), Make This Page

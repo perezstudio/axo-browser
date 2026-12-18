@@ -126,6 +126,10 @@ extension BrowserModel {
     /// Closes every selected row: unpinned tabs together under one notice whose Undo brings them
     /// back, and pinned ones unloaded. The tab after them is selected.
     public func closeSelectedTabs() async {
+        await recordingUndo("Close Tabs") { await closeChosenTabs() }
+    }
+
+    private func closeChosenTabs() async {
         let ids = selectedRowsTabIDs
         let pinned = ids.filter { id in tabs.first { $0.id == id }?.isPinned == true }
         let unpinned = ids.filter { !pinned.contains($0) }
@@ -143,8 +147,12 @@ extension BrowserModel {
 
     /// Pins every selected row, or unpins them all when they all are, keeping their order.
     public func togglePinSelectedTabs() async {
+        let pin = !selectedRowTabs.allSatisfy(\.isPinned)
+        await recordingUndo(pin ? "Pin Tabs" : "Unpin Tabs") { await pinChosenTabs(pin) }
+    }
+
+    private func pinChosenTabs(_ pin: Bool) async {
         let rows = selectedRowTabs
-        let pin = !rows.allSatisfy(\.isPinned)
         let kept = multiSelection
         for tab in rows where tab.isPinned != pin { await setPinned(pin, tabID: tab.id) }
         multiSelection = kept.filter { item in if case .tab(let id) = item { tabs.contains { $0.id == id } } else { false } }
@@ -154,15 +162,23 @@ extension BrowserModel {
     /// Moves every selected row into a folder (`nil` for the top of the pinned section), keeping
     /// their order.
     public func moveSelectedTabs(toFolder folder: Folder.ID?) async {
+        await recordingUndo("Move to Folder") { await moveChosenTabs(toFolder: folder) }
+    }
+
+    private func moveChosenTabs(toFolder folder: Folder.ID?) async {
         let rows = selectedRowTabs
         for tab in rows { await move(.tab(tab.id), toFolder: folder, postsNotice: false) }
         let name = folder.flatMap { id in folders.first { $0.id == id }?.name } ?? "Pinned"
-        postNotice("Moved \(Self.tabCount(rows.count).lowercased()) to \(name)")
+        postNotice("Moved \(Self.tabCount(rows.count).lowercased()) to \(name)", undo: undoForNotice())
     }
 
     /// Moves every selected row to another Space under one notice, whose Undo puts them all back
     /// where they were. Rows that can't move (a split's) stay.
     public func moveSelectedTabs(toSpace target: Space.ID) async {
+        await recordingUndo("Move to Space", in: organizingScope(including: [target])) { await moveChosenTabs(toSpace: target) }
+    }
+
+    private func moveChosenTabs(toSpace target: Space.ID) async {
         guard let space, let destination = spacesToMoveTabsTo.first(where: { $0.id == target }) else { return }
         let rows = selectedRowTabs.filter { canMoveToSpace($0.id) }
         multiSelection = []
@@ -180,18 +196,19 @@ extension BrowserModel {
             }
         }
         guard !moved.isEmpty else { return }
-        let shownID = space.id
         let profileNote = destination.profileID != space.profileID
             ? allProfiles.first { $0.id == destination.profileID }.map { " in the \($0.name) profile" } ?? "" : ""
-        postNotice(moved.count == 1 ? "Moved 1 tab to \(destination.name)\(profileNote)" : "Moved \(moved.count) tabs to \(destination.name)\(profileNote)") { [weak self] in
-            guard let self, self.space?.id == shownID else { return }
-            // Last moved first, so each goes back before the one that was after it.
-            for item in moved.reversed() { await self.returnMovedTab(item) }
-        }
+        // Undo puts every one back where it was.
+        postNotice(moved.count == 1 ? "Moved 1 tab to \(destination.name)\(profileNote)" : "Moved \(moved.count) tabs to \(destination.name)\(profileNote)",
+                   undo: undoForNotice())
     }
 
     /// Makes every selected row a favorite, in order. Splits' rows stay.
     public func addSelectedTabsToFavorites() async {
+        await recordingUndo("Add to Favorites") { await addChosenTabsToFavorites() }
+    }
+
+    private func addChosenTabsToFavorites() async {
         let rows = selectedRowTabs.filter { split(of: $0.id) == nil }
         multiSelection = []
         for tab in rows { await addToFavorites(tab.id) }

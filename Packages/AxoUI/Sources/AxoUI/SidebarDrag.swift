@@ -27,6 +27,10 @@ extension BrowserModel {
 
     private func applySidebarMove(_ items: [PinnedItem], to collection: SidebarCollection, before target: PinnedItem?) async {
         guard space != nil else { return }
+        await recordingUndo("Move") { await placeSidebarItems(items, to: collection, before: target) }
+    }
+
+    private func placeSidebarItems(_ items: [PinnedItem], to collection: SidebarCollection, before target: PinnedItem?) async {
         do {
             switch collection {
             case .pinned(let folder):
@@ -44,8 +48,10 @@ extension BrowserModel {
     /// placed before `favorite` or at the end. Folders don't become favorites.
     /// A chosen row brings the other chosen rows (#79), each placed in order before `favorite`.
     public func dropTabOnFavorites(_ tabID: AxoCore.Tab.ID, before favorite: Favorite.ID?) async {
-        for case .tab(let id) in draggedRows([.tab(tabID)]) {
-            await dropOneTabOnFavorites(id, before: favorite)
+        await recordingUndo("Add to Favorites") {
+            for case .tab(let id) in draggedRows([.tab(tabID)]) {
+                await dropOneTabOnFavorites(id, before: favorite)
+            }
         }
     }
 
@@ -67,10 +73,12 @@ extension BrowserModel {
     /// a tab) at the drop point, keeping its ID, so its page carries over.
     public func moveFavoriteToSidebar(_ id: Favorite.ID, to collection: SidebarCollection, before target: PinnedItem?) async {
         guard favorites.contains(where: { $0.id == id }) else { return }
-        // Straight into its section, so it's never a synced pinned tab on its way to the tabs.
-        await moveFavoriteToPinned(id, pinned: collection != .tabs)
-        guard tabs.contains(where: { $0.id == id }) else { return }
-        await moveSidebarItems([.tab(id)], to: collection, before: target)
+        await recordingUndo("Move to Sidebar") {
+            // Straight into its section, so it's never a synced pinned tab on its way to the tabs.
+            await moveFavoriteToPinned(id, pinned: collection != .tabs)
+            guard tabs.contains(where: { $0.id == id }) else { return }
+            await moveSidebarItems([.tab(id)], to: collection, before: target)
+        }
     }
 
     /// The rows to move, once each: a split moves by its row's tab alone, since the store keeps
