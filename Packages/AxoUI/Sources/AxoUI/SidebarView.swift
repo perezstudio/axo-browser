@@ -870,7 +870,8 @@ struct PinnedLevel: View {
 /// A folder row's name, value, and actions for VoiceOver, while it isn't being renamed. Its name
 /// is the label, so the value can add the item count. While it's renamed they're left off, as a
 /// tab row's are: on the row they'd make the name field part of one static element, with no field
-/// for VoiceOver (or UI tests) to reach.
+/// for VoiceOver (or UI tests) to reach. The row is then a container, since the list merges a
+/// disclosure group's label into one static element too.
 struct FolderRowAccessibility: ViewModifier {
     let model: BrowserModel
     let folder: Folder
@@ -879,7 +880,7 @@ struct FolderRowAccessibility: ViewModifier {
 
     func body(content: Content) -> some View {
         if isRenaming {
-            content
+            content.accessibilityElement(children: .contain)
         } else {
             content
                 .accessibilityLabel(folder.name)
