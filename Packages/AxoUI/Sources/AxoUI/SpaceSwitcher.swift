@@ -151,7 +151,12 @@ private struct SpaceDots: View {
                 // A tab row dropped on another of the profile's Spaces moves there (#78).
                 .dropDestination(for: String.self) { items, _ in
                     guard let id = model.tabToMove(droppedAs: items, to: space.id) else { return false }
-                    Task { await model.moveTab(id, toSpace: space.id) }
+                    // A chosen row brings the other chosen rows along (#79).
+                    if model.draggedRows([.tab(id)]).count > 1 {
+                        Task { await model.moveSelectedTabs(toSpace: space.id) }
+                    } else {
+                        Task { await model.moveTab(id, toSpace: space.id) }
+                    }
                     return true
                 } isTargeted: { isTargeted in
                     withAnimation(.snappy(duration: 0.2)) {

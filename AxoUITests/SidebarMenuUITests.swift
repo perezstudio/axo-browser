@@ -160,7 +160,7 @@ final class SidebarMenuUITests: XCTestCase {
     }
 
     /// ⌃⇥ goes back to the tab used before (#101), a quick press toggling between the two most
-    /// recent; held, the switcher shows, ⇥ again moves down it, and releasing ⌃ switches.
+    /// recent; held, the switcher shows, ⇥ again moves down it, and Return switches.
     @MainActor
     func testControlTabSwitchesToRecentTabs() throws {
         let (app, sidebar) = launchApp()
@@ -188,6 +188,32 @@ final class SidebarMenuUITests: XCTestCase {
         // ⌃⇧⇥ goes the other way, to the one used longest ago (AppKit reports ⇧⇥ as a back tab).
         app.typeKey(.tab, modifierFlags: [.control, .shift])
         expectSelected("Third", in: app)
+    }
+
+    /// ⌘-click chooses rows (#79) without changing the tab showing or choosing it too; their
+    /// menu acts on all of them.
+    @MainActor
+    func testCommandClickChoosesSeveralTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+        // As in Arc, the first ⌘-click chooses the tab showing too; a ⌘-click on it takes it
+        // out again, and it keeps showing.
+        XCUIElement.perform(withKeyModifiers: .command) {
+            sidebar.staticTexts["Second"].click()
+            sidebar.staticTexts["Third"].click()
+            sidebar.staticTexts["First"].click()
+        }
+        expectSelected("First", in: app)
+
+        choose("Close 2 Tabs", on: sidebar.staticTexts["Second"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["Second"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Third"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["First"].exists, "The tab showing stays")
+        expectSelected("First", in: app)
     }
 
     /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its

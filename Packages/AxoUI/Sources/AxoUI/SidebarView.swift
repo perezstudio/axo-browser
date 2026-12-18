@@ -444,6 +444,9 @@ struct SidebarTabRow: View {
                     if media.hasSound {
                         Button(media.muteTitle) { toggleMute() }
                     }
+                    if BrowserModel.usesDeviceInSiteSettings(media) {
+                        Button("Site Settings") { Task { await model.showSiteSettings(forTabUsingDevices: rowTabIDs) } }
+                    }
                     if problem != nil {
                         Button("Reload Page") { reloadStopped() }
                     }
@@ -507,11 +510,30 @@ struct SidebarTabRow: View {
         .onDisappear { model.endTabPreview(rowTabIDs) }
         // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
         // While a new tab is being chosen, New Tab's row is the active one.
-        .sidebarRowBackground(isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering)
+        // While rows are chosen (#79), the chosen ones take the strong fill and the row showing
+        // looks like any other unless it's chosen too, so the fill marks exactly what menus and
+        // keys will act on.
+        .sidebarRowBackground(isSelected: model.hasMultipleSelection ? isChosenWithOthers : isSelected && !model.isChoosingNewTab,
+                              isHovering: isHovering)
+        .accessibilityAddTraits(isChosenWithOthers ? .isSelected : [])
+        #if os(macOS)
+        // Says which tab a ⌘- or ⇧-click landed on (#79, `SidebarRowMarker`).
+        .background { SidebarRowMarker(tabID: tab.id).accessibilityHidden(true) }
+        #endif
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
-        // which redraws when it changes.
-        .contextMenu { TabContextMenu(model: model, tab: tab, media: media) }
+        // which redraws when it changes. A row chosen with others gets the menu for all of them.
+        .contextMenu {
+            if isChosenWithOthers {
+                SelectedTabsContextMenu(model: model)
+            } else {
+                TabContextMenu(model: model, tab: tab, media: media)
+            }
+        }
     }
+
+    /// Whether the row is one of several chosen together (#79). Reads only the chosen set, which
+    /// changes rarely, so a row doesn't redraw for other rows' changes.
+    private var isChosenWithOthers: Bool { model.multiSelection.contains(.tab(tab.id)) }
 
     @ViewBuilder
     private var content: some View {
@@ -609,8 +631,15 @@ struct TabContextMenu: View {
     var media = PageMedia()
 
     var body: some View {
-        if media.hasSound {
-            Button(media.muteTitle) { model.toggleMuted(model.muteTargets(for: tab.id)) }
+        if media.hasSound || BrowserModel.usesDeviceInSiteSettings(media) {
+            if media.hasSound {
+                Button(media.muteTitle) { model.toggleMuted(model.muteTargets(for: tab.id)) }
+            }
+            // A page using the camera, microphone, screen, or location (#74): Site Settings,
+            // where its access can be stopped.
+            if BrowserModel.usesDeviceInSiteSettings(media) {
+                Button("Site Settings…") { Task { await model.showSiteSettings(forTabUsingDevices: model.muteTargets(for: tab.id)) } }
+            }
             Divider()
         }
         if let split = model.split(of: tab.id) {
