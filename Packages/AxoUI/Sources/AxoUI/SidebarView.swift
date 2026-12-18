@@ -507,10 +507,11 @@ struct SidebarTabRow: View {
         .onDisappear { model.endTabPreview(rowTabIDs) }
         // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
         // While a new tab is being chosen, New Tab's row is the active one.
-        // One of several chosen (#79) but not the one showing: filled and outlined in the
-        // outline's color, so it stands out from rows that aren't chosen.
-        .sidebarRowBackground(isSelected: isSelected && !model.isChoosingNewTab, isHovering: isHovering,
-                              isChosen: isChosenWithOthers && !isSelected)
+        // While rows are chosen (#79), the chosen ones take the strong fill and the row showing
+        // looks like any other unless it's chosen too, so the fill marks exactly what menus and
+        // keys will act on.
+        .sidebarRowBackground(isSelected: model.hasMultipleSelection ? isChosenWithOthers : isSelected && !model.isChoosingNewTab,
+                              isHovering: isHovering)
         .accessibilityAddTraits(isChosenWithOthers ? .isSelected : [])
         // ⌘-click chooses this row or takes it out, ⇧-click the rows from the one showing (#79).
         .simultaneousGesture(TapGesture().modifiers(.command).onEnded { model.toggleChosen(tab.id) })
