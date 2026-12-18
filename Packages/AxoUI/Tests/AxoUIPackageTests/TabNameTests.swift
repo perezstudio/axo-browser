@@ -2,6 +2,9 @@ import AxoCore
 import AxoWebTestSupport
 import Foundation
 import Testing
+#if os(macOS)
+import AppKit
+#endif
 @testable import AxoUI
 @testable import AxoWeb
 
@@ -166,4 +169,24 @@ struct TabNameTests {
         await model.endRenamingFolder(folder.id, saving: "Projects")
         try await waitUntil { model.folders.first?.name == "Projects" }
     }
+
+    #if os(macOS)
+    /// The inline name field types on the row's own fill: neither the field nor AppKit's field
+    /// editor draws a box over it.
+    @Test func theInlineFieldDrawsNoBox() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let field = NSTextField(string: "Docs")
+        field.drawsBackground = true
+        window.contentView?.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.drawsBackground = true
+        InlineFieldFocus.FocusView.blend(field)
+        #expect(!field.drawsBackground)
+        #expect(!editor.drawsBackground)
+        #expect(field.focusRingType == .none)
+    }
+    #endif
 }

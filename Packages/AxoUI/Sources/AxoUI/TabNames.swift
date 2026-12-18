@@ -118,7 +118,7 @@ struct InlineNameField<Icon: View>: View {
 /// Gives the inline name field the keyboard through AppKit as it opens, since SwiftUI's focus
 /// request alone loses to the sidebar's list (the table AppKit had focused). Draws nothing and
 /// takes no clicks.
-private struct InlineFieldFocus: NSViewRepresentable {
+struct InlineFieldFocus: NSViewRepresentable {
     let prompt: String
 
     func makeNSView(context: Context) -> FocusView { FocusView(prompt: prompt) }
@@ -145,10 +145,25 @@ private struct InlineFieldFocus: NSViewRepresentable {
                 for _ in 0..<20 {
                     await Task.yield()
                     guard !Task.isCancelled, let self, let window = self.window else { return }
-                    if let field = self.nearestField(), field.currentEditor() == nil { window.makeFirstResponder(field) }
+                    if let field = self.nearestField() {
+                        if field.currentEditor() == nil { window.makeFirstResponder(field) }
+                        Self.blend(field)
+                    }
                     try? await Task.sleep(for: .milliseconds(40))
                 }
             }
+        }
+
+        /// Makes the field and its editor draw no background, so the name is typed on the row's
+        /// own fill, as in Arc: AppKit's field editor drew an opaque box over it.
+        static func blend(_ field: NSTextField) {
+            field.drawsBackground = false
+            field.backgroundColor = .clear
+            field.focusRingType = .none
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            editor.drawsBackground = false
+            editor.backgroundColor = .clear
+            editor.enclosingScrollView?.drawsBackground = false
         }
 
         /// The editable field with the prompt, under the nearest view above this one that has it.
