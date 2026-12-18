@@ -820,19 +820,14 @@ struct PinnedLevel: View {
                             guard isLive else { return }
                             model.beginRenamingFolder(folder.id)
                         }, including: model.renamingFolderID == folder.id ? .none : .all)
+                        .modifier(FolderRowAccessibility(
+                            model: model, folder: folder, isRenaming: model.renamingFolderID == folder.id,
+                            // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
+                            // as the list does, so its value says it isn't.
+                            value: (children.count == 1 ? "1 item" : "\(children.count) items")
+                                + (keepsTabs ? ", collapsed" : "")))
                         .tag(PinnedItem.folder(folder.id))
                         .sidebarDraggable(.folder(folder.id), isEnabled: isLive)
-                        // The name is the label, so the value can add the item count.
-                        .accessibilityLabel(folder.name)
-                        // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
-                        // as the list does, so its value says it isn't.
-                        .accessibilityValue((children.count == 1 ? "1 item" : "\(children.count) items")
-                            + (keepsTabs ? ", collapsed" : ""))
-                        .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
-                            Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
-                        }
-                        .sidebarMoveActions(model: model, item: .folder(folder.id))
-                        .accessibilityIdentifier("folderRow")
                         .contextMenu { FolderContextMenu(model: model, folder: folder) }
                         .folderDropTarget(model: model, folder: folder)
                 }
@@ -840,6 +835,32 @@ struct PinnedLevel: View {
         }
         // Rows drag between Pinned, folders, the tabs section, and Favorites (#77).
         .sidebarDropTarget(model: model, collection: .pinned(parent), items: nodes.map(\.item), isEnabled: isLive)
+    }
+}
+
+/// A folder row's name, value, and actions for VoiceOver, while it isn't being renamed. Its name
+/// is the label, so the value can add the item count. While it's renamed they're left off, as a
+/// tab row's are: on the row they'd make the name field part of one static element, with no field
+/// for VoiceOver (or UI tests) to reach.
+struct FolderRowAccessibility: ViewModifier {
+    let model: BrowserModel
+    let folder: Folder
+    let isRenaming: Bool
+    let value: String
+
+    func body(content: Content) -> some View {
+        if isRenaming {
+            content
+        } else {
+            content
+                .accessibilityLabel(folder.name)
+                .accessibilityValue(value)
+                .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
+                    Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
+                }
+                .sidebarMoveActions(model: model, item: .folder(folder.id))
+                .accessibilityIdentifier("folderRow")
+        }
     }
 }
 

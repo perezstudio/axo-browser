@@ -172,7 +172,8 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertFalse(app.windows.firstMatch.menuItems["Reset Name"].exists, "No name to reset yet")
         rename.click()
         // In the row itself, not a sheet.
-        let field = sidebar.textFields["tabNameField"]
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's.
+        let field = sidebar.textFields["Tab Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Docs", "It starts with the title the row shows")
         field.typeKey("a", modifierFlags: .command)
@@ -505,7 +506,8 @@ final class SidebarMenuUITests: XCTestCase {
 
         choose("Rename…", on: folderRow("Inner", in: sidebar), in: app)
         // In the folder's row, as tabs are named.
-        let folderName = sidebar.textFields["folderNameField"]
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's.
+        let folderName = sidebar.textFields["Folder Name"]
         XCTAssertTrue(folderName.waitForExistence(timeout: 5))
         XCTAssertEqual(folderName.value as? String, "Inner")
         folderName.typeKey("a", modifierFlags: .command)
