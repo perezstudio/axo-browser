@@ -91,11 +91,13 @@ extension BrowserModel {
         await moveSidebarItems(moving, to: collection, before: before)
     }
 
-    /// Stops choosing rows: Esc in the list.
-    public func collapseMultipleSelection() {
-        guard hasMultipleSelection else { return }
+    /// Stops choosing rows: Esc in the list. Answers whether there were any to stop choosing, so Esc goes on to others when there weren't.
+    @discardableResult
+    public func collapseMultipleSelection() -> Bool {
+        guard hasMultipleSelection else { return false }
         multiSelection = []
         announce("Stopped choosing tabs")
+        return true
     }
 
     /// "1 Tab" or "3 Tabs", for the menus' titles.
