@@ -424,7 +424,7 @@ Features beyond the milestones above, each a GitHub issue with its approach and 
   - [ ] [#106](https://github.com/perezstudio/axo-browser/issues/106) A global shortcut that opens a new mini window from any app.
 - Organization:
   - [ ] [#111](https://github.com/perezstudio/axo-browser/issues/111) Folders that follow a feed (RSS, Atom, JSON Feed).
-  - [ ] [#118](https://github.com/perezstudio/axo-browser/issues/118) Undo and Redo for sidebar and organization changes.
+  - [x] [#118](https://github.com/perezstudio/axo-browser/issues/118) Undo and Redo for sidebar and organization changes.
   - [ ] [#119](https://github.com/perezstudio/axo-browser/issues/119) Database backups, and restoring from them when the database is damaged.
 - Developer practices:
   - [ ] [#124](https://github.com/perezstudio/axo-browser/issues/124) A debug check that every live page belongs to a tab, favorite, Peek, or mini window.
