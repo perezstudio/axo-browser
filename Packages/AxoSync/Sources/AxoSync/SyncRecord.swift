@@ -65,7 +65,7 @@ public struct SyncRecordID: Hashable, Codable, Sendable, CustomStringConvertible
 /// | Favorite | `profileID`, `url` (its home page), `title`, `sortKey` |
 /// | Space | `profileID`, `name`, `sortKey`, `color`, `icon`, `theme` (JSON) |
 /// | Folder | `spaceID`, `parentID`, `name`, `sortKey` |
-/// | Tab (pinned) | `spaceID`, `folderID`, `url` (its home page), `title`, `sortKey` |
+/// | Tab (pinned) | `spaceID`, `folderID`, `url` (its home page), `title`, `sortKey`, `customTitle` (its own name, or empty for none; missing from an Axo before tab names, which leaves a name as it is) |
 public struct SyncRecord: Equatable, Codable, Sendable {
     public var id: SyncRecordID
     public var fields: [String: String]
@@ -87,7 +87,7 @@ public struct SyncRecord: Equatable, Codable, Sendable {
         case .favorite: ["profileID", "url", "title", "sortKey"]
         case .space: ["profileID", "name", "sortKey", "color", "icon", "theme"]
         case .folder: ["spaceID", "parentID", "name", "sortKey"]
-        case .tab: ["spaceID", "folderID", "url", "title", "sortKey"]
+        case .tab: ["spaceID", "folderID", "url", "title", "sortKey", "customTitle"]
         }
     }
 

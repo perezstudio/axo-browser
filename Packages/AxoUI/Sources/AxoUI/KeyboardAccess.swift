@@ -30,8 +30,9 @@ extension BrowserModel {
         selectedFolderID.flatMap { id in folders.first { $0.id == id } }
     }
 
-    /// The tabs in sidebar order as they appear on screen: pinned tabs (skipping those inside
-    /// collapsed folders), then the others.
+    /// The tabs in sidebar order as they appear on screen: pinned tabs (of those inside collapsed
+    /// folders, only the ones still in sight, ``staysWhenCollapsed(_:panes:selected:)``), then the
+    /// others. Pinned tabs the Space's name hides count, since selecting one brings its row back.
     public var visibleTabOrder: [AxoCore.Tab.ID] {
         // A split's row stands for all its panes, in pane order.
         func expanded(_ tab: AxoCore.Tab) -> [AxoCore.Tab.ID] {
@@ -41,7 +42,10 @@ extension BrowserModel {
             nodes.flatMap { node -> [AxoCore.Tab.ID] in
                 switch node {
                 case .tab(let tab): expanded(tab)
-                case .folder(let folder, let children): folder.isExpanded ? visible(children) : []
+                case .folder(let folder, let children):
+                    folder.isExpanded ? visible(children) : PinnedNode.keptTabs(in: children) { tab in
+                        staysWhenCollapsed(tab, panes: split(of: tab.id).map { panes(of: $0.id) }, selected: selectedTabID)
+                    }.flatMap(expanded)
                 }
             }
         }
@@ -73,10 +77,10 @@ extension BrowserModel {
         await move(item, toFolder: folder)
     }
 
-    /// Asks for a new name for the selected folder.
+    /// Renames the selected folder: in its row, or in a sheet with no sidebar on screen.
     public func renameSelectedFolder() {
         guard let folder = selectedFolder else { return }
-        namingRequest = .renameFolder(folder)
+        beginRenamingFolder(folder.id)
     }
 
     /// Deletes the selected folder. What's inside moves up a level.
@@ -156,13 +160,15 @@ extension BrowserModel {
     /// Gives keyboard focus to the selected page, as after closing the command bar or find bar,
     /// or a click on a tab, so typing and scrolling go to the page instead of nowhere.
     ///
-    /// It waits a turn, so SwiftUI has removed the overlay that had focus, and then, for a page
+    /// It waits a turn, so SwiftUI has removed what had focus over the page, and then, for a page
     /// not in a window yet (made or woken by the click, and mounted on SwiftUI's next update),
     /// until it is, for up to ``pageFocusWaitLimit``. It gives up if another tab is selected
     /// meanwhile, or another request replaces it.
     public func focusPage() {
         pageFocusRequestCount += 1
         pageFocusTask?.cancel()
+        // Beside the open Library, the page is out of reach.
+        guard !library.isOpen else { return }
         guard let selectedTabID else { return }
         // A page under Axo's own page (stopped, failed, a warning) never gets keys (#75, #178).
         guard pool.state(for: selectedTabID)?.isCovered != true else { return }

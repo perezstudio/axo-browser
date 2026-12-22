@@ -12,6 +12,16 @@ public struct BrowserWindow: View {
     /// Whether the tab bar is hidden, with tabs at the top (#136): the page is a card, and the bar
     /// floats in from the window's top edge.
     @State private var isTabBarHidden = false
+    /// The window's area, for the theme's background to line up across the sidebar and the
+    /// page card's margin (``ThemeCanvas``).
+    @State private var themeCanvas = ThemeCanvas()
+    /// The sidebar's pages of Spaces, shared by the docked and floating sidebars, which the
+    /// theme's backgrounds follow as they move (``SpaceThemeBlend``).
+    @State private var sidebarSwipe = SidebarSwipeState()
+    /// The sidebar's width in the window, for the Library, which comes in over it.
+    @State private var sidebarWidth: CGFloat = 0
+    /// The sidebar's width while it's docked, or 0 while it's hidden or tabs are at the top.
+    private var dockedSidebarWidth: CGFloat { tabsOnTop || isSidebarCollapsed ? 0 : sidebarWidth }
     /// Whether the hidden tab bar floats over the page.
     @State private var isTabBarFloating = false
     /// Whether the pointer is over the floating tab bar.
@@ -50,7 +60,7 @@ public struct BrowserWindow: View {
 
     /// Whether the window has no toolbar (#67): with the navigation bar in the sidebar and its
     /// address bar shown, outside full screen (where the title bar's area isn't there). The page
-    /// reaches the window's top edge and the page's tools are in the sidebar. With the sidebar's
+    /// card starts 8 pt below the window's top edge and the page's tools are in the sidebar. With the sidebar's
     /// address bar hidden, or in full screen, the toolbar comes back with the page's tools.
     /// Above the page (#170), the page's control bar stands in for the toolbar, always.
     private var hidesToolbar: Bool {
@@ -94,12 +104,6 @@ public struct BrowserWindow: View {
         !tabsOnTop && hidesToolbar && isSidebarCollapsed
     }
 
-    /// Whether the page is a card on the Space's theme: with the sidebar hidden (#67), or the
-    /// tab bar hidden (#136).
-    private var showsPageAsCard: Bool {
-        floatsSidebar || (tabsOnTop && isTabBarHidden && hidesToolbar)
-    }
-
     /// Whether the tab bar sits above the control bar (#136).
     private var showsTabBar: Bool {
         tabsOnTop && !isTabBarHidden && hidesToolbar
@@ -112,8 +116,24 @@ public struct BrowserWindow: View {
 
     public var body: some View {
         ZStack {
+            // The window's area in window coordinates, which the theme's backgrounds line up with.
+            Color.clear
+                .ignoresSafeArea()
+                // From the window's top-left corner: the root stops below the hidden title bar.
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGRect(x: 0, y: 0, width: frame.maxX, height: frame.maxY)
+                } action: { themeCanvas.frame = $0 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // Puts the window in full screen while a page fills it.
             PageFullscreenWindow(isFullscreen: model.fullscreenTabID != nil) { model.exitPageFullscreen() }
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            // The command bar, a panel of its own over the window (#87). An address edited in the
+            // sidebar shows its results there instead.
+            CommandPanelPresenter(model: model, isShown: model.isCommandBarVisible && !model.isAddressEditedInSidebar,
+                                  rows: model.commandResults.count, openCount: model.commandBarOpenCount)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
             // A page filling the screen (element.requestFullscreen()) shows alone, in place of the
@@ -137,6 +157,12 @@ public struct BrowserWindow: View {
                     .disabled(model.firstRun != nil)
                     .accessibilityHidden(model.firstRun != nil)
             }
+            // The Library, past the first Space. Beside the split view, not on it, so its search
+            // field can take focus.
+            if model.fullscreenTabID == nil {
+                LibraryLayer(model: model, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth,
+                             reachesTop: hidesToolbar, showsWindowControls: hidesToolbar)
+            }
             // A tab row's hover card (#76), over everything but first run, taking no clicks.
             TabPreviewLayer(model: model)
             // First run (#175), over the whole window until it's done.
@@ -145,6 +171,11 @@ public struct BrowserWindow: View {
                     .transition(.opacity)
             }
         }
+        // The ⌃⇥ switcher (#101), over the window's middle in every layout, page full screen
+        // included. It takes no focus (its keys come through a monitor), so it can sit here.
+        .overlay { RecentTabSwitcherOverlay(model: model) }
+        // ⌃⇥ itself, taken before a page can keep it from the menu (#101).
+        .background { RecentTabKeyCatcher(model: model).accessibilityHidden(true) }
         .animation(.easeInOut(duration: 0.4), value: model.firstRun == nil)
         // While first run shows, the toolbar hides and the menus' commands (which need the
         // window's model) are off, so nothing acts on the window behind the card.
@@ -161,6 +192,7 @@ public struct BrowserWindow: View {
         // A change of the binding (Hide Sidebar, or SwiftUI's own) counts too, in case the split
         // view's item reports later.
         .onChange(of: columns) { if columns == .detailOnly { isSidebarCollapsed = true } }
+        .onChange(of: !tabsOnTop && !isSidebarCollapsed, initial: true) { _, shown in model.isDockedSidebarShown = shown }
         .onChange(of: showsSidebarAddressBar, initial: true) { model.isSidebarAddressBarShown = showsSidebarAddressBar }
         .onChange(of: addressEditingPlacement, initial: true) { model.editsAddressInSidebar = addressEditingPlacement == .sidebar }
         // The Space theme editor from the Spaces menu (#137), outside the sidebar so it has the
@@ -171,6 +203,10 @@ public struct BrowserWindow: View {
         )) {
             SpaceThemeEditor(model: model)
         }
+        .modifier(LibraryPopovers(model: model))
+        .environment(\.themeCanvas, themeCanvas)
+        .environment(\.sidebarSwipe, sidebarSwipe)
+        .modifier(SpacePagesFollower(model: model, pages: sidebarSwipe))
         .modifier(HandoffActivity(model: model))
         .pagePrompts(model: model)
         .task { await model.start() }
@@ -202,8 +238,7 @@ public struct BrowserWindow: View {
             .overlay(alignment: .top) {
                 if tabsOnTop, isTabBarHidden, hidesToolbar { floatingTabBar }
             }
-            .modifier(BrowserSheets(model: model, isShowingArchive: Binding(
-                get: { model.isShowingArchive }, set: { model.isShowingArchive = $0 })))
+            .modifier(BrowserSheets(model: model))
             .modifier(SpaceSheets(model: model))
             .onChange(of: isTabBarHidden) { if !isTabBarHidden { dismissFloatingTabBar() } }
             .onChange(of: model.fullscreenTabID) { dismissFloatingTabBar() }
@@ -304,18 +339,24 @@ public struct BrowserWindow: View {
                     dismissFloatingSidebar()
                 }
             }
-            // Something the sidebar shows, opened from a menu (View › Show Downloads, Site
-            // Settings) while the sidebar is hidden, brings the card in to show it.
+            .onChange(of: model.isShowingDownloads) { showDownloadsInLibrary() }
+            // Something the sidebar shows, opened from a menu (Site Settings) while the sidebar
+            // is hidden, brings the card in to show it.
             .onChange(of: FloatingSidebar.isHolding(model)) {
+                showDownloadsInLibrary()
                 // Above the page, the control bar shows Downloads, Site Settings, and the summary
                 // itself; the card isn't brought in there.
-                if FloatingSidebar.isHolding(model), floatsSidebar, navigationBarPlacement == .sidebar {
+                // The Library closes for what hangs from the sidebar, maybe after this.
+                let isLibraryInTheWay = model.library.isOpen && !FloatingSidebar.hangsFromSidebar(model)
+                if FloatingSidebar.isHolding(model), floatsSidebar, !isLibraryInTheWay, navigationBarPlacement == .sidebar {
                     isSidebarFloating = true
                 } else {
                     letFloatingSidebarGo()
                 }
             }
             .onChange(of: model.fullscreenTabID) { dismissFloatingSidebar() }
+            // The Library takes its place, and it never hears the pointer leave.
+            .onChange(of: model.library.isOpen) { if model.library.isOpen { dismissFloatingSidebar() } }
             .onChange(of: isSidebarFloating) { model.isFloatingSidebarShown = isSidebarFloating }
     }
 
@@ -342,14 +383,17 @@ public struct BrowserWindow: View {
                         .ignoresSafeArea(.container, edges: .top)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
+                // The content alone: the theme behind it stays for the Library.
+                .modifier(LibrarySidebarFade(library: model.library))
                 // The footer's Downloads and the address bar's extensions and summary are the
                 // page's tools only while the toolbar is gone.
                 .environment(\.pageToolsInSidebar, sidebarReplacesToolbar && navigationBarPlacement == .sidebar)
-                // The page's edge, a layer above the sidebar (#67), in the theme's appearance,
-                // from the window's top while no toolbar runs across it.
-                .pageEdgeShadow(reachesTop: sidebarReplacesToolbar)
                 // The shown Space's theme behind the sidebar, its footer, and the toolbar above it.
                 .modifier(SpaceThemeModifier(model: model))
+                // Without a theme, the same plain material as the page card's margin, over the
+                // split view's glass sidebar, so the sidebar and the margin are one flat surface.
+                .background { UnthemedSidebarMaterial(model: model) }
                 .navigationSplitViewColumnWidth(
                     min: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 180,
                     ideal: navigationBarPlacement == .sidebar ? SidebarTopRow.minimumSidebarWidth : 240,
@@ -393,23 +437,28 @@ public struct BrowserWindow: View {
                     }
                 }
             }
-            // With tabs at the top, the tab bar above the control bar, on the Space's theme (#136).
+            // The page, with its control bar and translation bar, is a card on the Space's theme,
+            // inset on every side, as in Arc; the margin around it moves the window. After the
+            // bars' insets, so they're inside the card, at its top.
+            .modifier(PageCard())
+            // With tabs at the top, the tab bar above the card, on the Space's theme (#136). The
+            // margin behind draws the theme, so the bar only takes its appearance: a second copy
+            // of the theme's see-through layers would show darker than the margin around it.
             .safeAreaInset(edge: .top, spacing: 0) {
                 if showsTabBar {
                     TabBar(model: model)
-                        .modifier(SpaceThemeModifier(model: model))
+                        .modifier(SpaceThemeModifier(model: model, drawsBackground: false))
                 }
             }
-            // With no toolbar above it, the page reaches the window's top edge (#67). After
-            // the translation bar's inset, so the page sits below the bar rather than under it.
-            // With the sidebar hidden the page is a card on the Space's theme (#67), inset so
-            // the margin around it moves the window, as the board draws it.
-            .modifier(PageCard(isCard: showsPageAsCard))
+            // With no toolbar above it, the card (or the tab bar) starts at the window's top
+            // edge (#67).
             .ignoresSafeArea(.container, edges: hidesToolbar ? .top : [])
-            .modifier(PageCardMargin(model: model, isCard: showsPageAsCard))
+            // The card and the bars over it slide right for the Library; the margin's theme stays.
+            .modifier(LibraryPageShift(model: model, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth))
+            .modifier(PageCardMargin(model: model))
             // The hidden sidebar floats in from the window's left edge (#67).
             .overlay(alignment: .leading) {
-                if floatsSidebar { floatingSidebar }
+                if floatsSidebar, !model.library.isOpen { floatingSidebar }
             }
             .background {
                 SidebarCollapseObserver(
@@ -425,14 +474,15 @@ public struct BrowserWindow: View {
                     PeekOverlay(model: model, peek: peek, profileID: space.profileID)
                 }
             }
-            .overlay {
-                // An address edited in the sidebar shows its results there instead.
-                if model.isCommandBarVisible, !model.isAddressEditedInSidebar {
-                    CommandBarView(model: model)
+            // Notices for actions with no other visible result, at the page's bottom.
+            .overlay(alignment: .bottom) {
+                // Over the part of the page the Library leaves in view. The Spaces board leaves too
+                // little of it and shows its own.
+                if !model.library.isOpen || model.library.section != .spaces {
+                    NoticeView(model: model)
+                        .modifier(LibraryNoticeShift(library: model.library, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth))
                 }
             }
-            // Notices for actions with no other visible result, at the page's bottom.
-            .overlay(alignment: .bottom) { NoticeView(model: model) }
             .modifier(PageTranslationTask(model: model))
             // Site Settings hangs from the sidebar's address bar; when that isn't on screen
             // (hidden, or the sidebar collapsed), from the top of the page instead.
@@ -531,6 +581,14 @@ public struct BrowserWindow: View {
         RunLoop.main.currentMode == .eventTracking
     }
 
+    /// With no downloads button above the page to hang the list from, downloads show in the
+    /// Library (View › Show Downloads, the command bar).
+    private func showDownloadsInLibrary() {
+        guard model.isShowingDownloads, hidesToolbar, navigationBarPlacement == .sidebar else { return }
+        model.isShowingDownloads = false
+        model.showLibrary(.downloads)
+    }
+
     /// Takes the floating sidebar away at once, forgetting where the pointer was: a removed
     /// view never hears the pointer leave.
     private func dismissFloatingSidebar() {
@@ -558,7 +616,7 @@ public struct BrowserWindow: View {
                 .pageProblem(for: tab.id, model: model)
         } else {
             ContentUnavailableView {
-                Label("No Tab Open", systemImage: "safari")
+                Label("No Tab Open", axoSymbol: "safari")
             } description: {
                 Text("Open a tab to start browsing.")
             } actions: {
@@ -663,5 +721,41 @@ private struct LoadingBar: View {
 /// A weak reference to the window's split view controller, kept in state without redrawing.
 final class WeakSplitController {
     weak var controller: NSSplitViewController?
+}
+/// The plain material behind the sidebar while the shown Space has no theme. A view of its own,
+/// so only it reads the theme, which follows the editor's draft on every drag tick: read in the
+/// window's body, each tick re-evaluated the whole window.
+struct UnthemedSidebarMaterial: View {
+    let model: BrowserModel
+
+    var body: some View {
+        if model.shownTheme == nil {
+            ThemeMaterial(isDark: nil)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+/// Keeps the sidebar's pages of Spaces on the shown Space's. The theme follows the pages
+/// (``SpaceThemeBlend``), so they follow even with no sidebar on screen (tabs at the top); the
+/// sidebar does the same, and the second call does nothing.
+private struct SpacePagesFollower: ViewModifier {
+    let model: BrowserModel
+    let pages: SidebarSwipeState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.space?.id, initial: true) {
+                pages.follow(shown: model.space?.id, in: model.spaces, animated: !reduceMotion)
+            }
+            .onChange(of: model.spaces.map(\.id)) {
+                pages.follow(shown: model.space?.id, in: model.spaces, animated: false)
+            }
+    }
 }
 #endif

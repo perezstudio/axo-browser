@@ -178,7 +178,7 @@ public final class SyncStore: Sendable {
     /// The record types and fields this version syncs. Raise it when ``SyncRecordType`` or
     /// ``SyncRecord/fieldNames(for:)`` grows: an older Axo skipped what it didn't know, and
     /// CloudKit's change token moved past it, so a device that updates fetches everything again.
-    static let schemaVersion: UInt8 = 2
+    static let schemaVersion: UInt8 = 3
 
     /// The sync engine's saved state, if any, or `nil` when it was saved by a version that synced
     /// fewer record types or fields, so the engine fetches everything again.
@@ -209,7 +209,7 @@ public final class SyncStore: Sendable {
     /// If this Mac's only Space is untouched (it hasn't come from iCloud and has no pinned tabs
     /// or folders) and iCloud brought other Spaces, the untouched Space's open tabs, splits, and
     /// link rules move to the first synced Space, and the untouched Space and its profile (if
-    /// nothing else uses it) are removed. Then every local row is queued to send.
+    /// nothing else uses it) are removed, the profile's downloads and history moving to that Space's. Then every local row is queued to send.
     ///
     /// - Returns: The removed Space's ID and the Space its tabs moved to, if it merged.
     @discardableResult
@@ -232,12 +232,22 @@ public final class SyncStore: Sendable {
             for table in ["tab", "tabSplit", "linkRoute"] {
                 try db.execute(sql: "UPDATE \(table) SET spaceID = ? WHERE spaceID = ?", arguments: [target, spaceID])
             }
+            // A page visited in both keeps its later visit; the old rows go with the Space.
+            try db.execute(sql: """
+                INSERT INTO historyVisit (historyItemID, spaceID, visitedAt)
+                SELECT historyItemID, ?, visitedAt FROM historyVisit WHERE spaceID = ?
+                ON CONFLICT (historyItemID, spaceID) DO UPDATE SET visitedAt = max(visitedAt, excluded.visitedAt)
+                """, arguments: [target, spaceID])
             try db.execute(sql: "DELETE FROM space WHERE id = ?", arguments: [spaceID])
             // It was never sent, so its queued changes go with it.
             try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [spaceID])
             let profileSynced = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM syncRecordMetadata WHERE recordType = 'Profile' AND recordID = ?)", arguments: [profileID]) ?? false
             let profileUsed = try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM space WHERE profileID = ?)", arguments: [profileID]) ?? false
             if !profileSynced && !profileUsed {
+                // The downloads list goes with its profile, so it moves to the one that stays.
+                try db.execute(sql: "UPDATE download SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
+                // So does its history, but for pages the other already has.
+                try db.execute(sql: "UPDATE OR IGNORE historyItem SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
                 // Its website data stays on disk, unused; nothing here deletes browsing data.
                 try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [profileID])
                 try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [profileID])
@@ -288,7 +298,7 @@ public final class SyncStore: Sendable {
         case .favorite: "SELECT profileID, url, title, sortKey FROM favorite WHERE id = ?"
         case .space: "SELECT profileID, name, sortKey, color, icon, theme FROM space WHERE id = ?"
         case .folder: "SELECT spaceID, parentID, name, sortKey FROM folder WHERE id = ?"
-        case .tab: "SELECT spaceID, folderID, COALESCE(homeURL, url) AS url, title, sortKey FROM tab WHERE id = ? AND isPinned"
+        case .tab: "SELECT spaceID, folderID, COALESCE(homeURL, url) AS url, title, sortKey, COALESCE(customTitle, '') AS customTitle FROM tab WHERE id = ? AND isPinned"
         }
         guard let row = try Row.fetchOne(db, sql: sql, arguments: [id.id]) else { return nil }
         var fields: [String: String] = [:]
@@ -365,19 +375,24 @@ public final class SyncStore: Sendable {
             guard let url = record.fields["url"], let sortKey = record.fields["sortKey"],
                   try exists("space", record.uuid("spaceID")),
                   try optionalParentExists("folderID", in: "folder") else { return false }
-            // A pinned tab here keeps its current page and title; only its home page and place
-            // change. A tab that leaves its Space leaves its split there.
+            // A pinned tab here keeps its current page and title; only its home page, place, and
+            // name change. A tab that leaves its Space leaves its split there. An empty name is
+            // none, and a record from an Axo before tab names (#80) has no name field, which
+            // leaves the name as it is.
+            let customTitle = record.fields["customTitle"]
             try db.execute(sql: """
-                INSERT INTO tab (id, spaceID, folderID, url, homeURL, title, sortKey, isPinned, lastActiveAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+                INSERT INTO tab (id, spaceID, folderID, url, homeURL, title, sortKey, isPinned, lastActiveAt, customTitle)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NULLIF(?, ''))
                 ON CONFLICT (id) DO UPDATE SET
+                    customTitle = CASE WHEN ? THEN excluded.customTitle ELSE customTitle END,
                     splitID = CASE WHEN spaceID IS excluded.spaceID THEN splitID END,
                     splitSortKey = CASE WHEN spaceID IS excluded.spaceID THEN splitSortKey END,
                     url = CASE WHEN isPinned THEN url ELSE excluded.url END,
                     title = CASE WHEN isPinned THEN title ELSE excluded.title END,
                     spaceID = excluded.spaceID, folderID = excluded.folderID, homeURL = excluded.homeURL,
                     sortKey = excluded.sortKey, isPinned = 1, archivedAt = NULL
-                """, arguments: [id, record.uuid("spaceID"), record.uuid("folderID"), url, url, record.fields["title"] ?? "", sortKey, Date()])
+                """, arguments: [id, record.uuid("spaceID"), record.uuid("folderID"), url, url, record.fields["title"] ?? "", sortKey, Date(),
+                                 customTitle ?? "", customTitle != nil])
         }
         try db.execute(sql: "DELETE FROM syncParkedRecord WHERE recordType = ? AND recordID = ?", arguments: [record.id.type.rawValue, id])
         if let systemFields = stamped.systemFields { try setSystemFields(systemFields, for: record.id, db) }

@@ -17,7 +17,9 @@ struct TabActionTests {
         pool.reportsScreenTimeUsage = false
         model = BrowserModel(store: try TabStore.makeInMemory(), pool: pool)
         model.announce = { _ in }
-        model.noticeSleep = { _ in }
+        // Notices stay until a test is done with them: an action can still be saving its undo
+        // step after posting one.
+        model.noticeSleep = { _ in try? await Task.sleep(for: .seconds(600)) }
         await model.start()
     }
 
@@ -187,7 +189,7 @@ struct TabActionTests {
         #expect(model.selectedTabID == a)
     }
 
-    @Test func aMoveCantBeUndoneFromAnotherSpace() async throws {
+    @Test func aMoveCanBeUndoneFromAnotherSpace() async throws {
         try await open("a")
         let b = try await open("b")
         let home = try #require(model.space)
@@ -195,12 +197,15 @@ struct TabActionTests {
         await model.selectSpace(home.id)
         let work = try #require(model.spacesToMoveTabsTo.first)
         await model.moveTab(b, toSpace: work.id)
-        let undo = try #require(model.notice?.undo)
 
         await model.selectSpace(work.id)
         #expect(model.notice == nil, "Notices go with the Space")
-        await undo()
-        #expect(paths == ["b"], "An Undo run anyway leaves it in Work")
+        #expect(model.organizingUndoName == "Move to Space")
+        // Edit › Undo works from anywhere (#118): the tab goes back to Home.
+        await model.undoOrganizing()
+        #expect(paths.isEmpty)
+        await model.selectSpace(home.id)
+        #expect(paths == ["a", "b"])
     }
 
     @Test func closingSeveralTabsCanBeUndoneInTheirOrder() async throws {
@@ -213,11 +218,12 @@ struct TabActionTests {
         #expect(paths == ["a"])
         #expect(model.notice?.message == "Closed 5 tabs")
         let undo = try #require(model.notice?.undo)
-        // One of them is reopened meanwhile; Undo brings back the rest, in their order.
+        // One of them is reopened meanwhile (at the end); Undo brings back the rest, to their
+        // places.
         await model.restoreTab(ids[3])
         model.select(ids[0])
         await undo()
-        #expect(paths == ["a", "d", "b", "c", "e", "f"])
+        #expect(paths == ["a", "b", "c", "e", "f", "d"])
         #expect(model.selectedTabID == ids[0], "The selection stays")
     }
 

@@ -19,8 +19,13 @@ nonisolated public struct ThemeEditing: Equatable, Sendable {
 
     /// Where the theme editor shows.
     public enum Placement: Sendable {
-        /// A popover from a Space's context menu in the sidebar.
+        /// A popover from a Space's context menu in the sidebar's footer, hanging from the dots.
         case sidebar
+        /// A popover from the Space's name at the top of its pinned tabs (its ••• menu or context
+        /// menu), hanging from the ••• button.
+        case spaceName
+        /// A popover from a Space's column on the Library's board.
+        case board
         /// A sheet on the browser window, from the Spaces menu, which works with the sidebar
         /// hidden too.
         case window
@@ -105,8 +110,8 @@ extension ThemeColor {
 
 extension Space {
     /// The color that marks the Space in lists (Settings › Spaces): its palette color, or its
-    /// theme's first color when it has a theme and no palette color. The Space dots use the
-    /// palette color only, since they sit on the shown Space's theme.
+    /// theme's first color when it has a theme and no palette color. The sidebar's Space dots
+    /// go by the theme first, adjusted to show on the sidebar (``SpaceDots``).
     var markerColor: Color? {
         spaceColor?.color ?? theme.map { Color(themeColor: $0.colors[0]) }
     }

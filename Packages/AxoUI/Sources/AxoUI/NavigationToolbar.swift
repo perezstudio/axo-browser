@@ -41,7 +41,7 @@ struct NavigationToolbar: ToolbarContent {
             ToolbarItemGroup {
                 ExtensionToolbarButtons(model: model)
             }
-            if !model.pool.downloads.items.isEmpty || model.isShowingDownloads {
+            if model.pool.downloads.items.contains(where: { !$0.isFromEarlierLaunch }) || model.isShowingDownloads {
                 ToolbarItem {
                     DownloadsButton(model: model)
                 }
@@ -108,7 +108,7 @@ private struct HistoryButton: View {
         // The history isn't observable, so the menu reads it again whenever the page's address
         // or title changes; otherwise its entries (and their indexes) could be a page behind.
         let _ = (model.selectedPage?.url, model.selectedPage?.title)
-        Button(isBack ? "Back" : "Forward", systemImage: isBack ? "chevron.backward" : "chevron.forward") {
+        Button(isBack ? "Back" : "Forward", axoSymbol: isBack ? "chevron.backward" : "chevron.forward") {
             if let shown = historyShownAt, Date().timeIntervalSince(shown) < 2 {
                 historyShownAt = nil
             } else if isBack {
@@ -158,7 +158,7 @@ private struct HistoryEntryLabel: View {
             if let icon = model.favicon(for: entry.url) {
                 Image(platformImage: icon)
             } else {
-                Image(systemName: "globe")
+                Image(axoSymbol: "globe")
             }
         }
     }
@@ -224,7 +224,7 @@ struct ReloadButton: View {
 
     var body: some View {
         let isLoading = model.selectedPage?.isLoading == true
-        Button(isLoading ? "Stop" : "Reload", systemImage: isLoading ? "xmark" : "arrow.clockwise") {
+        Button(isLoading ? "Stop" : "Reload", axoSymbol: isLoading ? "xmark" : "arrow.clockwise") {
             model.reloadOrStop()
         }
         .disabled(model.selectedTabID == nil)

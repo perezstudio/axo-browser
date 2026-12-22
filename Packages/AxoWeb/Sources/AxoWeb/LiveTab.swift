@@ -209,9 +209,9 @@ final class LiveTab: EnginePageDelegate {
         guard let pool else {
             // The pool is gone, so nothing would show the download. Stop it.
             cancel()
-            return DownloadManager().begin(sourceURL: sourceURL, sourceTabID: tabID) {}
+            return DownloadManager().begin(sourceURL: sourceURL, sourceTabID: tabID, profileID: profileID) {}
         }
-        return pool.downloads.begin(sourceURL: sourceURL, sourceTabID: tabID, cancel: cancel)
+        return pool.downloads.begin(sourceURL: sourceURL, sourceTabID: tabID, profileID: profileID, cancel: cancel)
     }
 
     func page(_ page: any EnginePage, requestsPermission kind: PermissionKind, origin: PageOrigin) async -> PermissionDecision? {

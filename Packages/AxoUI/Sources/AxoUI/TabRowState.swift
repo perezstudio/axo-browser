@@ -21,6 +21,13 @@ extension BrowserModel {
         !isSelected && !isTabLive(id)
     }
 
+    /// Whether a pinned tab's row stays in sight while its folder is collapsed or its Space hides
+    /// its pinned tabs, as in Arc: it's the tab showing, or its page is loaded (for a split, any
+    /// of its panes).
+    func staysWhenCollapsed(_ tab: AxoCore.Tab, panes: [AxoCore.Tab]?, selected: AxoCore.Tab.ID?) -> Bool {
+        (panes?.map(\.id) ?? [tab.id]).contains { $0 == selected || isTabLive($0) }
+    }
+
     /// Whether the sidebar row standing for `tab` holds the selection: the tab, or for a split,
     /// any of its panes.
     func rowHoldsSelection(_ tab: AxoCore.Tab) -> Bool {

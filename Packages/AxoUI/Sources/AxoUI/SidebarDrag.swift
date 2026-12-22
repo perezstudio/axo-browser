@@ -28,6 +28,10 @@ extension BrowserModel {
 
     private func applySidebarMove(_ items: [PinnedItem], to collection: SidebarCollection, before target: PinnedItem?) async {
         guard space != nil else { return }
+        await recordingUndo("Move") { await placeSidebarItems(items, to: collection, before: target) }
+    }
+
+    private func placeSidebarItems(_ items: [PinnedItem], to collection: SidebarCollection, before target: PinnedItem?) async {
         do {
             switch collection {
             case .pinned(let folder):
@@ -43,7 +47,16 @@ extension BrowserModel {
 
     /// A row dropped on Favorites (#77): its tab becomes a favorite, keeping its ID (and page),
     /// placed before `favorite` or at the end. Folders don't become favorites.
+    /// A chosen row brings the other chosen rows (#79), each placed in order before `favorite`.
     public func dropTabOnFavorites(_ tabID: AxoCore.Tab.ID, before favorite: Favorite.ID?) async {
+        await recordingUndo("Add to Favorites") {
+            for case .tab(let id) in draggedRows([.tab(tabID)]) {
+                await dropOneTabOnFavorites(id, before: favorite)
+            }
+        }
+    }
+
+    private func dropOneTabOnFavorites(_ tabID: AxoCore.Tab.ID, before favorite: Favorite.ID?) async {
         // A split's row stands for all its panes; one tab of it can't become a favorite by drag.
         guard tabs.contains(where: { $0.id == tabID }), split(of: tabID) == nil else { return }
         await addToFavorites(tabID)
@@ -61,10 +74,12 @@ extension BrowserModel {
     /// a tab) at the drop point, keeping its ID, so its page carries over.
     public func moveFavoriteToSidebar(_ id: Favorite.ID, to collection: SidebarCollection, before target: PinnedItem?) async {
         guard favorites.contains(where: { $0.id == id }) else { return }
-        // Straight into its section, so it's never a synced pinned tab on its way to the tabs.
-        await moveFavoriteToPinned(id, pinned: collection != .tabs)
-        guard tabs.contains(where: { $0.id == id }) else { return }
-        await moveSidebarItems([.tab(id)], to: collection, before: target)
+        await recordingUndo("Move to Sidebar") {
+            // Straight into its section, so it's never a synced pinned tab on its way to the tabs.
+            await moveFavoriteToPinned(id, pinned: collection != .tabs)
+            guard tabs.contains(where: { $0.id == id }) else { return }
+            await moveSidebarItems([.tab(id)], to: collection, before: target)
+        }
     }
 
     /// The rows to move, once each: a split moves by its row's tab alone, since the store keeps
@@ -202,22 +217,6 @@ enum SidebarDragPayload {
     }
 }
 
-/// A favorite's tile drag (#77, #78), for `.draggable`: a button's `itemProvider` never started a
-/// drag on the hosted Mac. It exports the ID as text first, for Axo's drop targets, then the
-/// address other apps can use, as a URL, like ``SidebarDragPayload/provider(for:address:)``.
-nonisolated struct FavoriteDrag: Transferable {
-    let text: String
-    let address: URL?
-
-    static var transferRepresentation: some TransferRepresentation {
-        // The ID first, as in ``SidebarDragPayload/provider(for:address:)``; no URL without an
-        // address (the placeholder is never offered).
-        DataRepresentation(exportedContentType: .utf8PlainText) { Data($0.text.utf8) }
-        ProxyRepresentation(exporting: { $0.address ?? URL(string: "about:blank")! })
-            .exportingCondition { $0.address != nil }
-    }
-}
-
 extension View {
     /// Makes a sidebar row draggable (#77): it carries its ID as text (``SidebarDragPayload``)
     /// to the other sections, folders, Favorites, the Space dots, and the
@@ -251,7 +250,7 @@ extension DynamicViewContent {
         onMove(perform: isEnabled ? { source, destination in
             let moving = source.compactMap { items.indices.contains($0) ? items[$0] : nil }
             let before = SidebarDrop.target(before: destination, in: items, moving: moving)
-            Task { await model.moveSidebarItems(moving, to: collection, before: before) }
+            Task { await model.dropSidebarRows(moving, to: collection, before: before) }
         } : nil)
         .onInsert(of: [.utf8PlainText]) { index, providers in
             guard isEnabled else { return }
@@ -300,7 +299,7 @@ extension BrowserModel {
     /// there. Other text is ignored.
     func receiveSidebarDrop(_ text: String, to collection: SidebarCollection, before target: PinnedItem?) async {
         if let item = SidebarDragPayload.item(from: text) {
-            await moveSidebarItems([item], to: collection, before: target)
+            await dropSidebarRows([item], to: collection, before: target)
         } else if let favorite = SidebarDragPayload.favorite(from: text), favorites.contains(where: { $0.id == favorite }) {
             await moveFavoriteToSidebar(favorite, to: collection, before: target)
         }
@@ -334,7 +333,7 @@ private struct FolderDropTarget: ViewModifier {
                 // A sidebar row (`tab:` or `folder:`); anything else isn't for a folder.
                 let moving = items.compactMap(SidebarDragPayload.item(from:)).filter { $0 != .folder(folder.id) }
                 guard !moving.isEmpty else { return false }
-                Task { await model.moveSidebarItems(moving, to: .pinned(folder.id), before: nil) }
+                Task { await model.dropSidebarRows(moving, to: .pinned(folder.id), before: nil) }
                 return true
             } isTargeted: { targeted in
                 isTargeted = targeted
@@ -362,27 +361,30 @@ private struct PinDropTarget: ViewModifier {
     let isEnabled: Bool
     @State private var isTargeted = false
 
+    // The row itself keeps one structure: only the target behind it comes and goes, so turning
+    // it on or off (hiding the pinned tabs) never gives the row a new identity, which reset its
+    // hover state. While off, the list's own drops reach the row as before.
     func body(content: Content) -> some View {
-        if isEnabled {
-            content
-                .background {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.tint.opacity(isTargeted ? 0.6 : 0), lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                }
-                .dropDestination(for: String.self) { items, _ in
-                    if let text = items.first, let favorite = SidebarDragPayload.favorite(from: text),
-                       model.favorites.contains(where: { $0.id == favorite }) {
-                        Task { await model.moveFavoriteToSidebar(favorite, to: .pinned(nil), before: nil) }
+        content.background {
+            if isEnabled {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(.tint.opacity(isTargeted ? 0.6 : 0), lineWidth: 1.5)
+                    .contentShape(.rect)
+                    .dropDestination(for: String.self) { items, _ in
+                        if let text = items.first, let favorite = SidebarDragPayload.favorite(from: text),
+                           model.favorites.contains(where: { $0.id == favorite }) {
+                            model.revealPinnedTabs()
+                            Task { await model.moveFavoriteToSidebar(favorite, to: .pinned(nil), before: nil) }
+                            return true
+                        }
+                        let moving = items.compactMap(SidebarDragPayload.item(from:))
+                        guard !moving.isEmpty else { return false }
+                        model.revealPinnedTabs()
+                        Task { await model.dropSidebarRows(moving, to: .pinned(nil), before: nil) }
                         return true
-                    }
-                    let moving = items.compactMap(SidebarDragPayload.item(from:))
-                    guard !moving.isEmpty else { return false }
-                    Task { await model.moveSidebarItems(moving, to: .pinned(nil), before: nil) }
-                    return true
-                } isTargeted: { isTargeted = $0 }
-        } else {
-            content
+                    } isTargeted: { isTargeted = $0 }
+                    .accessibilityHidden(true)
+            }
         }
     }
 }

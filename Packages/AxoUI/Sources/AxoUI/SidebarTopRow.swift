@@ -54,17 +54,18 @@ struct SidebarTopRow: View {
                     .opacity(showsWindowControls ? 1 : 0)
                     .allowsHitTesting(showsWindowControls)
                     .accessibilityHidden(!showsWindowControls)
+                // Right after the window's controls, as in Arc, with the page's buttons at the end.
+                let title = isFloating ? "Keep Sidebar Shown" : "Hide Sidebar"
+                Button(title, axoSymbol: "sidebar.left", action: toggleSidebar)
+                    .modifier(SidebarGlassButtonStyle())
+                    .help(title)
+                    .accessibilityIdentifier(isFloating ? "keepSidebarShownButton" : "hideSidebarButton")
                 Spacer(minLength: 0)
                 if showsNavigation {
                     BackForwardCapsule(model: model)
                     ReloadButton(model: model)
                         .modifier(SidebarGlassButtonStyle())
                 }
-                let title = isFloating ? "Keep Sidebar Shown" : "Hide Sidebar"
-                Button(title, systemImage: "sidebar.left", action: toggleSidebar)
-                    .modifier(SidebarGlassButtonStyle())
-                    .help(title)
-                    .accessibilityIdentifier(isFloating ? "keepSidebarShownButton" : "hideSidebarButton")
             }
             .padding(.trailing, Self.trailingPadding)
         }
@@ -80,6 +81,8 @@ struct SidebarTopRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarTopRow")
+        // Read first, before the address bar and the footer (``SidebarView``).
+        .accessibilitySortPriority(3)
     }
 }
 
@@ -175,7 +178,8 @@ extension EnvironmentValues {
 /// Reports whether the window's split view has its sidebar collapsed, from the split view's
 /// own sidebar item, so every way of hiding or showing it counts.
 /// Also reports whether the window is in full screen, and hands over the split view
-/// controller so Hide Sidebar can collapse it as View › Toggle Sidebar does.
+/// controller so Hide Sidebar can collapse it as View › Toggle Sidebar does. It keeps the
+/// split view's edge between the sidebar and the page see-through (``SplitViewEdge``).
 struct SidebarCollapseObserver: NSViewRepresentable {
     let onChange: (Bool) -> Void
     var onFullScreenChange: (Bool) -> Void = { _ in }
@@ -196,6 +200,8 @@ struct SidebarCollapseObserver: NSViewRepresentable {
         var onController: (NSSplitViewController?) -> Void
         private var observation: NSKeyValueObservation?
         private var fullScreenObservers: [NSObjectProtocol] = []
+        /// Hides the split view's edge again after each layout, which can bring it back.
+        private var edgeObserver: NSObjectProtocol?
 
         init(onChange: @escaping (Bool) -> Void, onFullScreenChange: @escaping (Bool) -> Void,
              onController: @escaping (NSSplitViewController?) -> Void) {
@@ -211,6 +217,8 @@ struct SidebarCollapseObserver: NSViewRepresentable {
             observation = nil
             fullScreenObservers.forEach(NotificationCenter.default.removeObserver)
             fullScreenObservers = []
+            edgeObserver.map(NotificationCenter.default.removeObserver)
+            edgeObserver = nil
             guard let window else { return }
             onFullScreenChange(window.styleMask.contains(.fullScreen))
             for (name, isFullScreen) in [(NSWindow.willEnterFullScreenNotification, true), (NSWindow.didExitFullScreenNotification, false)] {
@@ -220,10 +228,23 @@ struct SidebarCollapseObserver: NSViewRepresentable {
             }
             let controller = Self.splitController(above: self)
             onController(controller)
+            if let splitView = controller?.splitView {
+                SplitViewEdge.hide(in: splitView)
+                edgeObserver = NotificationCenter.default.addObserver(
+                    forName: NSSplitView.didResizeSubviewsNotification, object: splitView, queue: .main
+                ) { [weak splitView] _ in
+                    MainActor.assumeIsolated { if let splitView { SplitViewEdge.hide(in: splitView) } }
+                }
+            }
             guard let item = controller?.splitViewItems.first(where: { $0.behavior == .sidebar }) else { return }
-            observation = item.observe(\.isCollapsed, options: [.initial, .new]) { [weak self] item, _ in
+            let splitView = controller?.splitView
+            observation = item.observe(\.isCollapsed, options: [.initial, .new]) { [weak self, weak splitView] item, _ in
                 let isCollapsed = item.isCollapsed
-                Task { @MainActor in self?.onChange(isCollapsed) }
+                Task { @MainActor in
+                    self?.onChange(isCollapsed)
+                    // Showing the sidebar again can make its edge anew.
+                    if let splitView { SplitViewEdge.hide(in: splitView) }
+                }
             }
         }
 
@@ -239,6 +260,29 @@ struct SidebarCollapseObserver: NSViewRepresentable {
             }
             return nil
         }
+    }
+}
+/// The line AppKit draws where the sidebar meets the page: on macOS 27 a split view's sidebar
+/// has a hairline divider and casts a shadow on the content beside it. Axo's sidebar and the
+/// page card's margin are one flat surface on the Space's theme, as in Arc, so both are made
+/// see-through. AppKit offers no switch for either (a split view controller's split view only
+/// takes its orientation, autosave name, and divider style, and every style draws a line), so
+/// they're found by their class names and only made transparent: they stay in place, so the
+/// divider still resizes the sidebar. If a macOS release renames them, nothing is hidden and the
+/// line shows again; nothing else changes.
+enum SplitViewEdge {
+    /// The class names of the views that draw the edge.
+    static let classNames: Set<String> = ["NSSplitDividerView", "_NSSplitViewShadowView"]
+
+    /// Makes the edge's views in `splitView` see-through, returning how many it found.
+    @discardableResult
+    static func hide(in splitView: NSSplitView) -> Int {
+        var found = 0
+        for view in splitView.subviews where classNames.contains(NSStringFromClass(type(of: view))) {
+            found += 1
+            if view.alphaValue != 0 { view.alphaValue = 0 }
+        }
+        return found
     }
 }
 #endif

@@ -17,35 +17,36 @@ struct ProfileSettings: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(model.allProfiles, selection: $selection) { profile in
-                    Text(profile.name)
-                        .tag(profile.id)
-                }
-                .accessibilityLabel("Profiles")
-                .accessibilityIdentifier("profileList")
-                Divider()
-                HStack(spacing: 0) {
-                    Button("Add Profile", systemImage: "plus") { isAdding = true }
-                        .accessibilityIdentifier("addProfileButton")
-                    Button("Delete Profile", systemImage: "minus") { profileToDelete = selected }
-                        .disabled(selected == nil || model.allProfiles.count < 2)
-                        .accessibilityIdentifier("deleteProfileButton")
-                    Spacer()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .padding(6)
+            List(model.allProfiles, selection: $selection) { profile in
+                SettingsListRow(isSelected: profile.id == selection) { Text(profile.name) }
+                    .tag(profile.id)
             }
+            .accessibilityLabel("Profiles")
+            .accessibilityIdentifier("profileList")
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background { ListHighlightRemover().accessibilityHidden(true) }
             .frame(width: 180)
-            Divider()
             if let profile = selected {
                 ProfileDetail(model: model, profile: profile)
                     .id(profile.id)
             } else {
-                ContentUnavailableView("No Profile Selected", systemImage: "person.crop.circle", description: Text("Choose a profile to see its settings."))
+                ContentUnavailableView {
+                    Label("No Profile Selected", axoSymbol: "person.crop.circle")
+                } description: {
+                    Text("Choose a profile to see its settings.")
+                }
             }
         }
+        .modifier(SettingsHeader(pane: .profiles) {
+            Button("Add Profile", axoSymbol: "plus") { isAdding = true }
+                .help("Add Profile")
+                .accessibilityIdentifier("addProfileButton")
+            Button("Delete Profile", axoSymbol: "minus") { profileToDelete = selected }
+                .help("Delete Profile")
+                .disabled(selected == nil || model.allProfiles.count < 2)
+                .accessibilityIdentifier("deleteProfileButton")
+        })
         .onAppear {
             if let asked = model.websitePermissionsRequest?.profileID { selection = asked }
             if selection == nil { selection = model.space?.profileID }
@@ -117,7 +118,7 @@ private struct ProfileDetail: View {
                     .accessibilityIdentifier("clearWebsiteDataButton")
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task {
             extensionCount = await model.extensionManagement?.installedExtensions(profileID: profile.id).count
         }
@@ -155,7 +156,7 @@ private struct DeleteProfileSheet: View {
             Text("Delete “\(profile.name)”?")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("Its cookies, logins, and website data are deleted. This can't be undone.")
+            Text("Its favorites, history, list of downloads, cookies, logins, and website data are deleted. Files you've downloaded stay, and downloads still running are cancelled. This can't be undone.")
                 .foregroundStyle(.secondary)
             if !spaces.isEmpty {
                 Picker(spaces.count == 1 ? "Move “\(spaces[0].name)” to" : "Move its \(spaces.count) Spaces to", selection: $replacement) {

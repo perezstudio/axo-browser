@@ -186,7 +186,7 @@ extension BrowserModel {
             guard response == .OK, let url = panel.url else { return }
             Task { await self?.prepareExtensionInstall(from: url) }
         }
-        if let window = NSApp.keyWindow {
+        if let window = NSApp.keyWindowUnderCommandBar {
             panel.beginSheetModal(for: window, completionHandler: handle)
         } else {
             panel.begin(completionHandler: handle)
@@ -318,7 +318,7 @@ struct ExtensionInstallSheet: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             } icon: {
-                Image(systemName: "puzzlepiece.extension").font(.title)
+                Image(axoSymbol: "puzzlepiece.extension").font(.title)
             }
             if prompt.lines.isEmpty {
                 Text("It doesn't ask for any special access.").foregroundStyle(.secondary)
@@ -326,7 +326,7 @@ struct ExtensionInstallSheet: View {
                 Text("It can:").font(.subheadline.weight(.semibold))
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(prompt.lines, id: \.self) { line in
-                        Label(line, systemImage: "checkmark.circle").labelStyle(.titleAndIcon)
+                        Label(line, axoSymbol: "checkmark.circle").labelStyle(.titleAndIcon)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -403,7 +403,7 @@ struct ExtensionsView: View {
             Divider()
             if extensions.isEmpty {
                 ContentUnavailableView {
-                    Label("No Extensions", systemImage: "puzzlepiece.extension")
+                    Label("No Extensions", axoSymbol: "puzzlepiece.extension")
                 } description: {
                     Text("Add Chrome extensions from the Chrome Web Store, or from a .crx file or an unpacked folder.")
                 } actions: {
@@ -589,7 +589,7 @@ private struct ExtensionSymbol: View {
             if let icon {
                 Image(platformImage: icon).resizable().interpolation(.high)
             } else {
-                Image(systemName: "puzzlepiece.extension").resizable().scaledToFit().foregroundStyle(.secondary)
+                Image(axoSymbol: "puzzlepiece.extension").resizable().scaledToFit().foregroundStyle(.secondary)
             }
         }
         .frame(width: size, height: size)
@@ -654,12 +654,12 @@ private struct ExtensionDetails: View {
                 .accessibilityLabel(item.name)
                 .accessibilityIdentifier("extensionOnSwitch")
                 if let error = item.loadError {
-                    Label("Couldn’t load: \(error)", systemImage: "exclamationmark.triangle.fill")
+                    Label("Couldn’t load: \(error)", axoSymbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 }
                 if item.newAccess != nil {
                     HStack {
-                        Label("Turned off: its update asks for more access.", systemImage: "exclamationmark.circle.fill")
+                        Label("Turned off: its update asks for more access.", axoSymbol: "exclamationmark.circle.fill")
                             .foregroundStyle(.orange)
                         Spacer()
                         Button("Review…") { review(item) }
@@ -667,7 +667,7 @@ private struct ExtensionDetails: View {
                             .accessibilityIdentifier("reviewExtensionAccess")
                     }
                 } else if item.isBlocked {
-                    Label("Chrome turned it off, and it can’t be turned on here. It may be damaged or no longer allowed; remove it and add it again.", systemImage: "nosign")
+                    Label("Chrome turned it off, and it can’t be turned on here. It may be damaged or no longer allowed; remove it and add it again.", axoSymbol: "nosign")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -711,7 +711,7 @@ private struct ExtensionDetails: View {
                     Text("It doesn't ask for any special access.").foregroundStyle(.secondary)
                 } else {
                     ForEach(item.lines, id: \.self) { line in
-                        Label(line, systemImage: "checkmark.circle")
+                        Label(line, axoSymbol: "checkmark.circle")
                     }
                 }
             }
@@ -837,7 +837,7 @@ private struct ExtensionAccessReview: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(lines, id: \.self) { line in
-                        Label(line, systemImage: "plus.circle")
+                        Label(line, axoSymbol: "plus.circle")
                     }
                 }
                 .accessibilityElement(children: .combine)

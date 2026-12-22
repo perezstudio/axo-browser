@@ -509,6 +509,66 @@ public final class AppDatabase: Sendable {
                 """)
         }
 
+        // The downloads list, remembered after Axo quits. It's this device's, like its files, so
+        // it doesn't sync. Every profile's downloads show in one list, and go with their profile.
+        migrator.registerMigration("v21-downloads") { db in
+            try db.create(table: "download") { t in
+                t.primaryKey("id", .blob)
+                t.column("profileID", .blob).notNull().indexed().references("profile", onDelete: .cascade)
+                t.column("filename", .text).notNull()
+                t.column("sourceURL", .text)
+                t.column("path", .text)
+                t.column("state", .text).notNull()
+                t.column("message", .text)
+                t.column("byteCount", .integer)
+                t.column("startedAt", .datetime).notNull().indexed()
+            }
+        }
+
+        // Which Spaces each page of history was visited in, and when last in each, so the Library
+        // can show one Space's history. History itself stays per profile, and neither syncs.
+        migrator.registerMigration("v22-history-spaces") { db in
+            try db.create(table: "historyVisit") { t in
+                t.column("historyItemID", .integer).notNull().references("historyItem", onDelete: .cascade)
+                t.column("spaceID", .blob).notNull().references("space", onDelete: .cascade)
+                t.column("visitedAt", .datetime).notNull()
+                t.primaryKey(["historyItemID", "spaceID"])
+            }
+            try db.create(index: "historyVisit_on_spaceID_visitedAt", on: "historyVisit", columns: ["spaceID", "visitedAt"])
+            // Every profile's history in one list, latest first.
+            try db.create(index: "historyItem_on_lastVisitedAt", on: "historyItem", columns: ["lastVisitedAt"])
+            // Earlier visits didn't say where they were, which only a profile with one Space
+            // leaves no doubt about.
+            try db.execute(sql: """
+                INSERT INTO historyVisit (historyItemID, spaceID, visitedAt)
+                SELECT historyItem.id, MIN(space.id), historyItem.lastVisitedAt
+                FROM historyItem JOIN space ON space.profileID = historyItem.profileID
+                WHERE historyItem.visitCount > 0
+                GROUP BY historyItem.id
+                HAVING COUNT(*) = 1
+                """)
+        }
+
+        // A tab's own name (#80), shown in place of its page's title until it's reset. Any tab can
+        // have one; a pinned tab's syncs, so the tab trigger from v12 is recreated to notice it.
+        migrator.registerMigration("v23-tab-names") { db in
+            try db.alter(table: "tab") { t in
+                t.add(column: "customTitle", .text)
+            }
+            let now = "strftime('%Y-%m-%d %H:%M:%f', 'now')"
+            let changed = ["isPinned", "homeURL", "sortKey", "folderID", "spaceID", "customTitle"]
+                .map { "OLD.\($0) IS NOT NEW.\($0)" }.joined(separator: " OR ")
+            try db.execute(sql: """
+                DROP TRIGGER tab_sync_update;
+                CREATE TRIGGER tab_sync_update AFTER UPDATE ON tab
+                WHEN NOT EXISTS (SELECT 1 FROM syncApplying) AND NEW.isPinned AND (\(changed))
+                BEGIN
+                INSERT INTO syncChange (recordType, recordID, isDeletion, changedAt) VALUES ('Tab', NEW.id, 0, \(now))
+                ON CONFLICT (recordType, recordID) DO UPDATE SET isDeletion = excluded.isDeletion, changedAt = excluded.changedAt;
+                END;
+                """)
+        }
+
         return migrator
     }
 

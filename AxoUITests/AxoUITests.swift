@@ -8,10 +8,16 @@
 import AppKit
 import XCTest
 
-/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: past the highlight's 10 pt inset,
-/// before the row's icon.
+/// Where `testTheSelectedRowIsHighlighted` reads a row's shade: points this far in from the
+/// sidebar's trailing edge, on the row's empty right side, inside its fill (inset by the list and
+/// by the row, `SidebarFill.rowInset`) and clear of the short title. Not measured from the title's
+/// text, whose element stretches across the row, nor from the leading edge, which the insets
+/// put the fill past.
 enum SidebarHighlightProbe {
-    static let x: CGFloat = 14
+    static let fromTrailingEdge: [CGFloat] = [22, 30, 38]
+    /// How much darker the selected row reads on the system's dark sidebar: 8 steps of 255, well
+    /// short of its fill, so one too faint to see fails.
+    static let minimumDifference = 0.03
 }
 
 final class AxoUITests: XCTestCase {
@@ -320,34 +326,36 @@ final class AxoUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    /// A link with a `download` attribute saves the file, and it shows in the list that opens from
-    /// Downloads at the left of the sidebar's footer (#67). Downloads go to a temporary folder in
+    /// A link with a `download` attribute saves the file, and it shows in the Library, which opens
+    /// from the box at the left of the sidebar's footer. Downloads go to a temporary folder in
     /// UI testing mode.
     @MainActor
     func testDownloadingAFileShowsItInTheDownloadsList() throws {
         let app = launchApp()
         XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
         let footer = app.descendants(matching: .any)["spaceSwitcher"]
-        XCTAssertTrue(footer.buttons["downloadsButton"].waitForExistence(timeout: 5), "Downloads is in the footer from the start")
-        XCTAssertEqual(footer.buttons["downloadsButton"].value as? String, "None")
+        XCTAssertTrue(footer.buttons["libraryButton"].waitForExistence(timeout: 5), "The Library is in the footer from the start")
 
         AxoUITests.openPage("data:text/html,<title>Files</title><a href='data:text/plain,hello' download='hello.txt'>Get hello</a>", in: app)
         let link = app.links["Get hello"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.click()
 
-        let downloadsButton = app.buttons["downloadsButton"]
-        XCTAssertTrue(downloadsButton.waitForExistence(timeout: 10))
-        downloadsButton.click()
+        footer.buttons["libraryButton"].click()
+        let section = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
         // Each row is one accessibility element, so VoiceOver reads the name and status together.
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'downloadRow' AND label CONTAINS 'hello.txt'"))
             .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
-        // ⌥⌘L toggles the list.
+        // ⌥⌘L closes it, and opens it again on downloads.
         app.typeKey("l", modifierFlags: [.command, .option])
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        app.typeKey("l", modifierFlags: [.command, .option])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
     }
 
     /// A page's `confirm()` shows as a dialog naming the page, and the page gets the answer.
@@ -383,7 +391,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
         let bar = app.descendants(matching: .any)["sidebarAddressBar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        // As tall as a favorite's tile (`FavoritesLayout.tileHeight`), as in Arc.
+        // `FavoritesLayout.addressBarHeight`, shorter than a favorite's tile, as in Arc.
         XCTAssertEqual(bar.frame.height, 40, accuracy: 1)
         let commandField = app.textFields["commandField"]
 
@@ -486,7 +494,7 @@ final class AxoUITests: XCTestCase {
 
         // A pinned tab's button unloads it: it stays in the sidebar. (In the Pinned section, the
         // section's identifier replaces its rows' and their buttons', so they're found by label.)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5), "Docs is pinned")
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Docs is pinned")
         let pinned = sidebar.staticTexts["Docs"]
         XCTAssertTrue(pinned.waitForExistence(timeout: 5))
         pinned.hover()
@@ -743,13 +751,83 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Shown in Work")
     }
 
+    /// A quick drag moves the row that was pressed: macOS merges a fast pointer's first movements,
+    /// and the list took the row under the first it heard of, which was the next one down.
+    @MainActor
+    func testAQuickDragTakesThePressedRow() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        app.buttons["newSpaceButton"].click()
+        let nameField = app.textFields["spaceNameField"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.click()
+        nameField.typeText("Work")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
+        app.typeKey("1", modifierFlags: .control)
+        for name in ["Alpha", "Beta", "Gamma"] {
+            AxoUITests.openPage(page(name), in: app)
+            XCTAssertTrue(sidebar.staticTexts[name].waitForExistence(timeout: 10))
+        }
+        let workDot = app.buttons.matching(identifier: "spaceButton").matching(NSPredicate(format: "label == 'Work'")).firstMatch
+        let notice = app.descendants(matching: .any)["notice"]
+        let undo = app.buttons["noticeUndoButton"]
+        // Every one of these took Beta before, at the first speed.
+        for velocity in [2000.0, 2000, 2000, 4000, 4000, 4000] {
+            sidebar.staticTexts["Alpha"].click(forDuration: 0.6, thenDragTo: workDot,
+                                               withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: 0.3)
+            XCTAssertTrue(undo.waitForExistence(timeout: 5), "It moved, at \(velocity)")
+            XCTAssertEqual(notice.label, "Moved Alpha to Work", "At \(velocity)")
+            undo.click()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(sidebar.staticTexts["Alpha"].waitForExistence(timeout: 5), "Undo brings it back")
+        }
+    }
+
+    /// The sidebar's rows show their icons with the pointer elsewhere. The list's fade (a mask)
+    /// left New Tab's and the Space's icons out until hovered, and drew a tab's pale.
+    @MainActor
+    func testSidebarRowsShowTheirIcons() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage(page("First"), in: app)
+        XCTAssertTrue(sidebar.staticTexts["First"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
+
+        // Every row's icon is in the same column, at the start of the rows (New Tab's button runs
+        // the row's width), left of the titles.
+        let rowMinX = sidebar.buttons["sidebarNewTabRow"].frame.minX
+        func icon(beside row: XCUIElement) -> CGRect {
+            CGRect(x: rowMinX, y: row.frame.midY - 7, width: 16, height: 14)
+        }
+        let rows = [("The Space", sidebar.staticTexts["spaceNameRow"]),
+                    ("New Tab", sidebar.buttons["sidebarNewTabRow"]),
+                    ("First", sidebar.staticTexts["First"])]
+        for (name, row) in rows {
+            XCTAssertTrue(row.exists, name)
+            let deadline = Date().addingTimeInterval(5)
+            while AxoUITests.shadeRange(in: icon(beside: row), of: window) < 0.3, Date() < deadline { usleep(200_000) }
+            XCTAssertGreaterThan(AxoUITests.shadeRange(in: icon(beside: row), of: window), 0.3, "\(name)'s icon shows")
+        }
+        let shot = XCTAttachment(screenshot: window.screenshot())
+        shot.name = "Sidebar icons"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Dragging rows between sections (#77): a tab into Pinned and back out, into a folder, and
     /// a favorite out of Favorites into the tabs section and into Pinned.
     /// The selected row is highlighted, and the highlight follows a click: SwiftUI 27's
     /// reorderable rows (tried for #77) stopped the sidebar list drawing its selection.
     @MainActor
     func testTheSelectedRowIsHighlighted() throws {
-        let app = launchApp()
+        let app = Self.makeApp()
+        app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = "dark"
+        app.launch()
+        Self.bringToFront(app)
         let sidebar = app.descendants(matching: .any)["sidebar"]
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
         AxoUITests.openPage(page("First"), in: app)
@@ -759,23 +837,34 @@ final class AxoUITests: XCTestCase {
         let window = app.windows.firstMatch
         app.descendants(matching: .any)["sidebarAddressBar"].hover() // Away from the rows.
 
-        // Just inside the highlight's leading edge, before the row's icon.
+        // The row's empty right side, a few points across, averaged.
         func shade(of title: String) -> Double {
             let row = sidebar.staticTexts[title].frame
-            let point = CGPoint(x: sidebar.frame.minX - window.frame.minX + SidebarHighlightProbe.x,
-                                y: row.midY - window.frame.minY)
-            let color = AxoUITests.color(at: point, in: window)
-            return (color.red + color.green + color.blue) / 3
+            let shades = SidebarHighlightProbe.fromTrailingEdge.map { inset in
+                let point = CGPoint(x: sidebar.frame.maxX - inset - window.frame.minX, y: row.midY - window.frame.minY)
+                let color = AxoUITests.color(at: point, in: window)
+                return (color.red + color.green + color.blue) / 3
+            }
+            return shades.reduce(0, +) / Double(shades.count)
         }
+        // Kept whether or not the checks pass, to show where the fill is.
+        let first = XCTAttachment(screenshot: window.screenshot())
+        first.name = "Second selected"
+        first.lifetime = .keepAlways
+        add(first)
+        // A dark fill on the dark sidebar; without one the two rows read exactly the same. (On
+        // the system's nearly white light sidebar the fill is white and only its edge shows.)
         let deadline = Date().addingTimeInterval(5)
-        while abs(shade(of: "Second") - shade(of: "First")) < 0.03, Date() < deadline { usleep(200_000) }
-        XCTAssertGreaterThan(abs(shade(of: "Second") - shade(of: "First")), 0.03, "The selected row, Second, is highlighted")
+        while shade(of: "First") - shade(of: "Second") < SidebarHighlightProbe.minimumDifference, Date() < deadline { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "First") - shade(of: "Second"), SidebarHighlightProbe.minimumDifference,
+                             "The selected row, Second, is highlighted")
 
         sidebar.staticTexts["First"].click()
         app.descendants(matching: .any)["sidebarAddressBar"].hover()
         let moved = Date().addingTimeInterval(5)
-        while abs(shade(of: "First") - shade(of: "Second")) < 0.03, Date() < moved { usleep(200_000) }
-        XCTAssertGreaterThan(abs(shade(of: "First") - shade(of: "Second")), 0.03, "The highlight follows the click")
+        while shade(of: "Second") - shade(of: "First") < SidebarHighlightProbe.minimumDifference, Date() < moved { usleep(200_000) }
+        XCTAssertGreaterThan(shade(of: "Second") - shade(of: "First"), SidebarHighlightProbe.minimumDifference,
+                             "The highlight follows the click")
 
         let shot = XCTAttachment(screenshot: window.screenshot())
         shot.name = "Selected row"
@@ -911,6 +1000,54 @@ final class AxoUITests: XCTestCase {
         }
 
         drag(gammaTile, to: folder, "Gamma is pinned") { !gammaTile.exists && isPinned("Gamma") }
+    }
+
+    /// Favorites rearrange by dragging, and a tab's row dropped on a tile takes its place. The
+    /// grid is one drop target over the tiles (`FavoritesDropArea`).
+    @MainActor
+    func testRearrangingFavoritesByDragging() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        let tiles = app.buttons.matching(identifier: "favoriteTile")
+        func wait(_ what: String, _ seconds: TimeInterval = 10, until condition: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !condition(), Date() < deadline { usleep(100_000) }
+            return condition()
+        }
+        for (index, name) in ["Alpha", "Beta", "Gamma"].enumerated() {
+            AxoUITests.openPage(page(name), in: app)
+            XCTAssertTrue(sidebar.staticTexts[name].waitForExistence(timeout: 10))
+            sidebar.staticTexts[name].rightClick()
+            app.windows.firstMatch.menuItems["Add to Favorites"].click()
+            XCTAssertTrue(wait(name) { tiles.count == index + 1 }, "\(name) is a favorite")
+        }
+        AxoUITests.openPage(page("Delta"), in: app)
+        XCTAssertTrue(sidebar.staticTexts["Delta"].waitForExistence(timeout: 10))
+
+        func order() -> [String] {
+            tiles.allElementsBoundByIndex.map { ($0.frame, $0.label) }
+                .sorted { ($0.0.minY, $0.0.minX) < ($1.0.minY, $1.0.minX) }.map(\.1)
+        }
+        // Tried again as in `testDraggingRowsBetweenSections`: a synthetic drag now and then never
+        // starts.
+        func drag(_ source: XCUIElement, to target: XCUIElement, gives expected: [String]) {
+            for attempt in 1...3 where order() != expected {
+                if attempt > 1 { XCTContext.runActivity(named: "Drag tried again (\(attempt)) for: \(expected)") { _ in } }
+                app.descendants(matching: .any)["sidebarAddressBar"].hover()
+                source.click(forDuration: 0.6, thenDragTo: target)
+                _ = wait("\(expected)") { order() == expected }
+            }
+            XCTAssertEqual(order(), expected)
+        }
+        XCTAssertEqual(order(), ["Alpha", "Beta", "Gamma"])
+        drag(app.buttons["Alpha"].firstMatch, to: app.buttons["Gamma"].firstMatch, gives: ["Beta", "Gamma", "Alpha"])
+        drag(sidebar.staticTexts["Delta"], to: app.buttons["Beta"].firstMatch, gives: ["Delta", "Beta", "Gamma", "Alpha"])
+        XCTAssertTrue(sidebar.staticTexts["Delta"].waitForNonExistence(timeout: 5), "It left the tabs")
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "Favorites after dragging"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     /// A page that can't be reached shows Axo's Can't Connect page in its place, and Go Back
@@ -1079,13 +1216,13 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(app.popovers.count, 1, "One summary")
         app.typeKey(.escape, modifierFlags: [])
 
-        // The control bar sits at the top of the page's area, not in a toolbar across the
+        // The control bar sits at the top of the page's card, not in a toolbar across the
         // window (#170); with the sidebar hidden it takes the window's controls and Show Sidebar.
         let window = app.windows.firstMatch
         let controlBar = app.descendants(matching: .any)["controlBar"]
         XCTAssertTrue(controlBar.exists)
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No toolbar across the window")
-        XCTAssertEqual(controlBar.frame.minY, window.frame.minY, accuracy: 1, "At the window's top edge")
+        XCTAssertEqual(controlBar.frame.minY, window.frame.minY + 8, accuracy: 1, "At the card's top, 8 pt below the window's")
         XCTAssertFalse(controlBar.buttons["showSidebarButton"].exists, "No Show Sidebar while it shows")
         app.buttons["hideSidebarButton"].click()
         XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
@@ -1242,8 +1379,9 @@ final class AxoUITests: XCTestCase {
         let row = app.descendants(matching: .any)["sidebarTopRow"]
         XCTAssertTrue(row.exists, "The sidebar's top row, not a toolbar, is above the sidebar")
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No toolbar across the window")
+        // Right of Hide Sidebar, which sits after the window's controls, is the sidebar's empty top.
         let hide = app.buttons["hideSidebarButton"].frame
-        let sidebarTop = CGPoint(x: hide.minX - 30 - window.frame.minX, y: 8)
+        let sidebarTop = CGPoint(x: hide.maxX + 30 - window.frame.minX, y: 8)
         let sidebarColor = Self.color(at: sidebarTop, in: window)
         XCTAssertFalse(Self.isClose(sidebarColor, to: raspberry), "The sidebar's top isn't tinted: \(sidebarColor)")
         // The sidebar's list reaches 1 pt past its column, so the bar may start right at its end.
@@ -1260,12 +1398,14 @@ final class AxoUITests: XCTestCase {
         waitForToolbar(tinted: false, "Toolbar with tinting turned off")
     }
 
-    /// The page meets the sidebar along one straight edge with a soft shadow on the sidebar's
-    /// side (#67): the sidebar is darker right beside the edge than farther in. Back and forward
-    /// share one glass capsule and reload is its own circle (checked in the screenshot).
+    /// The page is a card on the window's background, casting a soft shadow onto the margin
+    /// between it and the sidebar (#67): the margin right beside the card is darker than the
+    /// sidebar farther in, which is the same flat surface. A shadow shows far less on a dark
+    /// background, so the dark check is relative to how bright the background is. Back and
+    /// forward share one glass capsule and reload is its own circle (checked in the screenshot).
     /// Checked in light and dark mode, with window screenshots.
     @MainActor
-    func testThePageCastsAShadowOnTheSidebar() throws {
+    func testThePageCardCastsAShadow() throws {
         for appearance in ["Light", "Dark"] {
             let app = Self.makeApp()
             app.launchEnvironment["AXO_UI_TESTING_APPEARANCE"] = appearance
@@ -1274,6 +1414,8 @@ final class AxoUITests: XCTestCase {
             let sidebar = app.descendants(matching: .any)["sidebar"]
             XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
             let window = app.windows.firstMatch
+            // The sidebar's list reaches about 1 pt past its column, and the card starts 8 pt
+            // after that (`PageCard.inset`): 4 pt in is the margin, a few points from the card.
             let edge = sidebar.frame.maxX - window.frame.minX
             // An empty part of the sidebar, below its rows and above the footer, so neither point
             // lands on a row or its highlight.
@@ -1282,14 +1424,14 @@ final class AxoUITests: XCTestCase {
             func luminance(_ color: (red: Double, green: Double, blue: Double)) -> Double {
                 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue
             }
-            let nearEdge = luminance(Self.color(at: CGPoint(x: edge - 2, y: y), in: window))
+            let besideCard = luminance(Self.color(at: CGPoint(x: edge + 4, y: y), in: window))
             let fartherIn = luminance(Self.color(at: CGPoint(x: edge - 40, y: y), in: window))
             let shot = XCTAttachment(screenshot: window.screenshot())
-            shot.name = "Page edge, \(appearance): \(nearEdge) beside the edge, \(fartherIn) farther in"
+            shot.name = "Page card, \(appearance): \(besideCard) beside the card, \(fartherIn) farther in"
             shot.lifetime = .keepAlways
             add(shot)
-            XCTAssertLessThan(nearEdge, fartherIn - 0.015,
-                              "\(appearance): the sidebar beside the page's edge (\(nearEdge)) is darker than farther in (\(fartherIn))")
+            XCTAssertLessThan(besideCard, fartherIn - max(0.005, fartherIn * 0.03),
+                              "\(appearance): the margin beside the card (\(besideCard)) is darker than the sidebar (\(fartherIn))")
 
             // Reload's own glass circle, apart from back and forward's capsule, shows only in the
             // screenshot above: toolbar items report their whole slots, which touch either way.
@@ -1300,8 +1442,8 @@ final class AxoUITests: XCTestCase {
 
     /// With the navigation bar in the sidebar, the sidebar's top row stands in for the window
     /// toolbar (#67): back, forward, reload, and Hide Sidebar sit beside the window's controls,
-    /// the window has no toolbar, and the page reaches the window's top edge, where clicks reach
-    /// it. With the sidebar hidden the page is a card on the Space's theme and the sidebar floats
+    /// the window has no toolbar, and the page is a card 8 pt below the window's top edge, where
+    /// clicks reach it. With the sidebar hidden the card fills the window and the sidebar floats
     /// in from the left edge; with the sidebar's address bar hidden, the toolbar comes back.
     @MainActor
     func testTheSidebarReplacesTheToolbar() throws {
@@ -1315,6 +1457,10 @@ final class AxoUITests: XCTestCase {
             XCTAssertTrue(row.buttons[id].exists, "\(id) is in the sidebar's top row")
             XCTAssertLessThan(row.buttons[id].frame.maxX, sidebar.frame.maxX + 1, "\(id) sits over the sidebar")
         }
+        // Hide Sidebar comes first, right after the window's controls, as in Arc; back, forward,
+        // and reload sit at the row's end.
+        XCTAssertLessThan(row.buttons["hideSidebarButton"].frame.maxX, row.buttons["backButton"].frame.minX,
+                          "Hide Sidebar is left of the page's buttons")
         XCTAssertFalse(window.toolbars.firstMatch.exists, "No window toolbar")
         // The window's controls, made for the row since they hide with the title bar.
         let close = window.buttons[XCUIIdentifierCloseWindow]
@@ -1333,10 +1479,10 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         // The page's own web view (its container's identifier doesn't reach the accessibility tree).
         let page = window.webViews.firstMatch
-        XCTAssertEqual(page.frame.minY, window.frame.minY, accuracy: 1, "The page reaches the window's top edge")
-        XCTAssertEqual(link.frame.minY, window.frame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.minY, window.frame.minY + 8, accuracy: 1, "The card starts 8 pt below the window's top edge")
+        XCTAssertEqual(link.frame.minY, window.frame.minY + 8, accuracy: 1)
         let shot = XCTAttachment(screenshot: window.screenshot())
-        shot.name = "Sidebar top row, page to the top"
+        shot.name = "Sidebar top row, page card"
         shot.lifetime = .keepAlways
         add(shot)
         link.click()
@@ -1349,7 +1495,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(page.frame.minY, findField.frame.maxY - 1, "The page sits below the find bar")
         app.typeKey(.escape, modifierFlags: [])
 
-        // Hidden from the button, the sidebar leaves the page filling the window, with no
+        // Hidden from the button, the sidebar leaves the card filling the window, with no
         // toolbar (part 3 of #67; the page's place is checked in AxoTests' PageLayerTests, since
         // the hosted runner's accessibility doesn't follow a web view's frame).
         row.buttons["hideSidebarButton"].click()
@@ -1404,17 +1550,13 @@ final class AxoUITests: XCTestCase {
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
         XCTAssertFalse(window.toolbars.firstMatch.waitForExistence(timeout: 2), "No toolbar however the sidebar hides")
-        // View › Show Downloads while it's hidden brings the card in, with the list open.
+        // View › Show Downloads opens the Library while it's hidden too, without the card.
         app.menuBars.menuBarItems["View"].click()
         app.menuBars.menuItems["Show Downloads"].click()
-        XCTAssertTrue(floating.waitForExistence(timeout: 5), "The card comes in for the list")
         XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForExistence(timeout: 5))
-        // The pointer away from the card: the open list still holds it.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).hover()
-        XCTAssertTrue(floating.exists, "The open list holds the card")
+        XCTAssertFalse(floating.exists, "The Library takes the card's place")
         app.typeKey("l", modifierFlags: [.command, .option])
         XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(floating.waitForNonExistence(timeout: 5), "And goes once it's closed, with the pointer elsewhere")
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
 
@@ -1445,6 +1587,27 @@ final class AxoUITests: XCTestCase {
         return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
     }
 
+    /// How much a part of `window` varies in shade, from 0 (one flat color, nothing drawn there) to
+    /// 1, read from one screenshot. `area` is in screen points, as elements' frames are.
+    @MainActor
+    static func shadeRange(in area: CGRect, of window: XCUIElement) -> Double {
+        let frame = window.frame
+        let image = window.screenshot().image
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        let scale = Double(cgImage.width) / image.size.width
+        let crop = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale,
+                          width: area.width * scale, height: area.height * scale).integral
+        guard let part = cgImage.cropping(to: crop) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width, space: CGColorSpaceCreateDeviceGray(),
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        return Double((pixels.max() ?? 0) - (pixels.min() ?? 0)) / 255
+    }
+
     static func isClose(_ color: (red: Double, green: Double, blue: Double), to other: (red: Double, green: Double, blue: Double)) -> Bool {
         abs(color.red - other.red) < 0.08 && abs(color.green - other.green) < 0.08 && abs(color.blue - other.blue) < 0.08
     }
@@ -1462,7 +1625,7 @@ final class AxoUITests: XCTestCase {
             app.launch()
             Self.bringToFront(app)
             let window = app.windows.firstMatch
-            XCTAssertTrue(app.buttons["downloadsButton"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["libraryButton"].waitForExistence(timeout: 5))
             checkFooterMatchesToolbar(in: app, appearance: appearance, placement: "sidebar")
 
             app.typeKey(",", modifierFlags: .command)
@@ -1501,14 +1664,14 @@ final class AxoUITests: XCTestCase {
         shot.name = "Footer with eleven Spaces"
         shot.lifetime = .keepAlways
         add(shot)
-        let downloads = app.buttons["downloadsButton"].frame
+        let library = app.buttons["libraryButton"].frame
         let newSpace = app.buttons["newSpaceButton"].frame
         let dots = app.descendants(matching: .any)["spaceDots"].frame
         XCTAssertLessThanOrEqual(dots.height, 36 + 1, "The dots fit in a capsule the buttons' height")
-        XCTAssertEqual(dots.midY, downloads.midY, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(dots.minX, downloads.maxX, "The dots don't run under Downloads")
+        XCTAssertEqual(dots.midY, library.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(dots.minX, library.maxX, "The dots don't run under the Library")
         XCTAssertLessThanOrEqual(dots.maxX, newSpace.minX, "Or under New Space")
-        XCTAssertEqual(downloads.height, 36, accuracy: 1)
+        XCTAssertEqual(library.height, 36, accuracy: 1)
         XCTAssertEqual(newSpace.height, 36, accuracy: 1)
     }
 
@@ -1516,18 +1679,21 @@ final class AxoUITests: XCTestCase {
     private func checkFooterMatchesToolbar(in app: XCUIApplication, appearance: String, placement: String) {
         let window = app.windows.firstMatch.frame
         let inSidebar = placement == "sidebar"
-        // The buttons at the top: reload (the sidebar's top row's, or above the page the control
-        // bar's, #170) and Hide Sidebar, both 36 pt glass in line with the window's controls.
+        // The buttons at the top: Hide Sidebar, 36 pt glass in line with the window's controls,
+        // and reload: the sidebar's top row's, in the same line, or above the page the control
+        // bar's (#170), which sits inside the page card, 8 pt lower (decided December 2026).
         let top = app.buttons["reloadButton"].frame
-        let trailing = app.buttons["hideSidebarButton"].frame
-        let leading = app.buttons[inSidebar ? "downloadsButton" : "settingsButton"].frame
+        let toggle = app.buttons["hideSidebarButton"].frame
+        let leading = app.buttons[inSidebar ? "libraryButton" : "settingsButton"].frame
         let newSpace = app.buttons["newSpaceButton"].frame
         let dots = app.descendants(matching: .any)["spaceDots"].frame
         let context = "\(appearance), navigation bar \(placement)"
         XCTAssertEqual(top.height, 36, accuracy: 1, "Reload's glass, \(context)")
-        XCTAssertEqual(trailing.height, 36, accuracy: 1, "Hide Sidebar's glass, \(context)")
+        XCTAssertEqual(toggle.height, 36, accuracy: 1, "Hide Sidebar's glass, \(context)")
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow].frame
-        XCTAssertEqual(close.midY, top.midY, accuracy: 1.5, "The top lines up with the window's controls, \(context)")
+        XCTAssertEqual(close.midY, toggle.midY, accuracy: 1.5, "Hide Sidebar lines up with the window's controls, \(context)")
+        XCTAssertEqual(top.midY - toggle.midY, inSidebar ? 0 : 8, accuracy: 1,
+                       "Reload is in the top row's line, or 8 pt lower in the page card, \(context)")
         for (name, frame) in [("The footer's leading button", leading), ("New Space", newSpace)] {
             XCTAssertEqual(frame.height, 36, accuracy: 1, "\(name) is the toolbar's glass size, \(context)")
             XCTAssertEqual(frame.width, frame.height, accuracy: 1, "\(name) is round, \(context)")
@@ -1537,9 +1703,8 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(dots.midY, leading.midY, accuracy: 1, "The dots line up, \(context)")
         // The footer's buttons sit as far from the window's bottom and leading edges as the
         // top's buttons from its top, center to edge.
-        let toolbarInset = top.midY - window.minY
-        XCTAssertEqual(toolbarInset, 26, accuracy: 1, "The top's buttons are centered 26 pt down, \(context)")
-        XCTAssertEqual(trailing.midY - window.minY, toolbarInset, accuracy: 1, "The top's buttons line up, \(context)")
+        let toolbarInset = toggle.midY - window.minY
+        XCTAssertEqual(toolbarInset, 26, accuracy: 1, "The top row's buttons are centered 26 pt down, \(context)")
         XCTAssertEqual(window.maxY - leading.midY, toolbarInset, accuracy: 1, "Bottom inset, \(context)")
         XCTAssertEqual(leading.midX - window.minX, toolbarInset, accuracy: 1, "Leading inset, \(context)")
 
@@ -1655,6 +1820,10 @@ final class AxoUITests: XCTestCase {
         XCTAssertEqual(app.textFields["profileNameField"].value as? String, "Default")
         XCTAssertTrue(app.staticTexts["Home"].exists, "It lists the Spaces that use it")
         XCTAssertFalse(app.buttons["deleteProfileButton"].isEnabled, "The only profile can't be deleted")
+        let title = app.staticTexts["settingsTitle"], header = app.descendants(matching: .any)["settingsHeader"]
+        // A heading's text is its label; plain text's is its value.
+        XCTAssertTrue([title.label, title.value as? String].contains("Profiles"), "\(title.label) \(String(describing: title.value))")
+        XCTAssertEqual(title.frame.minX, header.frame.minX + 20, accuracy: 2, "The title is at the header's left")
 
         // A new profile comes with its first Space (#176).
         app.buttons["addProfileButton"].click()
@@ -1757,8 +1926,23 @@ final class AxoUITests: XCTestCase {
         app.typeKey("1", modifierFlags: .command)
         expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tile)
         waitForExpectations(timeout: 5)
-        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: app.descendants(matching: .any)["sidebarAddressBar"])
+        let address = app.descendants(matching: .any)["sidebarAddressBar"]
+        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: address)
         waitForExpectations(timeout: 5)
+
+        // Away from its page, a double-click on the tile takes it back.
+        app.typeKey("l", modifierFlags: .command)
+        let field = app.textFields["commandField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
+        waitForExpectations(timeout: 5)
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(page("Archive") + "\n")
+        expectation(for: NSPredicate(format: "value CONTAINS 'Archive'"), evaluatedWith: address)
+        waitForExpectations(timeout: 10)
+        tile.doubleClick()
+        expectation(for: NSPredicate(format: "value CONTAINS 'Mail'"), evaluatedWith: address)
+        waitForExpectations(timeout: 10)
 
         app.buttons["newSpaceButton"].click()
         let nameField = app.textFields["spaceNameField"]
@@ -1773,25 +1957,24 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["favoriteTile"].waitForNonExistence(timeout: 5))
     }
 
-    /// The sidebar's footer: Downloads on the left (#67), a dot per Space (the current one
+    /// The sidebar's footer: the Library on the left, a dot per Space (the current one
     /// selected) in the middle, and New Space on the right.
     @MainActor
     func testSidebarFooter() throws {
         let app = launchApp()
         let footer = app.descendants(matching: .any)["spaceSwitcher"]
         XCTAssertTrue(footer.waitForExistence(timeout: 5))
-        let downloads = footer.buttons["downloadsButton"], newSpace = footer.buttons["newSpaceButton"]
+        let library = footer.buttons["libraryButton"], newSpace = footer.buttons["newSpaceButton"]
         let dot = footer.buttons["spaceButton"]
-        XCTAssertTrue(downloads.exists && newSpace.exists && dot.exists)
+        XCTAssertTrue(library.exists && newSpace.exists && dot.exists)
         XCTAssertFalse(footer.buttons["settingsButton"].exists, "Settings is in the Axo menu (⌘,)")
-        XCTAssertLessThan(downloads.frame.midX, dot.frame.midX)
+        XCTAssertLessThan(library.frame.midX, dot.frame.midX)
         XCTAssertLessThan(dot.frame.midX, newSpace.frame.midX)
         XCTAssertEqual(dot.label, "Home")
         XCTAssertTrue(dot.isSelected)
 
-        downloads.click()
-        XCTAssertTrue(app.buttons["clearDownloadsButton"].waitForExistence(timeout: 5), "The list opens")
-        XCTAssertLessThan(app.buttons["clearDownloadsButton"].frame.maxY, downloads.frame.minY, "Above the footer")
+        library.click()
+        XCTAssertTrue(app.buttons["closeLibraryButton"].waitForExistence(timeout: 5), "The Library opens")
     }
 
     /// Pin a tab from its context menu, close and reopen an unpinned tab, and see that closing
@@ -1809,7 +1992,7 @@ final class AxoUITests: XCTestCase {
         sidebar.staticTexts["Mail"].rightClick()
         // Scoped to the window: the Tabs menu in the menu bar also has "Pin Tab".
         app.windows.firstMatch.menuItems["Pin Tab"].click()
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         // ⌘W on the unpinned tab archives it; ⇧⌘T brings it back.
         sidebar.staticTexts["Article"].click()
@@ -1821,8 +2004,137 @@ final class AxoUITests: XCTestCase {
         // ⌘W on the pinned tab unloads it but keeps it pinned.
         sidebar.staticTexts["Mail"].click()
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].exists)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].exists)
         XCTAssertTrue(sidebar.staticTexts["Mail"].waitForExistence(timeout: 5))
+    }
+
+    /// The Library (⌘Y, ⌃⌘L): it opens on the section used last, and Esc, its back button, and a
+    /// click on the page close it.
+    @MainActor
+    func testLibraryOpensAndCloses() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage("data:text/html,<title>Kept</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Kept"].waitForExistence(timeout: 10))
+
+        app.typeKey("l", modifierFlags: [.command, .control])
+        let field = app.textFields["librarySearchField"]
+        let history = app.buttons["librarySection.history"], downloads = app.buttons["librarySection.downloads"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.isSelected)
+        // It has the keyboard, so typing searches, and Esc closes it from there.
+        field.typeText("axo")
+        XCTAssertEqual(field.value as? String, "axo")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .control])
+        XCTAssertTrue(downloads.waitForExistence(timeout: 5))
+        downloads.click()
+        XCTAssertTrue(app.descendants(matching: .any)["libraryEmpty"].waitForExistence(timeout: 5))
+        app.buttons["closeLibraryButton"].click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: [.command, .control])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(downloads.isSelected, "The section used last")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
+    /// ⌘Y opens the Library on history, every Space's, with a filter once there are several. Test
+    /// pages aren't on the web, so it's empty.
+    @MainActor
+    func testLibraryHistoryFiltersBySpace() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        app.typeKey("y", modifierFlags: .command)
+        let field = app.textFields["librarySearchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.label, "Search History")
+        let filter = app.descendants(matching: .any)["historySpaceFilter"]
+        XCTAssertFalse(filter.exists, "Nothing to choose with one Space")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.buttons["newSpaceButton"].click()
+        let name = app.textFields["spaceNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Work")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
+        app.typeKey("y", modifierFlags: .command)
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        XCTAssertEqual(filter.value as? String, "All Spaces")
+        XCTAssertEqual(filter.frame.width, filter.frame.height, accuracy: 1, "A round button")
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "History"
+        shot.lifetime = .keepAlways
+        add(shot)
+        filter.click()
+        app.windows.firstMatch.menuItems["Work"].click()
+        let empty = app.descendants(matching: .any)["libraryEmpty"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertEqual(filter.value as? String, "Work")
+        // Text alone: its words are the element's value, not its label.
+        let words = "\(empty.label) \(empty.value as? String ?? "")"
+        XCTAssertTrue(words.contains("Pages you visit in Work"), words)
+    }
+
+    /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, a
+    /// tab drags to another Space and back with Undo, and a column moves from its menu and by its
+    /// handle.
+    @MainActor
+    func testSpacesBoard() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        AxoUITests.openPage("data:text/html,<title>Axolotl</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 10))
+        app.buttons["newSpaceButton"].click()
+        let name = app.textFields["spaceNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Second")
+        app.buttons["createSpaceButton"].click()
+        XCTAssertTrue(sidebar.staticTexts["Second"].waitForExistence(timeout: 5))
+
+        app.buttons["libraryButton"].click()
+        let section = app.buttons["librarySection.spaces"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
+        let home = app.buttons["Go to Home"], second = app.buttons["Go to Second"]
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertLessThan(home.frame.minX, second.frame.minX)
+
+        app.descendants(matching: .any)["Second Options"].firstMatch.click()
+        app.windows.firstMatch.menuItems["Move Left"].click()
+        expectation(for: NSPredicate { _, _ in second.frame.minX < home.frame.minX }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        // Back, by the handle at its column's bottom left.
+        let window = app.windows.firstMatch
+        let handle = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: second.frame.minX - window.frame.minX + 2, dy: window.frame.height - 28))
+        handle.click(forDuration: 0.3, thenDragTo: handle.withOffset(CGVector(dx: 260, dy: 0)))
+        expectation(for: NSPredicate { _, _ in home.frame.minX < second.frame.minX }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+
+        // Its tab, to the empty Space's column and back.
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'boardTabRow' AND label == 'Axolotl'")).firstMatch
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let width = second.frame.minX - home.frame.minX
+        start.click(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: width, dy: 60)))
+        expectation(for: NSPredicate { _, _ in row.frame.minX > second.frame.minX - 40 }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(section.exists, "Letting go isn't a click")
+        app.buttons["Undo"].firstMatch.click()
+        expectation(for: NSPredicate { _, _ in row.frame.minX < second.frame.minX - 40 }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+
+        row.click()
+        XCTAssertTrue(section.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Axolotl"].waitForExistence(timeout: 5), "Its Space shows")
     }
 
     /// Create a folder with ⌃⌘N, move a tab into it from the context menu, and collapse it.
@@ -1845,12 +2157,21 @@ final class AxoUITests: XCTestCase {
         let contextMenu = app.windows.firstMatch
         contextMenu.menuItems["Move to Folder"].hover()
         contextMenu.menuItems["Work"].click()
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
         XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5))
 
-        // Collapsing the folder hides the tab inside it.
-        sidebar.disclosureTriangles.firstMatch.click()
-        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5))
+        // Collapsing the folder (a click on its row) keeps the tab showing, and one still loaded,
+        // in sight; once unloaded, it's hidden.
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "The tab showing stays")
+        AxoUITests.openPage("data:text/html,<title>Other</title>", in: app)
+        XCTAssertTrue(sidebar.staticTexts["Other"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sidebar.staticTexts["Docs"].exists, "A loaded tab stays")
+        sidebar.staticTexts["Docs"].rightClick()
+        contextMenu.menuItems["Unload Tab"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForNonExistence(timeout: 5), "An unloaded one is hidden")
+        sidebar.staticTexts["Work"].click()
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Opening the folder shows it again")
     }
 
     /// ⌘T opens the command bar: typed addresses open in a new tab, and matching tabs can be
@@ -1892,8 +2213,19 @@ final class AxoUITests: XCTestCase {
         // Esc closes the command bar without doing anything.
         app.typeKey("t", modifierFlags: .command)
         XCTAssertTrue(app.textFields["commandField"].waitForExistence(timeout: 5))
+        // It's a panel over the middle of the whole window, not only the page (#87).
+        let window = app.windows.firstMatch
+        let panel = app.descendants(matching: .any)["commandBar"]
+        XCTAssertEqual(panel.frame.midX, window.frame.midX, accuracy: 2)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.textFields["commandField"].waitForNonExistence(timeout: 5))
+
+        // So does a click outside it.
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["commandField"].waitForExistence(timeout: 5))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.95)).click()
+        XCTAssertTrue(app.textFields["commandField"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(sidebar.staticTexts.matching(identifier: "tabRow").count, 2)
     }
 
     /// Settings › Site Customizations adds a site's CSS, turns it off, and deletes it.
@@ -2016,7 +2348,7 @@ final class AxoUITests: XCTestCase {
         AxoUITests.openPage("data:text/html,<title>Harbor</title><a href='http://127.0.0.1:9/far'>Far away</a>", in: app)
         XCTAssertTrue(sidebar.staticTexts["Harbor"].waitForExistence(timeout: 10))
         app.typeKey("p", modifierFlags: [.command, .control])
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         let link = app.webViews.firstMatch.links["Far away"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
@@ -2138,7 +2470,7 @@ final class AxoUITests: XCTestCase {
 
         // ⌃⌘P pins it.
         app.typeKey("p", modifierFlags: [.command, .control])
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
 
         // Tabs › Move to Folder › New Folder… moves it into a new folder.
         app.menuBars.menuBarItems["Tabs"].click()
@@ -2150,15 +2482,31 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Work"].waitForExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Alpha"].exists)
 
-        // Folder rows can be selected, so folder commands work from the menu bar.
-        sidebar.staticTexts["Work"].click()
+        // A click anywhere on a folder's row closes it, keeping the tab showing in sight, as in
+        // Arc, and another opens it. Its value says which.
+        let folder = sidebar.staticTexts["Work"]
+        func expectFolder(_ value: String) {
+            expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: folder)
+            waitForExpectations(timeout: 5)
+        }
+        expectFolder("1 item")
+        folder.click()
+        expectFolder("1 item, collapsed")
+        XCTAssertTrue(sidebar.staticTexts["Alpha"].exists, "The tab showing stays in sight")
+        folder.click()
+        expectFolder("1 item")
+
+        // Folder rows are selected by the click too, so folder commands work from the menu bar.
         app.menuBars.menuBarItems["Tabs"].click()
         let rename = app.menuBars.menuItems["Rename Folder…"]
         XCTAssertTrue(rename.isEnabled, "A selected folder enables its commands")
         rename.click()
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Projects\n")
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's, and
+        // the list makes a folder's row (a disclosure group's label) one static text.
+        let folderName = sidebar.descendants(matching: .any)["Folder Name"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5), "In the folder's row")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Projects\n")
         XCTAssertTrue(sidebar.staticTexts["Projects"].waitForExistence(timeout: 5))
     }
 
@@ -2337,8 +2685,8 @@ final class AxoUITests: XCTestCase {
     /// Pages stay below the window toolbar whenever it shows (#167), through what a session
     /// does: hiding and showing the sidebar, a Space switch, the command bar, a new tab, and the
     /// navigation bar moving above the page and back. Frames come from the accessibility tree,
-    /// so this holds on the hosted Mac, where pages don't draw. Without a toolbar the page
-    /// reaches the window's top edge, as #67 intends.
+    /// so this holds on the hosted Mac, where pages don't draw. Without a toolbar the page card
+    /// starts 8 pt below the window's top edge.
     @MainActor
     func testPagesStayBelowTheToolbarThroughASession() throws {
         let app = launchApp()
@@ -2358,10 +2706,10 @@ final class AxoUITests: XCTestCase {
             if shows {
                 XCTAssertGreaterThanOrEqual(page.frame.minY, toolbar.frame.maxY - 1,
                                             "\(step): the page \(page.frame) starts below the toolbar \(toolbar.frame)")
-                XCTAssertLessThanOrEqual(page.frame.minY, toolbar.frame.maxY + 1,
-                                         "\(step): and right below it, with no gap: \(page.frame), \(toolbar.frame)")
+                XCTAssertLessThanOrEqual(page.frame.minY, toolbar.frame.maxY + 8 + 1,
+                                         "\(step): and right below it, past the card's margin: \(page.frame), \(toolbar.frame)")
             } else {
-                XCTAssertEqual(page.frame.minY, window.frame.minY, accuracy: 1, "\(step): the page reaches the window's top")
+                XCTAssertEqual(page.frame.minY, window.frame.minY + 8, accuracy: 1, "\(step): the card starts 8 pt below the window's top")
             }
         }
 

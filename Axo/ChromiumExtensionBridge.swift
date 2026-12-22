@@ -34,6 +34,9 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
     @ObservationIgnored private var dataWork: Task<Void, Never>?
     /// Profiles whose tree is waiting in `dataWork` to be sent.
     @ObservationIgnored private var pendingBookmarkSends: Set<Profile.ID> = []
+    /// The tree last sent to the engine for each profile, whose titles tell an extension's rename
+    /// of a pinned tab's bookmark from the engine's older copy of a page's title (#80).
+    @ObservationIgnored private var sentBookmarkTrees: [Profile.ID: BookmarkTree] = [:]
     /// Bumped when extensions or their buttons change, so views reading the toolbar update.
     private var revision = 0
     /// Shows an alert and calls back with the index of the button chosen. Tests replace it.
@@ -244,6 +247,7 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
             guard let self else { return }
             pendingBookmarkSends.remove(profileID)
             guard let tree = try? await store.bookmarkTree(profileID: profileID) else { return }
+            sentBookmarkTrees[profileID] = tree
             engine.setBookmarks(tree, profileID: profileID)
         }
     }
@@ -251,11 +255,13 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
     /// Applies an extension's bookmark change to the sidebar, then sends the tree back, which
     /// undoes in the engine what the sidebar can't hold.
     func apply(_ change: BookmarkChange, profileID: Profile.ID) {
-        enqueue { [store, weak model] in
+        enqueue { [store, weak model, weak self] in
             let spaces = (try? await store.spaces()) ?? []
             let shown = model?.space.flatMap { $0.profileID == profileID ? $0.id : nil }
             if let spaceID = shown ?? spaces.first(where: { $0.profileID == profileID })?.id {
-                try? await store.applyBookmarkChange(change, profileID: profileID, currentSpaceID: spaceID)
+                // What the engine's copy said, so a page's newer title isn't taken for a rename.
+                let sentTitle = self?.sentBookmarkTrees[profileID]?.title(of: change.id)
+                try? await store.applyBookmarkChange(change, profileID: profileID, currentSpaceID: spaceID, sentTitle: sentTitle)
             }
         }
         // A send already queued runs before the change; this one runs after it.
@@ -411,6 +417,8 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
 
     /// The DevTools windows open now.
     private(set) var devToolsWindows: [DevToolsWindowController] = []
+    /// How a DevTools window comes forward, when not as usual (unit tests never take the keyboard).
+    @ObservationIgnored var bringDevToolsForward: ((NSWindow) -> Void)?
 
     /// Shows DevTools in a window of its own, kept until it closes.
     func showDevToolsWindow(_ devTools: ChromiumDevToolsWindow) {
@@ -421,6 +429,7 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
             self?.devToolsWindows.removeAll { $0 === closed }
         }
         devToolsWindows.append(controller)
+        if let bringDevToolsForward { controller.bringForward = bringDevToolsForward }
         controller.show()
     }
 

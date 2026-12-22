@@ -93,13 +93,33 @@ struct PageSplitDrop: View {
             return text
         }
 
-        /// Whether a drag is a sidebar tab row's that can make a split now.
+        /// Whether a drag is over the floating sidebar, which is in front of the page and takes
+        /// rows' drops itself.
+        private func isOverFloatingSidebar(_ info: any NSDraggingInfo) -> Bool {
+            guard let model else { return false }
+            return model.isFloatingSidebarShown && info.draggingLocation.x < Self.floatingSidebarEdge
+        }
+
+        /// Whether the catcher keeps a drag: every drag from the sidebar or Favorites over the
+        /// page, so one that can't make a split (a folder, a favorite, the selected tab, the
+        /// middle third) does nothing, rather than reaching the page as the address it carries
+        /// for other apps and loading it (#78).
+        private func keeps(_ info: any NSDraggingInfo) -> Bool {
+            payload(info) != nil && !isOverFloatingSidebar(info)
+        }
+
+        /// Whether a drag is a sidebar tab row's that can make a split now: over the page, not
+        /// over the floating sidebar.
         private func isRow(_ info: any NSDraggingInfo) -> Bool {
-            guard let model, let text = payload(info) else { return false }
+            guard let model, keeps(info), let text = payload(info) else { return false }
             return model.tabToSplit(droppedAs: text) != nil
         }
 
-        /// The view under the catcher at the drag's point that takes drags: the page.
+        /// Where the floating sidebar ends, from the window's left edge.
+        static let floatingSidebarEdge = FloatingSidebar.width + FloatingSidebar.inset
+
+        /// The view under the catcher at the drag's point that takes drags: the page, or the
+        /// floating sidebar over it.
         private func viewBeneath(_ info: any NSDraggingInfo) -> NSView? {
             guard let content = window?.contentView else { return nil }
             var view = content.hitTest(content.convert(info.draggingLocation, from: nil))
@@ -117,22 +137,27 @@ struct PageSplitDrop: View {
             return PageSplitDropSide.side(at: point.x, width: bounds.width)
         }
 
+        /// Hands a drag that isn't a row's to the view under it now, telling the one before it left
+        /// as AppKit would, since the pointer can go from the floating sidebar to the page without
+        /// leaving the catcher. Answers the view's answer, or nil for a drag the catcher keeps.
+        private func handOver(_ info: any NSDraggingInfo) -> NSDragOperation? {
+            let keeps = keeps(info)
+            let beneath = keeps ? nil : viewBeneath(info)
+            if beneath === passThrough, let beneath { return beneath.draggingUpdated(info) }
+            passThrough?.draggingExited(info)
+            passThrough = beneath
+            guard !keeps else { return nil }
+            onSideChange(nil)
+            return beneath?.draggingEntered(info) ?? []
+        }
+
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            // Every drag from the sidebar or Favorites stays here, so one that can't make a split
-            // (a folder, a favorite, the selected tab, the middle third) does nothing, rather than
-            // reaching the page as the address it carries for other apps and loading it (#78).
-            guard payload(sender) != nil else {
-                passThrough = viewBeneath(sender)
-                return passThrough?.draggingEntered(sender) ?? []
-            }
             passThrough = nil
-            let side = side(for: sender)
-            onSideChange(side)
-            return side == nil ? [] : .move
+            return draggingUpdated(sender)
         }
 
         override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            if let passThrough { return passThrough.draggingUpdated(sender) }
+            if let operation = handOver(sender) { return operation }
             let side = side(for: sender)
             onSideChange(side)
             return side == nil ? [] : .move
@@ -163,13 +188,18 @@ struct PageSplitDrop: View {
         }
 
         override func draggingEnded(_ sender: any NSDraggingInfo) {
-            passThrough?.draggingEnded(sender)
+            // Optional in AppKit, and plain views don't have it: calling it anyway crashed Axo.
+            if let passThrough, passThrough.responds(to: #selector(NSDraggingDestination.draggingEnded(_:))) {
+                passThrough.draggingEnded(sender)
+            }
             passThrough = nil
             onSideChange(nil)
         }
 
         override func wantsPeriodicDraggingUpdates() -> Bool {
-            passThrough?.wantsPeriodicDraggingUpdates() ?? true
+            // Optional too.
+            guard let passThrough, passThrough.responds(to: #selector(NSDraggingDestination.wantsPeriodicDraggingUpdates)) else { return true }
+            return passThrough.wantsPeriodicDraggingUpdates()
         }
     }
 }

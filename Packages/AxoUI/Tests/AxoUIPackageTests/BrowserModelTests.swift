@@ -239,7 +239,7 @@ struct BrowserModelTests {
 /// other and with WebKit's work there, and a wait lasts as long as the rest of the suite keeps
 /// that thread busy. On the iOS Simulator a page load waited 10 to 13 seconds in a 22-second run
 /// (and 3 to 4 in a calmer one), failing the old 10-second limit while nothing was wrong.
-let waitLimit: Duration = .seconds(60)
+let waitLimit: Duration = .seconds(240)
 
 /// Polls until `condition` is true, or fails after ``waitLimit``.
 @MainActor

@@ -59,7 +59,7 @@ struct TabPreviewTests {
     }
 
     private func waitForCard(_ condition: (TabPreview) -> Bool = { _ in true }) async throws -> TabPreview {
-        let deadline = ContinuousClock.now + .seconds(60)
+        let deadline = ContinuousClock.now + waitLimit
         while true {
             if let preview = model.tabPreview, condition(preview) { return preview }
             try #require(ContinuousClock.now < deadline, "The card didn't show")
@@ -172,7 +172,7 @@ struct TabPreviewTests {
         let spaceID = try #require(model.space?.id)
         let pageless = try await model.store.openTab(url: URL(string: "https://example.net/")!,
                                                      title: "Never loaded", in: spaceID)
-        let deadline = ContinuousClock.now + .seconds(60)
+        let deadline = ContinuousClock.now + waitLimit
         while !model.tabs.contains(where: { $0.id == pageless.id }) {
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(10))

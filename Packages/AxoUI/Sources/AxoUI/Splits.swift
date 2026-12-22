@@ -81,6 +81,10 @@ extension BrowserModel {
     }
 
     func addToSplit(_ tabID: AxoCore.Tab.ID, with anchor: AxoCore.Tab.ID, leading: Bool = false) async {
+        await recordingUndo("Split View") { await joinSplit(tabID, with: anchor, leading: leading) }
+    }
+
+    private func joinSplit(_ tabID: AxoCore.Tab.ID, with anchor: AxoCore.Tab.ID, leading: Bool) async {
         do {
             try await store.addToSplit(tabID, with: anchor, leading: leading)
             try await refreshSidebar()
@@ -111,24 +115,28 @@ extension BrowserModel {
     /// Takes the focused pane out of its split. It stays in the sidebar as its own row.
     public func removeSelectedTabFromSplit() async {
         guard let tabID = selectedTabID, split(of: tabID) != nil else { return }
-        do {
-            try await store.removeFromSplit(tabID)
-            try await refreshSidebar()
-            announce("Removed from split view")
-        } catch {
-            report(error, "Axo couldn't change the split view.")
+        await recordingUndo("Remove from Split View") {
+            do {
+                try await store.removeFromSplit(tabID)
+                try await refreshSidebar()
+                announce("Removed from split view")
+            } catch {
+                report(error, "Axo couldn't change the split view.")
+            }
         }
     }
 
     /// Ends the split on screen. Its tabs stay in the sidebar as separate rows.
     public func separateSelectedSplit() async {
         guard let split = selectedSplit else { return }
-        do {
-            try await store.separateSplit(split.id)
-            try await refreshSidebar()
-            announce("Separated split view")
-        } catch {
-            report(error, "Axo couldn't separate the split view.")
+        await recordingUndo("Separate Split View") {
+            do {
+                try await store.separateSplit(split.id)
+                try await refreshSidebar()
+                announce("Separated split view")
+            } catch {
+                report(error, "Axo couldn't separate the split view.")
+            }
         }
     }
 
@@ -157,7 +165,9 @@ extension BrowserModel {
         guard case .tab(let id) = SidebarDragPayload.item(from: text), let selected = selectedTabID, id != selected,
               tabs.contains(where: { $0.id == id }), tabs.contains(where: { $0.id == selected }), canAddToSplit,
               // Another split's row stands for all its panes: moving one would break it up.
-              split(of: id) == nil else { return nil }
+              split(of: id) == nil,
+              // Several chosen rows can't make one split (#79).
+              draggedRows([.tab(id)]).count == 1 else { return nil }
         return id
     }
 

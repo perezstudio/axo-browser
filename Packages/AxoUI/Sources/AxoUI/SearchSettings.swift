@@ -130,7 +130,7 @@ struct SearchSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(item: $editing) { target in
             SearchEngineEditor(model: model, target: target)
         }
@@ -239,7 +239,7 @@ struct SearchEngineEditor: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if let problem {
-                Label(problem.message, systemImage: "exclamationmark.triangle")
+                Label(problem.message, axoSymbol: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("searchEngineProblem")
             }

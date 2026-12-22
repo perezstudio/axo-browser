@@ -83,6 +83,15 @@ struct SpaceSwipeTests {
         #expect(lock.add(deltaX: 0, deltaY: 30) == .horizontal, "Decided: vertical movement doesn't undo it")
     }
 
+    /// Until a gesture's direction is decided, sideways movement waits so a swipe between Spaces
+    /// never nudges the list, while up-and-down movement scrolls at once.
+    @Test func sidewaysMovementWaitsForTheDecision() {
+        #expect(SwipeAxisLock.holdsWhileUndecided(deltaX: -4, deltaY: 1), "Sideways waits")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 1, deltaY: 4), "Up and down scrolls")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 3, deltaY: 3), "Diagonal scrolls, as it's decided")
+        #expect(!SwipeAxisLock.holdsWhileUndecided(deltaX: 0, deltaY: 0))
+    }
+
     @Test func aDiagonalGestureIsAScroll() {
         var lock = SwipeAxisLock()
         #expect(lock.add(deltaX: 6, deltaY: 4) == .vertical, "Not twice as sideways as up or down")
@@ -140,5 +149,23 @@ struct SpaceSwipeTests {
                 "The incoming page's are in the same spot, hidden: one grid, not two")
         #expect(place(1, offset: -50, profiles: [home, other]) == .init(), "Another profile's slide in with their page")
         #expect(place(0, offset: 0) == .init(), "At rest")
+    }
+
+    /// Going back past the first Space opens the Library, where there is one.
+    @Test func theLibraryComesBeforeTheFirstSpace() {
+        let first = SpaceSwipe(index: 0, count: 3, opensLibrary: true)
+        #expect(first.canGoPrevious)
+        #expect(first.target(endingAt: 0.3) == SpaceSwipe.library)
+        #expect(first.target(endingAt: 0.1) == nil)
+        #expect(first.target(endingAt: -0.3) == 1)
+        #expect(first.offset(for: 0.5, width: 200) == 100, "It follows the fingers, with no resistance")
+        // Only from the first one.
+        #expect(SpaceSwipe(index: 1, count: 3, opensLibrary: true).target(endingAt: 0.3) == 0)
+        // With one Space there's nothing to switch to, but the Library is there.
+        #expect(SpaceSwipe.mayTrack(isBeginning: true, hasPreciseDeltas: true, spaceCount: 1, opensLibrary: true))
+        #expect(!SpaceSwipe.mayTrack(isBeginning: true, hasPreciseDeltas: true, spaceCount: 1))
+        let only = SpaceSwipe(index: 0, count: 1, opensLibrary: true)
+        #expect(only.target(endingAt: 0.3) == SpaceSwipe.library)
+        #expect(only.target(endingAt: -0.9) == nil)
     }
 }

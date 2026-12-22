@@ -79,9 +79,13 @@ final class AccessibilityAuditTests: XCTestCase {
                 }
                 // The same layer with no role (an element of type "other", with no children),
                 // which SwiftUI makes for the page column's overlays in the tabs-at-the-top layout
-                // while the tab bar floats (#136). It has nothing for VoiceOver to read.
+                // (#136). It has nothing for VoiceOver to read. It spans the page card, which is
+                // inset 8 pt from the window's sides.
                 if snapshot.elementType == .other, snapshot.children.isEmpty,
-                   containerFrames.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(snapshot.frame) && $0.width - snapshot.frame.width < 2 }) {
+                   containerFrames.contains(where: { container in
+                       container.insetBy(dx: -1, dy: -1).contains(snapshot.frame)
+                           && [0, 2 * 8].contains(where: { abs(container.width - $0 - snapshot.frame.width) < 2 })
+                   }) {
                     return true
                 }
                 if snapshot.elementType == .group {
@@ -92,10 +96,12 @@ final class AccessibilityAuditTests: XCTestCase {
                     // The split view's sidebar column, which holds the address bar, or above the
                     // page (#170) the sidebar's top row without one.
                     if children.contains(where: { ["sidebarAddressBar", "sidebarAddressField", "addressField", "sidebarTopRow"].contains($0.identifier) }) { return true }
-                    // Settings' sidebar column, which holds the list of panes in a scroll view,
-                    // and the host of its search field. VoiceOver reads the list and the field.
-                    if children.count == 1, children[0].elementType == .scrollView,
-                       children[0].children.contains(where: { $0.identifier == "settingsPaneList" }) { return true }
+                    // Settings' sidebar column, which holds the window's controls and the list of
+                    // panes in a scroll view, and the host of its search field. VoiceOver reads
+                    // the controls, the list, and the field.
+                    let besideControls = children.filter { $0.identifier != "settingsWindowControls" }
+                    if besideControls.count == 1, besideControls[0].elementType == .scrollView,
+                       besideControls[0].children.contains(where: { $0.identifier == "settingsPaneList" }) { return true }
                     if children.count == 1, children[0].elementType == .searchField { return true }
                     // A Settings pane that lists items beside a form (Spaces, Profiles), which
                     // fills the detail column. VoiceOver reads its list, buttons, and form.
@@ -207,6 +213,24 @@ final class AccessibilityAuditTests: XCTestCase {
         app.menuBars.menuItems["End the Page’s Process"].click()
         XCTAssertTrue(app.descendants(matching: .any)["pageProblem"].waitForExistence(timeout: 10))
         try audit(app, "stopped page")
+    }
+
+    /// The ⌃⇥ switcher (#101), open as it is while ⌃ is held.
+    @MainActor
+    func testAuditRecentTabSwitcher() throws {
+        let app = launchApp()
+        let sidebar = app.descendants(matching: .any)["sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        for title in ["Pond", "Lake"] {
+            AxoUITests.openPage("data:text/html,<title>\(title)</title>", in: app)
+            XCTAssertTrue(sidebar.staticTexts[title].waitForExistence(timeout: 10))
+        }
+        // XCUITest's held keys never reach the app as ⌃ going down, so the Testing menu opens it
+        // as if ⌃ stayed down.
+        app.menuBars.menuBarItems["Testing"].click()
+        app.menuBars.menuItems["Hold the Recent Tab Switcher Open"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+        try audit(app, "recent tab switcher")
     }
 
     /// A tab row's hover card (#76).
@@ -423,9 +447,15 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(app, "find bar")
         app.typeKey(.escape, modifierFlags: [])
 
-        app.typeKey("a", modifierFlags: [.command, .shift])
+        app.typeKey("y", modifierFlags: .command)
         sleep(1)
-        try audit(app, "archived tabs")
+        try audit(app, "library history")
+        app.buttons["librarySection.downloads"].click()
+        sleep(1)
+        try audit(app, "library downloads")
+        app.buttons["librarySection.spaces"].click()
+        sleep(1)
+        try audit(app, "library spaces")
         app.typeKey(.escape, modifierFlags: [])
 
         app.typeKey("e", modifierFlags: [.command, .shift])

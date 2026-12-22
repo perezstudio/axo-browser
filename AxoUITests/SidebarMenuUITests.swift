@@ -159,6 +159,131 @@ final class SidebarMenuUITests: XCTestCase {
         sidebar.staticTexts[name]
     }
 
+    /// Rename Tab… gives a pinned tab a name of its own (#80), typed in its row and shown in place
+    /// of its page's title, and Reset Name brings the page's title back.
+    @MainActor
+    func testRenamingAPinnedTab() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        choose("Pin Tab", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
+
+        let rename = menuItem("Rename Tab…", on: sidebar.staticTexts["Docs"], in: app)
+        XCTAssertFalse(app.windows.firstMatch.menuItems["Reset Name"].exists, "No name to reset yet")
+        rename.click()
+        // In the row itself, not a sheet.
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's.
+        let field = sidebar.textFields["Tab Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Docs", "It starts with the title the row shows")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("Notes\r")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Return saves and ends editing")
+        XCTAssertTrue(sidebar.staticTexts["Notes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(sidebar.staticTexts["Docs"].exists)
+
+        choose("Reset Name", on: sidebar.staticTexts["Notes"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "Back to the page's title")
+    }
+
+    /// ⌃⇥ goes back to the tab used before (#101), a quick press toggling between the two most
+    /// recent; held, the switcher shows, ⇥ again moves down it, and Return switches.
+    @MainActor
+    func testControlTabSwitchesToRecentTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("Third", in: app)
+        app.typeKey(.tab, modifierFlags: .control)
+        expectSelected("First", in: app)
+
+        // Held, the switcher shows. XCUITest's held keys only ride on the keys it types (the app
+        // never sees ⌃ go down or up), so the Testing menu opens it as if ⌃ stayed down; ⌃⇥ then
+        // moves down it and ⌃↩ switches, as releasing ⌃ does (checked by RecentTabsTests).
+        app.menuBars.menuBarItems["Testing"].click()
+        app.menuBars.menuItems["Hold the Recent Tab Switcher Open"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForExistence(timeout: 5))
+        app.typeKey(.tab, modifierFlags: .control)
+        app.typeKey(.return, modifierFlags: .control)
+        expectSelected("Second", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["recentTabSwitcher"].waitForNonExistence(timeout: 5))
+        // ⌃⇧⇥ goes the other way, to the one used longest ago (AppKit reports ⇧⇥ as a back tab).
+        app.typeKey(.tab, modifierFlags: [.control, .shift])
+        expectSelected("Third", in: app)
+    }
+
+    /// ⌘-click chooses rows (#79) without changing the tab showing or choosing it too; their
+    /// menu acts on all of them.
+    @MainActor
+    func testCommandClickChoosesSeveralTabs() throws {
+        let (app, sidebar) = launchApp()
+        openTab("First", in: app, sidebar: sidebar)
+        openTab("Second", in: app, sidebar: sidebar)
+        openTab("Third", in: app, sidebar: sidebar)
+        sidebar.staticTexts["First"].click()
+        expectSelected("First", in: app)
+        // As in Arc, the first ⌘-click chooses the tab showing too; a ⌘-click on it takes it
+        // out again, and it keeps showing.
+        XCUIElement.perform(withKeyModifiers: .command) {
+            sidebar.staticTexts["Second"].click()
+            sidebar.staticTexts["Third"].click()
+            sidebar.staticTexts["First"].click()
+        }
+        expectSelected("First", in: app)
+
+        choose("Close 2 Tabs", on: sidebar.staticTexts["Second"], in: app)
+        XCTAssertTrue(sidebar.staticTexts["Second"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["Third"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.staticTexts["First"].exists, "The tab showing stays")
+        expectSelected("First", in: app)
+    }
+
+    /// A click on the Space's name hides its pinned tabs and another shows them, as in Arc; its
+    /// ••• button opens the Space's menu.
+    @MainActor
+    func testSpaceNameHidesPinnedTabsAndOpensItsMenu() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        choose("Pin Tab", on: sidebar.staticTexts["Docs"], in: app)
+        let pinned = sidebar.descendants(matching: .any)["pinnedSection"]
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5))
+
+        let name = sidebar.staticTexts["spaceNameRow"]
+        name.click()
+        XCTAssertTrue(pinned.waitForNonExistence(timeout: 5), "A click hides the pinned tabs")
+        XCTAssertTrue(sidebar.staticTexts["Docs"].waitForExistence(timeout: 5), "All but the one showing")
+        name.click()
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5), "Another shows them")
+        // The name's context menu does the same, for the keyboard (Full Keyboard Access).
+        choose("Hide Pinned Tabs", on: name, in: app)
+        XCTAssertTrue(pinned.waitForNonExistence(timeout: 5), "Hide Pinned Tabs hides them")
+        choose("Show Pinned Tabs", on: name, in: app)
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5), "Show Pinned Tabs shows them")
+
+        // The ••• button is faded out, not removed, so this checks it opens the menu, not that
+        // hovering shows it (pixels would; checked by hand).
+        name.hover()
+        let options = sidebar.descendants(matching: .any)["spaceOptionsButton"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.click()
+        let editTheme = app.windows.firstMatch.menuItems["Edit Theme…"]
+        XCTAssertTrue(editTheme.waitForExistence(timeout: 5))
+        editTheme.click()
+        // The editor hangs from the ••• button it came from, beside the sidebar, not from the
+        // Space dots in the footer.
+        let editor = app.descendants(matching: .any)["spaceThemeEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(editor.frame.minX, options.frame.maxX - 1, "It opens beside the button")
+        XCTAssertLessThan(editor.frame.minY, options.frame.maxY, "Up by the Space's name, not down at the footer")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+    }
+
     // MARK: Tabs
 
     /// Close Tab on the only tab leaves the sidebar empty and shows the empty state.
@@ -206,7 +331,7 @@ final class SidebarMenuUITests: XCTestCase {
         let (app, sidebar) = launchApp()
         openTab("Start", in: app, sidebar: sidebar)
         choose("Pin Tab", on: sidebar.staticTexts["Start"], in: app)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
         XCTAssertFalse(isEnabled("Go to Pinned Page", on: sidebar.staticTexts["Start"], in: app),
                        "It's on its pinned page")
         XCTAssertFalse(isEnabled("Pin This Page Instead", on: sidebar.staticTexts["Start"], in: app))
@@ -246,10 +371,10 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["emptyState"].waitForExistence(timeout: 5),
                       "Its page goes away")
         XCTAssertTrue(sidebar.staticTexts["Later"].exists, "It stays pinned")
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].exists)
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].exists)
 
         choose("Unpin Tab", on: sidebar.staticTexts["Later"], in: app)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(tabRows(in: sidebar), ["Later"])
     }
 
@@ -377,7 +502,7 @@ final class SidebarMenuUITests: XCTestCase {
         var row = makeSplit("Notes", "Docs", in: app, sidebar: sidebar)
 
         choose("Pin Tab", on: row, in: app)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The split stays together")
         XCTAssertEqual(tabRows(in: sidebar).sorted(), ["Mail", "News"], "Both panes are pinned")
 
@@ -399,7 +524,7 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertTrue(box.waitForNonExistence(timeout: 5))
 
         choose("Unpin Tab", on: row, in: app)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The split stays together")
         XCTAssertEqual(tabRows(in: sidebar).sorted(), ["Mail", "News"])
 
@@ -437,10 +562,14 @@ final class SidebarMenuUITests: XCTestCase {
         XCTAssertEqual(work.value as? String, "1 item", "Inner is inside Work")
 
         choose("Rename…", on: folderRow("Inner", in: sidebar), in: app)
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        XCTAssertEqual(nameField.value as? String, "Inner")
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText("Drafts\n")
+        // In the folder's row, as tabs are named.
+        // By its label: in a pinned row, the Pinned section's identifier replaces the field's, and
+        // the list makes a folder's row (a disclosure group's label) one static text.
+        let folderName = sidebar.descendants(matching: .any)["Folder Name"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5))
+        XCTAssertEqual(folderName.value as? String, "Inner")
+        folderName.typeKey("a", modifierFlags: .command)
+        folderName.typeText("Drafts\n")
         let drafts = folderRow("Drafts", in: sidebar)
         XCTAssertTrue(drafts.waitForExistence(timeout: 5))
         XCTAssertFalse(folderRow("Inner", in: sidebar).exists)
@@ -453,7 +582,7 @@ final class SidebarMenuUITests: XCTestCase {
 
         // A nested folder's title names its parent, for VoiceOver too (menus have no labels).
         moveToFolderItem("Work › Drafts", on: sidebar.staticTexts["Docs"], in: app).click()
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5), "Moving into a folder pins the tab")
         expectation(for: NSPredicate(format: "value == '1 item'"), evaluatedWith: drafts)
         waitForExpectations(timeout: 5)
 
@@ -473,6 +602,31 @@ final class SidebarMenuUITests: XCTestCase {
         choose("Delete Folder", on: work, in: app)
         XCTAssertTrue(work.waitForNonExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Docs"].exists, "Deleting folders keeps what was in them")
+    }
+
+    /// Edit › Undo takes back deleting a folder, naming it in the menu, and Redo deletes it
+    /// again (#118).
+    @MainActor
+    func testUndoBringsBackADeletedFolder() throws {
+        let (app, sidebar) = launchApp()
+        openTab("Docs", in: app, sidebar: sidebar)
+        app.typeKey("n", modifierFlags: [.command, .control])
+        let nameField = app.textFields["nameField"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.typeText("Work\n")
+        let work = folderRow("Work", in: sidebar)
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+
+        choose("Delete Folder", on: work, in: app)
+        XCTAssertTrue(work.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.menuBars.menuItems["Undo Delete Folder"].waitForExistence(timeout: 5), "The menu names the action")
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(folderRow("Work", in: sidebar).waitForExistence(timeout: 5), "⌘Z brings it back")
+        XCTAssertTrue(app.menuBars.menuItems["Redo Delete Folder"].waitForExistence(timeout: 5))
+
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertTrue(folderRow("Work", in: sidebar).waitForNonExistence(timeout: 5), "⇧⌘Z deletes it again")
     }
 
     // MARK: Favorites
@@ -524,7 +678,7 @@ final class SidebarMenuUITests: XCTestCase {
         choose("Move to Pinned Tabs", on: mail, in: app)
         expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: tiles)
         waitForExpectations(timeout: 5)
-        XCTAssertTrue(sidebar.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sidebar.descendants(matching: .any)["pinnedSection"].waitForExistence(timeout: 5))
         XCTAssertTrue(sidebar.staticTexts["Inbox"].exists, "It keeps the page it was made the favorite")
     }
 

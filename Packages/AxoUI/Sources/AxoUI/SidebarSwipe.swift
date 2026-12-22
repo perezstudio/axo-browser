@@ -12,6 +12,32 @@ final class SidebarSwipeState {
     var pageIndex = 0
     /// How far the pages are moved from their resting page, following the fingers.
     var offset: CGFloat = 0
+    /// The width of the sidebar the pages move in, for how far along a swipe is
+    /// (``SpaceThemeBlend``).
+    var width: CGFloat = 0
+
+    /// Rests the pages on the shown Space's, sliding there with a spring unless `animated` is off
+    /// (Reduce Motion, or the Spaces changed). Does nothing when they're already there, as after
+    /// a swipe. The theme's backgrounds follow the slide (``SpaceThemeBlend``).
+    func follow(shown: Space.ID?, in spaces: [Space], animated: Bool) {
+        guard let index = SpaceSwipe.restingPage(shown: shown, in: spaces),
+              index != pageIndex || offset != 0 else { return }
+        if animated {
+            withAnimation(.spring(duration: 0.3, bounce: 0)) {
+                pageIndex = index
+                offset = 0
+            }
+        } else {
+            pageIndex = index
+            offset = 0
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The browser window's pages of Spaces, shared by its sidebars (docked and floating) and
+    /// read by the theme's backgrounds, which fade between Spaces as the pages move.
+    @Entry var sidebarSwipe: SidebarSwipeState?
 }
 
 /// Watches two-finger horizontal swipes on the trackpad over its area of the sidebar and moves
@@ -21,9 +47,18 @@ final class SidebarSwipeState {
 /// passes through until its first few points show it's sideways (``SwipeAxisLock``), so the tabs
 /// still scroll vertically. Scroll events reach the sidebar's lists first, so this listens with a
 /// local event monitor limited to its own frame, placed behind the area it covers.
+///
+/// Past the first Space (`opensLibrary`) the pages stay put and the Library follows the fingers in
+/// instead. The Library has one of its own (no `state`), which swipes it away again.
 struct SidebarSwipeCatcher: NSViewRepresentable {
     let model: BrowserModel
-    let state: SidebarSwipeState
+    /// The sidebar's pages, or nil over the Library.
+    let state: SidebarSwipeState?
+    /// Whether a swipe past the first Space opens the Library: not from the floating sidebar,
+    /// which goes when the pointer leaves it.
+    var opensLibrary = false
+    /// How far a whole swipe goes, or nil for this view's width.
+    var swipeWidth: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeNSView(context: Context) -> CatcherView {
@@ -35,6 +70,8 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
     func updateNSView(_ view: CatcherView, context: Context) {
         context.coordinator.model = model
         context.coordinator.state = state
+        context.coordinator.opensLibrary = opensLibrary
+        context.coordinator.swipeWidth = swipeWidth
         context.coordinator.reduceMotion = reduceMotion
     }
 
@@ -64,7 +101,9 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         var model: BrowserModel
-        var state: SidebarSwipeState
+        var state: SidebarSwipeState?
+        var opensLibrary = false
+        var swipeWidth: CGFloat?
         var reduceMotion = false
         private var monitor: Any?
         private weak var view: NSView?
@@ -75,7 +114,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         /// swipe, or vertical, when it's left alone to the end.
         private var pending: (lock: SwipeAxisLock, swipe: SpaceSwipe, width: CGFloat, distance: CGFloat)?
 
-        init(model: BrowserModel, state: SidebarSwipeState) {
+        init(model: BrowserModel, state: SidebarSwipeState?) {
             self.model = model
             self.state = state
         }
@@ -93,18 +132,27 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             idleTimer?.cancel()
+            // Taken away in the middle of a swipe (the tabs moved to the top, a page filled the
+            // screen): the Library never stays partway in. Not during SwiftUI's update.
+            guard let drag, !drag.didLift else { return }
+            self.drag = nil
+            let library = model.library
+            Task { library.settle(open: library.isOpen) }
         }
 
         /// Follows a swipe that begins over this view, consuming its events (and the momentum
         /// after the fingers lift); passes every other event on.
-        private func handle(_ event: NSEvent) -> NSEvent? {
+        func handle(_ event: NSEvent) -> NSEvent? {
             if var undecided = pending {
                 if event.phase.contains(.changed) {
                     undecided.distance += fingerDelta(event)
                     switch undecided.lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY) {
                     case .undecided:
                         pending = undecided
-                        return event
+                        // Sideways movement waits for the decision, so a swipe between Spaces
+                        // never nudges the list up or down; up-and-down goes on at once.
+                        return SwipeAxisLock.holdsWhileUndecided(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
+                            ? nil : event
                     case .vertical:
                         pending = nil
                         return event
@@ -113,11 +161,12 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
                         var started = SpaceSwipeDrag(undecided.swipe, width: undecided.width)
                         let offset = started.move(by: undecided.distance)
                         drag = started
-                        if !reduceMotion { state.offset = offset }
+                        state?.width = undecided.width
+                        follow(offset, started)
                         finishIfIdle()
                         // The neighbors' rows are kept loaded; read them again in case something
                         // changed them.
-                        Task { await model.refreshNeighborPreviews() }
+                        if state != nil { Task { await model.refreshNeighborPreviews() } }
                         return nil
                     }
                 }
@@ -151,12 +200,25 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
                 if !current.didLift, event.phase.contains(.changed) {
                     let offset = current.move(by: fingerDelta(event))
                     drag = current
-                    if !reduceMotion { state.offset = offset }
+                    follow(offset, current)
                     finishIfIdle()
                 }
                 return nil
             }
             return begin(event)
+        }
+
+        /// Moves what the swipe moves: the Library, past the first Space or over the Library
+        /// itself, or the pages. With Reduce Motion nothing moves until the fingers lift.
+        private func follow(_ offset: CGFloat, _ drag: SpaceSwipeDrag) {
+            guard !reduceMotion else { return }
+            guard let state else {
+                model.library.drag(to: 1 + min(0, offset) / drag.width)
+                return
+            }
+            let isPastFirst = drag.swipe.opensLibrary && drag.swipe.index == 0 && offset > 0
+            model.library.drag(to: isPastFirst ? offset / drag.width : 0)
+            state.offset = isPastFirst ? 0 : offset
         }
 
         /// The wait for the fingers to move again, for ``finishIfIdle()``.
@@ -178,9 +240,17 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         private func finish(_ current: inout SpaceSwipeDrag) {
             let target = current.lift()
             drag = current
-            if let target {
+            guard let state else {
+                // Over the Library, the one way to go is back to the Spaces.
+                if target == nil { model.library.settle(open: model.library.isOpen) } else { model.hideLibrary() }
+                return
+            }
+            if target == SpaceSwipe.library {
+                model.showLibrary()
+            } else if let target {
                 land(at: target, from: current.swipe, width: current.width)
             } else {
+                model.library.settle(open: model.library.isOpen)
                 withAnimation(.spring(duration: 0.25)) { state.offset = 0 }
             }
         }
@@ -190,18 +260,33 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         private func begin(_ event: NSEvent) -> NSEvent? {
             guard let view, let window = view.window, event.window === window,
                   view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
-                  let index = model.spaces.firstIndex(where: { $0.id == model.space?.id }),
+                  // First run covers the sidebar, but not its scroll events.
+                  model.firstRun == nil,
+                  // The sidebar's is under the open Library, which has its own.
+                  model.library.isOpen == (state == nil),
+                  let swipe = startingSwipe,
                   SpaceSwipe.mayTrack(
                       isBeginning: event.phase == .began, hasPreciseDeltas: event.hasPreciseScrollingDeltas,
-                      spaceCount: model.spaces.count, isLanding: isLanding)
+                      spaceCount: swipe.count, opensLibrary: swipe.opensLibrary, isLanding: isLanding)
             else { return event }
             // A gesture over the sidebar moves its rows (a swipe, or scrolling): no hover card
             // (#76) stays at a row that's moving away.
             model.hideTabPreview()
             var lock = SwipeAxisLock()
             _ = lock.add(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY)
-            pending = (lock, SpaceSwipe(index: index, count: model.spaces.count), view.bounds.width, fingerDelta(event))
+            pending = (lock, swipe, swipeWidth ?? view.bounds.width, fingerDelta(event))
+            // The gesture's first event always reaches the list, which needs it to start
+            // scrolling (its bounce and momentum follow from it); only later sideways movement
+            // waits for the decision.
             return event
+        }
+
+        /// What a swipe starting now would go between: the Spaces (and the Library before the
+        /// first), or, over the Library, the Library and the Space beside it.
+        private var startingSwipe: SpaceSwipe? {
+            guard state != nil else { return SpaceSwipe(index: 0, count: 2) }
+            guard let index = model.spaces.firstIndex(where: { $0.id == model.space?.id }) else { return nil }
+            return SpaceSwipe(index: index, count: model.spaces.count, opensLibrary: opensLibrary)
         }
 
         /// How far the fingers moved the content, positive to the right, whichever way the
@@ -218,7 +303,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
         /// drawn, so it only turns live: nothing reloads. With Reduce Motion it just switches.
         private func land(at target: Int, from swipe: SpaceSwipe, width: CGFloat) {
             let spaces = model.spaces
-            guard spaces.indices.contains(target) else { return }
+            guard let state, spaces.indices.contains(target) else { return }
             let destination = spaces[target].id
             isLanding = true
             guard !reduceMotion else {
@@ -249,7 +334,7 @@ struct SidebarSwipeCatcher: NSViewRepresentable {
             Task {
                 await model.selectSpace(destination)
                 isLanding = false
-                guard let shown = SpaceSwipe.restingPage(shown: model.space?.id, in: model.spaces),
+                guard let state, let shown = SpaceSwipe.restingPage(shown: model.space?.id, in: model.spaces),
                       shown != state.pageIndex else { return }
                 if reduceMotion {
                     state.pageIndex = shown

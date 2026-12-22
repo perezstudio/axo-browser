@@ -406,7 +406,7 @@ private struct ExtensionsMenu: View {
                 Button("Manage Extensions…") { model.showExtensions(profileID: profileID) }
             }
         } label: {
-            Label("Extensions", systemImage: "puzzlepiece.extension")
+            Label("Extensions", axoSymbol: "puzzlepiece.extension")
                 .labelStyle(.iconOnly)
                 // A dot while an update waits for the person (#130).
                 .overlay(alignment: .topTrailing) {
@@ -435,7 +435,7 @@ private struct ExtensionIcon: View {
             if let icon = item.icon {
                 Image(platformImage: icon).resizable().frame(width: 16, height: 16)
             } else {
-                Image(systemName: "puzzlepiece.extension")
+                Image(axoSymbol: "puzzlepiece.extension")
             }
             if !item.badge.isEmpty {
                 Text(item.badge)

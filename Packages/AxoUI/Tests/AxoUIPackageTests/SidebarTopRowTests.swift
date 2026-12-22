@@ -39,10 +39,10 @@ struct SidebarTopRowTests {
         #expect(SidebarTopRow.requiredWidth > SidebarTopRow.windowControlsWidth + SidebarGlassButtonStyle.side * 3)
     }
 
-    @Test func downloadsSaysWhatItHolds() {
-        #expect(FooterDownloadsButton.value(activeCount: 0, count: 0) == "None")
-        #expect(FooterDownloadsButton.value(activeCount: 2, count: 3) == "2 in progress")
-        #expect(FooterDownloadsButton.value(activeCount: 0, count: 3) == "")
+    @Test func theLibraryButtonSaysWhatRuns() {
+        #expect(LibraryButton.value(activeDownloads: 0) == "")
+        #expect(LibraryButton.value(activeDownloads: 1) == "1 download in progress")
+        #expect(LibraryButton.value(activeDownloads: 2) == "2 downloads in progress")
     }
 
     @Test func theAddressBarShowsAFewPinnedExtensionsAndTheMenu() {
@@ -80,9 +80,6 @@ struct SidebarTopRowTests {
         model.isCreatingSpace = true
         #expect(FloatingSidebar.isHolding(model))
         model.isCreatingSpace = false
-        model.isShowingArchive = true
-        #expect(FloatingSidebar.isHolding(model))
-        model.isShowingArchive = false
         model.isShowingExtensions = true
         #expect(FloatingSidebar.isHolding(model))
         model.isShowingExtensions = false

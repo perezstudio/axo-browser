@@ -6,7 +6,8 @@ import SwiftUI
 
 // Mac only for now; iPhone and iPad have their own chrome.
 #if os(macOS)
-/// The toolbar button that opens the downloads list. It appears once there's a download.
+/// The button above the page (the control bar's, or the toolbar's) that opens the downloads
+/// list. It appears once there's a download in this launch; earlier ones are in its list.
 struct DownloadsButton: View {
     @Bindable var model: BrowserModel
 
@@ -15,7 +16,9 @@ struct DownloadsButton: View {
         Button {
             model.isShowingDownloads.toggle()
         } label: {
-            Label("Downloads", systemImage: downloads.activeCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
+            // Opal's download icon has no filled form, so downloads in progress tint it.
+            Label("Downloads", axoSymbol: "arrow.down.circle")
+                .foregroundStyle(downloads.activeCount > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         }
         .help(downloads.activeCount > 0 ? "Downloads (\(downloads.activeCount) in progress)" : "Downloads")
         .accessibilityValue(downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : "")
@@ -23,43 +26,6 @@ struct DownloadsButton: View {
         .popover(isPresented: $model.isShowingDownloads, arrowEdge: .bottom) {
             DownloadsList(downloads: downloads)
         }
-    }
-}
-
-/// Downloads at the left of the sidebar's footer, with the navigation bar in the sidebar (#67):
-/// a glass circle like the footer's others, an empty tray with no downloads and a full one
-/// with some, an arrow while any run. It opens the list above it.
-struct FooterDownloadsButton: View {
-    @Bindable var model: BrowserModel
-    @Environment(\.pageToolsInSidebar) private var pageToolsInSidebar
-
-    var body: some View {
-        let downloads = model.pool.downloads
-        let symbol = downloads.activeCount > 0 ? "arrow.down.circle" : downloads.items.isEmpty ? "tray" : "tray.full"
-        Button {
-            model.isShowingDownloads.toggle()
-        } label: {
-            Label("Downloads", systemImage: symbol)
-        }
-        .modifier(SidebarGlassButtonStyle())
-        .help(downloads.activeCount > 0 ? "Downloads (\(downloads.activeCount) in progress)" : "Downloads")
-        .accessibilityLabel("Downloads")
-        .accessibilityValue(Self.value(activeCount: downloads.activeCount, count: downloads.items.count))
-        .accessibilityIdentifier("downloadsButton")
-        // Only while the toolbar's Downloads is gone, so one list opens, from the one on screen.
-        .popover(isPresented: Binding(
-            get: { pageToolsInSidebar && model.isShowingDownloads },
-            set: { model.isShowingDownloads = $0 }
-        ), arrowEdge: .top) {
-            // The footer has the Space theme's appearance; the list has the window's.
-            DownloadsList(downloads: downloads).windowAppearance()
-        }
-    }
-
-    /// What VoiceOver reads after "Downloads": how many run, or that there are none.
-    static func value(activeCount: Int, count: Int) -> String {
-        if activeCount > 0 { return "\(activeCount) in progress" }
-        return count == 0 ? "None" : ""
     }
 }
 
@@ -136,7 +102,7 @@ struct DownloadRow: View {
         .accessibilityActions {
             if item.isActive {
                 Button("Cancel Download") { downloads.cancel(item) }
-            } else if item.state == .finished, let destination = item.destination {
+            } else if item.state == .finished, !item.isFileMissing, let destination = item.destination {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
             }
         }
@@ -146,12 +112,12 @@ struct DownloadRow: View {
     @ViewBuilder
     private var actions: some View {
         if item.isActive {
-            Button("Cancel", systemImage: "xmark.circle.fill") { downloads.cancel(item) }
+            Button("Cancel", axoSymbol: "xmark.circle.fill") { downloads.cancel(item) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Cancel download")
-        } else if item.state == .finished, let destination = item.destination {
-            Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
+        } else if item.state == .finished, !item.isFileMissing, let destination = item.destination {
+            Button("Show in Finder", axoSymbol: "magnifyingglass.circle.fill") {
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
             }
             .labelStyle(.iconOnly)
@@ -181,6 +147,7 @@ struct DownloadRow: View {
             if let total = item.totalBytes { return "\(done) of \(total.formatted(format))" }
             return done
         case .finished:
+            if item.isFileMissing { return "Moved or deleted" }
             return item.totalBytes.map { $0.formatted(format) } ?? "Done"
         case .failed(let message):
             return "Failed: \(message)"

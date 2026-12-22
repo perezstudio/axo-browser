@@ -3,6 +3,28 @@ import CoreFoundation
 import CoreGraphics
 import Foundation
 
+/// Which two Spaces' themes the window blends while the sidebar's pages move (#137), and how far:
+/// from the page they rest on toward the neighbor they're moving to, as far as the pages have
+/// moved, so the color follows the fingers point for point and lands with the pages' spring.
+nonisolated struct SpaceThemeBlend: Equatable {
+    /// The page the pages rest on.
+    var from: Int
+    /// The page they're moving toward.
+    var to: Int
+    /// How far they've moved, from 0 (resting) to 1 (there).
+    var progress: Double
+
+    /// The blend for pages resting on `resting`, moved `offset` points (negative toward the next
+    /// page) in a sidebar `width` wide, of `count` pages; `nil` at rest or past the first or last
+    /// page, where the pages only rubber-band.
+    static func of(resting: Int, offset: CGFloat, width: CGFloat, count: Int) -> SpaceThemeBlend? {
+        guard width > 0, offset != 0 else { return nil }
+        let to = offset < 0 ? resting + 1 : resting - 1
+        guard (0..<count).contains(resting), (0..<count).contains(to) else { return nil }
+        return SpaceThemeBlend(from: resting, to: to, progress: min(1, abs(offset) / width))
+    }
+}
+
 /// The decisions behind swiping between Spaces on the sidebar (#84), with no AppKit, so they're
 /// testable and reusable on iPad: how far the sidebar follows the fingers (rubber-banding at the
 /// first and last Space) and where a finished swipe goes.
@@ -15,11 +37,16 @@ nonisolated struct SpaceSwipe: Equatable {
     let index: Int
     /// How many Spaces there are.
     let count: Int
+    /// Whether going back past the first Space opens the Library (``LibraryState``).
+    var opensLibrary = false
+
+    /// The position ``target(endingAt:)`` gives for the Library, before the first Space.
+    static let library = -1
 
     /// Whether there's a Space after the shown one.
     var canGoNext: Bool { index >= 0 && index < count - 1 }
-    /// Whether there's a Space before the shown one.
-    var canGoPrevious: Bool { index > 0 && index < count }
+    /// Whether there's a Space before the shown one, or the Library before the first.
+    var canGoPrevious: Bool { (index > 0 && index < count) || (opensLibrary && index == 0) }
 
     /// The lowest amount the swipe reaches without resistance: -1 toward the next Space, or 0
     /// at the last one, where the sidebar rubber-bands instead.
@@ -49,7 +76,7 @@ nonisolated struct SpaceSwipe: Equatable {
     }
 
     /// Whether a scroll that's starting may become a swipe between Spaces: from a trackpad
-    /// (precise deltas, with phases), with more than one Space. Which way it goes is decided after
+    /// (precise deltas, with phases), with more than one Space (or the Library to go to). Which way it goes is decided after
     /// a few points (``SwipeAxisLock``); a mouse's scroll wheel is left alone.
     ///
     /// It doesn't follow System Settings' "Swipe between pages", which is for going back and
@@ -59,8 +86,8 @@ nonisolated struct SpaceSwipe: Equatable {
     ///
     /// Not while the last swipe is landing (`isLanding`): the pages already rest on a Space that
     /// isn't shown yet, so a swipe from the shown one would go to the wrong neighbor.
-    static func mayTrack(isBeginning: Bool, hasPreciseDeltas: Bool, spaceCount: Int, isLanding: Bool = false) -> Bool {
-        isBeginning && hasPreciseDeltas && spaceCount > 1 && !isLanding
+    static func mayTrack(isBeginning: Bool, hasPreciseDeltas: Bool, spaceCount: Int, opensLibrary: Bool = false, isLanding: Bool = false) -> Bool {
+        isBeginning && hasPreciseDeltas && (spaceCount > 1 || opensLibrary) && !isLanding
     }
 
     /// Where one page's favorites go while the pages move.
@@ -112,6 +139,15 @@ nonisolated struct SwipeAxisLock {
     /// The movement so far, while undecided.
     private(set) var x: CGFloat = 0
     private(set) var y: CGFloat = 0
+
+    /// Whether an event of a gesture not yet decided (never its first, `.began` one, which the
+    /// list needs to start scrolling) is held back from the sidebar's list: one
+    /// that moves more sideways than up or down, which would otherwise scroll the list a little
+    /// as a swipe between Spaces starts. Up-and-down movement reaches the list at once, so
+    /// scrolling never waits.
+    static func holdsWhileUndecided(deltaX: CGFloat, deltaY: CGFloat) -> Bool {
+        abs(deltaX) > abs(deltaY)
+    }
 
     /// Adds movement; returns the gesture's axis, decided once the fingers have gone far enough.
     mutating func add(deltaX: CGFloat, deltaY: CGFloat) -> Axis {

@@ -1,6 +1,19 @@
 import AxoWeb
 import SwiftUI
 
+/// The address in the sidebar's pill: one line, cut at its end when it doesn't fit.
+struct AddressPillText: View {
+    /// The site, address, or search terms; nil with no page.
+    let text: String?
+
+    var body: some View {
+        Text(verbatim: text ?? "Search or enter address")
+            .foregroundStyle(text == nil ? .secondary : .primary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+}
+
 // Mac only; iPhone and iPad keep their own address field.
 #if os(macOS)
 /// The address bar at the top of the sidebar, as in Arc: a borderless pill, as tall as a
@@ -55,7 +68,7 @@ struct SidebarAddressBar: View {
                 HStack(spacing: 2) {
                     ExtensionToolbarButtons(model: model, limit: ExtensionToolbarButtons.addressBarLimit)
                         .buttonStyle(.borderless)
-                        .frame(width: Self.extensionButtonWidth, height: FavoritesLayout.tileHeight)
+                        .frame(width: Self.extensionButtonWidth, height: FavoritesLayout.addressBarHeight)
                         .contentShape(.rect)
                 }
                 .padding(.trailing, 6)
@@ -162,7 +175,7 @@ struct SidebarAddressBar: View {
                     .transition(swapTransition(from: .top))
             }
         }
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .clipped()
     }
 
@@ -179,7 +192,7 @@ struct SidebarAddressBar: View {
 
     private func noticeLabel(_ notice: Notice) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "checkmark")
+            Image(axoSymbol: "checkmark")
                 .fontWeight(.semibold)
             Text(notice.message)
                 .lineLimit(1)
@@ -187,7 +200,7 @@ struct SidebarAddressBar: View {
         }
         .font(.system(size: 14))
         .padding(.horizontal, 12)
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
     }
 
@@ -198,14 +211,10 @@ struct SidebarAddressBar: View {
                 // Room for the connection button over this end.
                 Color.clear.frame(width: indicator == .notPrivate ? 92 : 16, height: 1)
             } else if shown?.kind == .search {
-                Image(systemName: "magnifyingglass")
+                Image(axoSymbol: "magnifyingglass")
                     .foregroundStyle(.secondary)
             }
-            Text(verbatim: shown?.text ?? "Search or enter address")
-                .foregroundStyle(shown == nil ? .secondary : .primary)
-                .lineLimit(1)
-                // A host keeps its end, where the site's own domain is ("…account-verify.evil.example").
-                .truncationMode(showsFullAddress ? .middle : (shown?.kind == .search ? .tail : .head))
+            AddressPillText(text: shown?.text)
             Spacer(minLength: 0)
         }
         .font(.system(size: 14))
@@ -214,7 +223,7 @@ struct SidebarAddressBar: View {
         // passing under them.
         .padding(.trailing, (isHovering && model.shownPageURL != nil ? 74 : 12) + extensionsWidth)
         // As tall as a favorite's tile.
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .contentShape(.rect(cornerRadius: FavoritesLayout.tileCornerRadius))
     }
 
@@ -247,7 +256,7 @@ private struct HoverButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
+            Image(axoSymbol: systemImage)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isEnabled ? .secondary : .tertiary)
                 .frame(width: 28, height: 28)
@@ -292,7 +301,7 @@ private struct AddressBarField: View {
             .onKeyPress(.upArrow) { model.moveCommandSelection(by: -1); return .handled }
         }
         .padding(.horizontal, 12)
-        .frame(height: FavoritesLayout.tileHeight)
+        .frame(height: FavoritesLayout.addressBarHeight)
         .addressBarMaterial(raised: true)
         // The page's own loading bar gives way to this one in this mode, so it stays while editing.
         .overlay(alignment: .bottom) { LoadingLine(page: model.selectedPage) }

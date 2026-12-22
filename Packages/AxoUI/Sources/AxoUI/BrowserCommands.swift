@@ -9,7 +9,21 @@ extension FocusedValues {
 
 /// Menu bar commands and keyboard shortcuts for browsing.
 public struct BrowserCommands: Commands {
-    @FocusedValue(\.browserModel) private var model
+    @FocusedValue(\.browserModel) private var focusedModel
+
+    /// The front window's model, or the one whose command bar has the keyboard (#87).
+    private var model: BrowserModel? { focusedModel ?? CommandPanelFocus.shared.model }
+    /// Whether downloads show in the Library, for Show and Hide Downloads.
+    /// Pin Tab's title: for several rows chosen (#79), how many, and Unpin when they all are.
+    private var pinTitle: String {
+        guard let model else { return "Pin Tab" }
+        if model.hasMultipleSelection {
+            let rows = model.selectedRowTabs
+            return rows.allSatisfy(\.isPinned) ? "Unpin \(BrowserModel.tabCount(rows.count))" : "Pin \(BrowserModel.tabCount(rows.count))"
+        }
+        return model.selectedTab?.isPinned == true ? "Unpin Tab" : "Pin Tab"
+    }
+    private var isLibraryOnDownloads: Bool { model?.library.isOpen == true && model?.library.section == .downloads }
 
     /// Creates the browser commands.
     public init() {}
@@ -26,6 +40,10 @@ public struct BrowserCommands: Commands {
                 }
                 .disabled(model?.isDefaultBrowser == nil)
             }
+        }
+        // Undo and Redo take back organizing the sidebar (#118), while text keeps its own.
+        CommandGroup(replacing: .undoRedo) {
+            EditUndoCommands(model: model)
         }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { model?.beginNewTab() }
@@ -47,13 +65,18 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(model == nil)
-            Button("Close Tab") {
+            Button(model?.hasMultipleSelection == true ? "Close \(BrowserModel.tabCount(model?.selectedRowTabs.count ?? 0))" : "Close Tab") {
                 // With no tab open, ⌘W closes the window instead, since this item owns ⌘W.
                 guard let model, model.selectedTabID != nil else {
-                    NSApp.keyWindow?.performClose(nil)
+                    NSApp.keyWindowUnderCommandBar?.performClose(nil)
                     return
                 }
-                Task { await model.closeSelectedTab() }
+                // Several rows chosen (#79) close together.
+                if model.hasMultipleSelection {
+                    Task { await model.closeSelectedTabs() }
+                } else {
+                    Task { await model.closeSelectedTab() }
+                }
             }
             .keyboardShortcut("w")
         }
@@ -95,10 +118,20 @@ public struct BrowserCommands: Commands {
             Button("Show Extensions") { model?.isShowingExtensions = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(model?.extensionManagement == nil)
-            Button("Show Archived Tabs") { model?.isShowingArchive = true }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
+            Button(model?.library.isOpen == true ? "Hide Library" : "Show Library") {
+                guard let model else { return }
+                if model.library.isOpen { model.hideLibrary() } else { model.showLibrary() }
+            }
+            // Not ⇧⌘L: Bitwarden's extension fills in passwords with it, and Axo's menus win.
+            .keyboardShortcut("l", modifiers: [.command, .control])
+            .disabled(model == nil)
+            Button("Show History") { model?.showLibrary(.history) }
+                .keyboardShortcut("y")
                 .disabled(model == nil)
-            Button(model?.isShowingDownloads == true ? "Hide Downloads" : "Show Downloads") { model?.isShowingDownloads.toggle() }
+            // In the Library with the navigation bar in the sidebar, or a list above the page.
+            Button(model?.isShowingDownloads == true || isLibraryOnDownloads ? "Hide Downloads" : "Show Downloads") {
+                if isLibraryOnDownloads { model?.hideLibrary() } else { model?.isShowingDownloads.toggle() }
+            }
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .disabled(model == nil)
             Button("Customize This Site…") { model?.customizeCurrentSite() }
@@ -150,6 +183,12 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(model?.selectedTab == nil)
+            // As a double-click on its tile does.
+            Button("Go to Favorite Page") {
+                guard let model, let id = model.selectedFavorite?.id else { return }
+                model.goToFavoriteHome(id)
+            }
+            .disabled(model?.selectedFavorite.map { model?.favoriteHasLeftHome($0) == true } != true)
             if let favorites = model?.favorites, !favorites.isEmpty {
                 Divider()
                 ForEach(Array(favorites.prefix(9).enumerated()), id: \.element.id) { index, favorite in
@@ -165,10 +204,21 @@ public struct BrowserCommands: Commands {
             Button("Previous Tab") { model?.selectTab(offsetBy: -1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(model?.tabs.isEmpty != false)
+            // Recently used tabs (#101): held ⌃ shows the switcher, released it switches.
+            Button("Next Recent Tab") { model?.switchToRecentTab() }
+                .keyboardShortcut(.tab, modifiers: .control)
+                .disabled(model?.hasRecentTabsToSwitchTo != true)
+            Button("Previous Recent Tab") { model?.switchToRecentTab(backward: true) }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                .disabled(model?.hasRecentTabsToSwitchTo != true)
             Divider()
-            Button(model?.selectedTab?.isPinned == true ? "Unpin Tab" : "Pin Tab") {
+            Button(pinTitle) {
                 guard let model else { return }
-                Task { await model.togglePinSelectedTab() }
+                if model.hasMultipleSelection {
+                    Task { await model.togglePinSelectedTabs() }
+                } else {
+                    Task { await model.togglePinSelectedTab() }
+                }
             }
             .keyboardShortcut("p", modifiers: [.command, .control])
             .disabled(model?.selectedTab == nil || model?.selectedFolderID != nil)
@@ -188,6 +238,11 @@ public struct BrowserCommands: Commands {
                 model.toggleMuted(model.muteTargets(for: id))
             }
             .disabled(model?.shownTabMedia.hasSound != true)
+            Button("Rename Tab…") {
+                guard let model, let tab = model.selectedTab else { return }
+                model.beginRenaming(tab.id)
+            }
+            .disabled(model?.selectedTab == nil || model?.selectedFolderID != nil)
             Button("Duplicate Tab") {
                 guard let model, let id = model.tabForTabActions?.id else { return }
                 Task { await model.duplicateTab(id) }
@@ -243,9 +298,12 @@ public struct BrowserCommands: Commands {
             .disabled(model?.peek == nil)
             // A menu shortcut, so Esc works even while the page in Peek has keyboard focus.
             // Off while the command bar is open, so Esc still closes the bar first.
-            Button("Close Peek") { model?.closePeek() }
+            // The Library's too, in the same item: they're never open together.
+            Button(model?.library.isOpen == true ? "Close Library" : "Close Peek") {
+                if model?.library.isOpen == true { model?.hideLibrary() } else { model?.closePeek() }
+            }
                 .keyboardShortcut(.escape, modifiers: [])
-                .disabled(model?.peek == nil || model?.isCommandBarVisible == true)
+                .disabled((model?.peek == nil && model?.library.isOpen != true) || model?.isCommandBarVisible == true)
             Divider()
             Button("Add Split View") { model?.beginSplitWithNewTab() }
                 .keyboardShortcut("=", modifiers: [.control, .shift])
@@ -309,6 +367,8 @@ public struct BrowserCommands: Commands {
                 .disabled(model == nil)
             Button("Rename Space…") { model?.beginRenameSpace() }
                 .disabled(model?.space == nil)
+            Button("Show All Spaces") { model?.showLibrary(.spaces) }
+                .disabled(model == nil)
             Button("Edit Space Theme…") {
                 guard let model, let space = model.space else { return }
                 // A sheet on the window: the sidebar's popover has nothing to hang from while

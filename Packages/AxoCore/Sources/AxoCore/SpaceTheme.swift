@@ -139,6 +139,39 @@ nonisolated public struct ThemeColor: Hashable, Sendable {
                           blue: blue + (other.blue - blue) * amount)
     }
 
+    /// A color from hue, saturation, and brightness, each from 0 to 1 (hue wraps around).
+    public init(hue: Double, saturation: Double, brightness: Double) {
+        // A hue that isn't a number (a drag over a zero-size pad) counts as red rather than trap.
+        let hue = hue.isFinite ? (hue - hue.rounded(.down)) * 6 : 0
+        let saturation = SpaceTheme.unit(saturation), brightness = SpaceTheme.unit(brightness)
+        let chroma = brightness * saturation
+        let x = chroma * (1 - abs(hue.truncatingRemainder(dividingBy: 2) - 1))
+        let (r, g, b): (Double, Double, Double) = switch Int(hue) % 6 {
+        case 0: (chroma, x, 0)
+        case 1: (x, chroma, 0)
+        case 2: (0, chroma, x)
+        case 3: (0, x, chroma)
+        case 4: (x, 0, chroma)
+        default: (chroma, 0, x)
+        }
+        let m = brightness - chroma
+        self.init(red: r + m, green: g + m, blue: b + m)
+    }
+
+    /// The color's hue, saturation, and brightness, each from 0 to 1. A gray's hue is 0.
+    public var hsb: (hue: Double, saturation: Double, brightness: Double) {
+        let high = max(red, green, blue), low = min(red, green, blue), chroma = high - low
+        guard chroma > 0 else { return (0, 0, high) }
+        var hue = switch high {
+        case red: ((green - blue) / chroma).truncatingRemainder(dividingBy: 6)
+        case green: (blue - red) / chroma + 2
+        default: (red - green) / chroma + 4
+        }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return (hue, chroma / high, high)
+    }
+
     /// White.
     public static let white = ThemeColor(red: 1, green: 1, blue: 1)
     /// Black.
@@ -174,6 +207,9 @@ nonisolated public struct ResolvedSpaceTheme: Hashable, Sendable {
     public var colorOpacity: Double
     /// The grain layer's opacity, from 0 to 1.
     public var grainOpacity: Double
+    /// The colors of a 3 × 3 mesh, row by row from the top left, that blends the theme's colors
+    /// as soft patches, as Arc's backgrounds do; each point is readable as ``colors`` are.
+    public var mesh: [ThemeColor] = []
 }
 
 extension SpaceTheme {
@@ -234,8 +270,37 @@ extension SpaceTheme {
             isDark: isDark,
             colors: drawn,
             colorOpacity: colorOpacity,
-            grainOpacity: grain * Self.mostGrainOpacity * (increaseContrast ? 0.5 : 1)
+            grainOpacity: grain * Self.mostGrainOpacity * (increaseContrast ? 0.5 : 1),
+            mesh: Self.meshLayout(stops, isDark: isDark).map(readable)
         )
+    }
+
+    /// The mesh's points for the theme's colors, before they're made readable: one color is
+    /// lighter at the top left and deeper at the bottom right; two meet along a diagonal; three
+    /// take the top left, the right, and the bottom left, blending in the middle.
+    static func meshLayout(_ colors: [ThemeColor], isDark: Bool) -> [ThemeColor] {
+        func mix(_ a: ThemeColor, _ b: ThemeColor) -> ThemeColor { a.mixed(with: b, amount: 0.5) }
+        switch colors.count {
+        case 0:
+            return []
+        case 1:
+            let base = colors[0]
+            let light = base.mixed(with: .white, amount: isDark ? 0.12 : 0.3)
+            let deep = base.mixed(with: .black, amount: isDark ? 0.2 : 0.08)
+            return [light, light, base,
+                    light, base, base,
+                    base, base, deep]
+        case 2:
+            let (a, b) = (colors[0], colors[1])
+            return [a, a, mix(a, b),
+                    a, mix(a, b), b,
+                    mix(a, b), b, b]
+        default:
+            let (a, b, c) = (colors[0], colors[1], colors[2])
+            return [a, a, b,
+                    a, mix(mix(a, b), c), b,
+                    c, c, b]
+        }
     }
 
     /// The color mixed toward `base` (white for a light theme, black for a dark one) only as
@@ -252,5 +317,65 @@ extension SpaceTheme {
             if text.contrast(with: shown(color.mixed(with: base, amount: middle))) >= target { high = middle } else { low = middle }
         }
         return color.mixed(with: base, amount: high)
+    }
+}
+
+extension ResolvedSpaceTheme {
+    /// How far a switch between two Spaces has gone, eased so the color changes gently at
+    /// either end and fastest in the middle, as the pages pass each other: smoothstep,
+    /// `3t² − 2t³`, of `progress` clamped to 0…1.
+    public static func easedProgress(_ progress: Double) -> Double {
+        let t = min(1, max(0, progress))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// The theme partway from `from` to `to`, for a Space switch (#137): at `progress` 0 it's
+    /// `from`, at 1 it's `to`, and between, the eased progress (``easedProgress(_:)``) blends
+    /// each mesh point in linear light, so the colors pass through a bright middle instead of a
+    /// muddy one, with the color and grain layers' opacity in step. The light or dark appearance
+    /// changes halfway. A Space without a theme (`nil`) fades as its neighbor's colors with no
+    /// opacity, in the system's appearance (`systemIsDark`), so it never takes its neighbor's
+    /// light or dark look before halfway; with no theme on either side, there's nothing to draw.
+    public static func blended(from: ResolvedSpaceTheme?, to: ResolvedSpaceTheme?, progress: Double,
+                               systemIsDark: Bool) -> ResolvedSpaceTheme? {
+        guard let start = from ?? to?.cleared(isDark: systemIsDark),
+              let end = to ?? from?.cleared(isDark: systemIsDark) else { return nil }
+        let t = easedProgress(progress)
+        if t == 0 { return from ?? start }
+        if t == 1 { return to ?? end }
+        func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        let mesh: [ThemeColor] = start.mesh.count == end.mesh.count
+            ? zip(start.mesh, end.mesh).map { $0.linearlyMixed(with: $1, amount: t) }
+            : (t < 0.5 ? start.mesh : end.mesh)
+        let colors: [ThemeColor] = start.colors.count == end.colors.count
+            ? zip(start.colors, end.colors).map { $0.linearlyMixed(with: $1, amount: t) }
+            : (t < 0.5 ? start.colors : end.colors)
+        return ResolvedSpaceTheme(
+            isDark: t < 0.5 ? start.isDark : end.isDark, colors: colors,
+            colorOpacity: lerp(start.colorOpacity, end.colorOpacity),
+            grainOpacity: lerp(start.grainOpacity, end.grainOpacity), mesh: mesh)
+    }
+
+    /// This theme's colors with nothing showing, in the system's appearance: what a Space
+    /// without a theme fades from or to.
+    func cleared(isDark: Bool) -> ResolvedSpaceTheme {
+        var theme = self
+        theme.isDark = isDark
+        theme.colorOpacity = 0
+        theme.grainOpacity = 0
+        return theme
+    }
+}
+
+extension ThemeColor {
+    /// The color `amount` of the way to `other`, mixed in linear light (sRGB decoded, mixed,
+    /// encoded again), which keeps a blend between two colors as bright as they are.
+    public func linearlyMixed(with other: ThemeColor, amount: Double) -> ThemeColor {
+        func decode(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        func encode(_ c: Double) -> Double { c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055 }
+        func mix(_ a: Double, _ b: Double) -> Double {
+            min(1, max(0, encode(decode(a) + (decode(b) - decode(a)) * amount)))
+        }
+        return ThemeColor(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue))
     }
 }

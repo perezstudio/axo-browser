@@ -253,21 +253,19 @@ struct SidebarDragTests {
         #expect(url == URL(string: "https://example.com/page"))
     }
 
-    @Test func aFavoritesDragExportsItsIDAsTextAndItsAddressAsAURL() async throws {
+    @Test func aFavoritesDragCarriesItsIDFirstAndItsAddressForOtherApps() async throws {
         let id = UUID()
-        let drag = FavoriteDrag(text: SidebarDragPayload.text(forFavorite: id), address: URL(string: "https://example.com/")!)
-        #expect(try await drag.exported(as: .utf8PlainText) == Data("favorite:\(id.uuidString)".utf8))
-        let url = try await drag.exported(as: .url)
-        #expect(URL(dataRepresentation: url, relativeTo: nil) == URL(string: "https://example.com/")
-                || String(decoding: url, as: UTF8.self) == "https://example.com/")
-        // As a drag registers it: the ID first, and no URL without an address (the placeholder
-        // never goes out). `exported(as:)` alone ignores the condition.
-        let withAddress = NSItemProvider()
-        withAddress.register(drag)
-        #expect(withAddress.registeredTypeIdentifiers == [UTType.utf8PlainText.identifier, UTType.url.identifier])
-        let withoutAddress = NSItemProvider()
-        withoutAddress.register(FavoriteDrag(text: "favorite:\(id.uuidString)", address: nil))
-        #expect(withoutAddress.registeredTypeIdentifiers == [UTType.utf8PlainText.identifier])
+        let provider = SidebarDragPayload.provider(for: SidebarDragPayload.text(forFavorite: id),
+                                                   address: URL(string: "https://example.com/")!)
+        #expect(registered(provider) == [UTType.utf8PlainText.identifier, UTType.url.identifier])
+        let text: String = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: String.self) { continuation.resume(with: $0) }
+        }
+        #expect(SidebarDragPayload.favorite(from: text) == id)
+        // No address other apps can use: the ID alone.
+        let withoutAddress = SidebarDragPayload.provider(for: SidebarDragPayload.text(forFavorite: id),
+                                                         address: URL(string: "file:///tmp/page.html"))
+        #expect(registered(withoutAddress) == [UTType.utf8PlainText.identifier])
     }
 
     @Test func onlyAddressesOtherAppsCanUseAreOffered() {

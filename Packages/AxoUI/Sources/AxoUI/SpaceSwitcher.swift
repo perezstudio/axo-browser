@@ -3,7 +3,7 @@ import SwiftUI
 
 // The Mac sidebar's footer; iPhone and iPad switch Spaces from a menu.
 #if os(macOS)
-/// The sidebar's footer: Downloads on the left (Settings, with the navigation bar above the
+/// The sidebar's footer: the Library on the left (Settings, with the navigation bar above the
 /// page, until #170 moves it there too), a dot for each Space in a glass capsule in the middle,
 /// and New Space on the right.
 struct SpaceSwitcher: View {
@@ -15,10 +15,10 @@ struct SpaceSwitcher: View {
             HStack(spacing: 8) {
                 if navigationBarPlacement == .sidebar {
                     // In Settings' place, which stays in the Axo menu (⌘,), as on the board (#67).
-                    FooterDownloadsButton(model: model)
+                    LibraryButton(model: model)
                 } else {
                     SettingsLink {
-                        Label("Settings", systemImage: "gearshape")
+                        Label("Settings", axoSymbol: "gearshape")
                     }
                     .modifier(SidebarGlassButtonStyle())
                     .help("Settings")
@@ -29,7 +29,7 @@ struct SpaceSwitcher: View {
                 SpaceDots(model: model)
                 Spacer(minLength: 0)
 
-                Button("New Space", systemImage: "plus") { model.isCreatingSpace = true }
+                Button("New Space", axoSymbol: "plus") { model.isCreatingSpace = true }
                     .modifier(SidebarGlassButtonStyle())
                     .help("New Space")
                     .accessibilityIdentifier("newSpaceButton")
@@ -127,17 +127,36 @@ private struct SpaceDots: View {
     /// The footer's buttons' height (``SidebarGlassButtonStyle``), which the capsule matches.
     static let buttonHeight: CGFloat = 36
 
+    /// The sidebar's tone, whose backdrops the dots stand out from.
+    @Environment(\.surfaceTone) private var tone
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// A Space's dot color: its theme's first color (the editor's draft while it's being edited,
+    /// so the dot changes with it), adjusted as little as it takes to show on the sidebar behind
+    /// it (``ThemeColor/marker(on:minimumContrast:)``), so a theme's dot still shows on its own
+    /// theme; a Space without a theme keeps its palette color, if any.
+    private func dotColor(for space: Space) -> Color? {
+        guard let first = model.sidebarTheme(of: space)?.colors.first else { return space.spaceColor?.color }
+        let backdrops = (tone ?? SurfaceTone(theme: nil, systemIsDark: colorScheme == .dark)).backdrops
+        return Color(themeColor: first.marker(on: backdrops))
+    }
+
     private var dots: some View {
         HStack(spacing: 0) {
             ForEach(Array(model.spaces.enumerated()), id: \.element.id) { index, space in
-                SpaceDot(space: space, index: index, isSelected: space.id == model.space?.id,
+                SpaceDot(space: space, color: dotColor(for: space), index: index, isSelected: space.id == model.space?.id,
                          isDropTarget: dropTargetID == space.id) {
                     Task { await model.selectSpace(space.id) }
                 }
                 // A tab row dropped on another of the profile's Spaces moves there (#78).
                 .dropDestination(for: String.self) { items, _ in
                     guard let id = model.tabToMove(droppedAs: items, to: space.id) else { return false }
-                    Task { await model.moveTab(id, toSpace: space.id) }
+                    // A chosen row brings the other chosen rows along (#79).
+                    if model.draggedRows([.tab(id)]).count > 1 {
+                        Task { await model.moveSelectedTabs(toSpace: space.id) }
+                    } else {
+                        Task { await model.moveTab(id, toSpace: space.id) }
+                    }
                     return true
                 } isTargeted: { isTargeted in
                     withAnimation(.snappy(duration: 0.2)) {
@@ -162,6 +181,8 @@ private struct SpaceDots: View {
 /// One Space in the switcher: a dot, larger and filled when it's the current Space.
 private struct SpaceDot: View {
     let space: Space
+    /// The Space's color, from its theme or palette color (``SpaceDots``), if it has one.
+    let color: Color?
     let index: Int
     let isSelected: Bool
     /// Whether a dragged row is over it (#78): the dot grows and names the Space.
@@ -211,13 +232,12 @@ private struct SpaceDot: View {
 
     private var dotSize: CGFloat { isDropTarget ? 14 : isSelected ? 8 : 6 }
 
-    /// The Space's color when it has one (faded when it isn't the current Space), otherwise
-    /// the primary color.
+    /// The Space's color when it has one, at full strength for every Space, since fading it
+    /// would undo the 3:1 its color is mixed to reach (the current Space's dot is larger
+    /// instead); otherwise the primary color.
     private var fill: AnyShapeStyle {
-        // Palette colors only: a theme's own color would vanish on its own background, where the
-        // shown Space's dot sits.
-        if let color = space.spaceColor?.color {
-            return AnyShapeStyle(isSelected ? color : color.opacity(0.5))
+        if let color {
+            return AnyShapeStyle(color)
         }
         return isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
     }
@@ -266,7 +286,7 @@ struct NewSpaceSheet: View {
                 HStack(spacing: 6) {
                     ForEach(Self.icons, id: \.self) { symbol in
                         Button { icon = icon == symbol ? nil : symbol } label: {
-                            Image(systemName: symbol)
+                            Image(axoSymbol: symbol)
                                 .frame(width: 26, height: 26)
                                 .background(icon == symbol ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
                                 .contentShape(.rect(cornerRadius: 6))

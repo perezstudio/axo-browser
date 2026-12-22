@@ -7,12 +7,16 @@ import SwiftUI
 /// The sidebar: the address bar, the Space's pinned tabs, and its other tabs.
 struct SidebarView: View {
     let model: BrowserModel
-    @State private var isShowingArchive = false
     @AppStorage(NavigationBarPlacement.storageKey) private var navigationBarPlacement = NavigationBarPlacement.sidebar
     @Environment(\.isFloatingSidebar) private var isFloatingSidebar
     @AppStorage(AddressBarSettings.showsSidebarAddressBarKey) private var showsAddressBar = true
     /// The Spaces' pages and a swipe between them as it happens (#84).
-    @State private var swipe = SidebarSwipeState()
+    @State private var ownSwipe = SidebarSwipeState()
+    /// The floating footer's height, which the Space pages' lists leave room for at their end.
+    @State private var footerHeight: CGFloat = 0
+    /// The window's, when there is one, so the theme's backgrounds follow the pages.
+    @Environment(\.sidebarSwipe) private var sharedSwipe
+    private var swipe: SidebarSwipeState { sharedSwipe ?? ownSwipe }
     /// Which Space's list has keyboard focus, if any (from Full Keyboard Access or VoiceOver).
     /// On a switch it moves to the shown Space's list, so the arrow keys move through the Space
     /// switched to rather than the one left, which is still drawn beside it but takes no input.
@@ -21,14 +25,13 @@ struct SidebarView: View {
 
     var body: some View {
         spacePages
-        .modifier(BrowserSheets(model: model, isShowingArchive: $isShowingArchive))
+        // The Space's list runs under the footer's inset, to the sidebar's bottom (its own
+        // room at the end keeps the last rows clear of the footer, ``SpacePage``).
+        .ignoresSafeArea(.container, edges: .bottom)
+        .modifier(BrowserSheets(model: model))
         // Two-finger swipes over the favorites and tabs move between Spaces (not over the
         // address bar, which stays put).
-        .background { SidebarSwipeCatcher(model: model, state: swipe) }
-        // Initially too: the archive can be open from the other layout (tabs at the top) when
-        // the sidebar comes back.
-        .onChange(of: model.isShowingArchive, initial: true) { isShowingArchive = model.isShowingArchive }
-        .onChange(of: isShowingArchive) { if !isShowingArchive { model.isShowingArchive = false } }
+        .background { SidebarSwipeCatcher(model: model, state: swipe, opensLibrary: !isFloatingSidebar) }
         // Slide to the shown Space's page when it changes some other way (the keyboard, the
         // dots, the menu); after a swipe the pages are already there.
         .onChange(of: model.space?.id, initial: true) {
@@ -41,19 +44,32 @@ struct SidebarView: View {
             if let focusedList, focusedList != model.space?.id { self.focusedList = model.space?.id }
         }
         .onChange(of: model.spaces.map(\.id)) { followShownSpace(animated: false) }
+        // The footer floats over the Space's list, which scrolls under it and fades out
+        // there (``SpacePage``), as Arc's does; the list leaves room for it at its end. An
+        // inset the pages ignore rather than an overlay: SwiftUI gave the overlay's layer an
+        // accessibility element with no role, which the accessibility audit fails.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SpaceSwitcher(model: model)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+                // Accessibility finds what's at a point by this order, not by what's drawn on top:
+                // without it the footer's buttons were the list under them, and the Downloads
+                // list and theme editor, which hang from them, left the accessibility tree.
+                .accessibilitySortPriority(1)
         }
+        .environment(\.sidebarFooterHeight, footerHeight)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 8) {
                 // Like Arc, the address bar can sit at the top of the sidebar; it stays put while
                 // the Spaces' pages slide beneath it.
                 if navigationBarPlacement == .sidebar, showsAddressBar {
                     SidebarAddressBar(model: model)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, SidebarFill.rowInset)
                 }
             }
-            .padding(.bottom, 6)
+            // Arc's room between the address bar and the favorites.
+            .padding(.bottom, 8)
+            // Still read before the footer.
+            .accessibilitySortPriority(2)
         }
         // An address edited in the sidebar: its suggestions hang below the bar, over the
         // favorites and tabs, as in Dia.
@@ -74,7 +90,7 @@ struct SidebarView: View {
                     SidebarNavigationToolbar(model: model)
                 }
                 ToolbarItem {
-                    Button("New Tab", systemImage: "plus") { model.beginNewTab() }
+                    Button("New Tab", axoSymbol: "plus") { model.beginNewTab() }
                         .help("New Tab")
                         .accessibilityIdentifier("newTabButton")
                 }
@@ -116,23 +132,10 @@ extension SidebarView {
     }
 
     /// Rests the pages on the shown Space's, sliding there unless `animated` is off or Reduce
-    /// Motion is on. Does nothing when they're already there, as after a swipe.
+    /// Motion is on (``SidebarSwipeState/follow(shown:in:animated:)``).
     private func followShownSpace(animated: Bool) {
-        guard let index = SpaceSwipe.restingPage(shown: model.space?.id, in: model.spaces),
-              index != swipe.pageIndex || swipe.offset != 0 else { return }
-        if animated, !reduceMotion {
-            withAnimation(.spring(duration: 0.3, bounce: 0)) {
-                swipe.pageIndex = index
-                swipe.offset = 0
-            }
-        } else {
-            swipe.pageIndex = index
-            swipe.offset = 0
-        }
+        swipe.follow(shown: model.space?.id, in: model.spaces, animated: animated && !reduceMotion)
     }
-
-
-
 }
 
 /// A Space's sections in its sidebar page: pinned tabs and folders, then its other tabs, with
@@ -143,25 +146,37 @@ extension SidebarView {
 struct SidebarSections: View {
     let model: BrowserModel
     let data: SpaceSidebarPreview
+    /// The floating footer's height, which the list leaves room for at its end.
+    @Environment(\.sidebarFooterHeight) private var footerHeight
 
     /// Whether this is the shown Space's live page, whose rows drag and take drops (#77).
     private var isLive: Bool { data.space.id == model.space?.id }
 
     var body: some View {
-        // The Space's name, between the favorites and Pinned, styled like a tab row (#171).
+        // A selected folder (a click or the keyboard) gets an outline; the tab showing keeps its fill.
+        let selectedFolderID = isLive ? model.selectedFolderID : nil
+        // The Space's name, between the favorites and its pinned tabs, styled like a tab (#171),
+        // in the pinned tabs' section with no gap before them. There's no "Pinned"
+        // heading: the Space's name is theirs.
+        let isCollapsed = model.isPinnedCollapsed(data.space.id)
         Section {
-            SpaceNameRow(model: model, space: data.space, canDelete: model.spaces.count > 1)
-                // With nothing pinned there's no Pinned section to drop into: this row takes it.
-                .pinDropTarget(model: model, isEnabled: data.pinnedTree.isEmpty && data.space.id == model.space?.id)
-        }
-        if !data.pinnedTree.isEmpty {
-            Section("Pinned") {
+            SpaceNameRow(model: model, space: data.space, canDelete: model.spaces.count > 1,
+                         isCollapsed: isCollapsed, hasPinned: !data.pinnedTree.isEmpty)
+                // With no Pinned rows on screen to drop into (none, or hidden), this row takes it.
+                .pinDropTarget(model: model, isEnabled: (data.pinnedTree.isEmpty || isCollapsed) && data.space.id == model.space?.id)
+            if !data.pinnedTree.isEmpty, !isCollapsed {
                 PinnedLevel(model: model, nodes: data.pinnedTree, parent: nil, splitPanes: data.splitPanes,
-                            selectedTabID: data.selectedTabID, isLive: isLive)
+                            selectedTabID: data.selectedTabID, selectedFolderID: selectedFolderID, isLive: isLive)
+                    // On the pinned rows (it replaces their own identifiers), not the Space's name.
+                    .accessibilityIdentifier("pinnedSection")
+            } else if isCollapsed {
+                // Hidden, all but the tabs showing or loaded, as in Arc.
+                KeptPinnedTabs(model: model, nodes: data.pinnedTree, splitPanes: data.splitPanes,
+                               selectedTabID: data.selectedTabID, isLive: isLive)
             }
-            .accessibilityIdentifier("pinnedSection")
-        }
-        Section {
+            // In the same section as the pinned tabs: the list puts a wide gap between sections,
+            // and New Tab's row draws the hairline and room between the groups itself.
+            SidebarNewTabRow(model: model)
             // As pinned nodes, so one reorder container moves rows between the sections (#77).
             let rowTabs = data.rows.map(leader(of:))
             ForEach(rowTabs) { tab in
@@ -174,6 +189,16 @@ struct SidebarSections: View {
             }
             // Rows drag between Pinned, folders, the tabs section, and Favorites (#77).
             .sidebarDropTarget(model: model, collection: .tabs, items: rowTabs.map { .tab($0.id) }, isEnabled: isLive)
+            // Room at the list's end for the floating footer, so the last rows scroll clear of it:
+            // a row, not a bottom inset. An inset view was an accessibility element with no role
+            // (the audit fails it), the Mac's list ignores `contentMargins`, and with safe-area
+            // padding the list dropped out of the accessibility tree on a click in it
+            // (`testSpaceNameHidesPinnedTabsAndOpensItsMenu`). A drop below the rows lands at the end.
+            ForEach([SidebarFooterRoom.id], id: \.self) { _ in
+                SidebarFooterRoom(height: footerHeight)
+                    .moveDisabled(true)
+            }
+            .sidebarDropTarget(model: model, collection: .tabs, items: [], isEnabled: isLive)
         }
     }
 
@@ -188,34 +213,199 @@ struct SidebarSections: View {
 #endif
 
 
-/// The Space's name, between the favorites and Pinned, styled like a tab row: its icon and name
-/// (#171). It's a heading for VoiceOver, and its menu offers the Space's actions, as its dot's
-/// does. It isn't selectable.
+/// The Space's name, between the favorites and its pinned tabs, styled like a tab row: its icon
+/// and name at a tab's size and height, with the rows' hover fill (#171). Under the pointer, as in
+/// Arc, a caret takes the icon's place (``SpaceNameIcon``), pointing down while the pinned tabs show
+/// and turning right as a click hides them, and a ••• button at the end opens the Space's menu. A click on the row hides or
+/// shows the pinned tabs. It's a heading for VoiceOver, with the same as actions, and its context
+/// menu offers the Space's actions, as its dot's does. It isn't selectable.
 struct SpaceNameRow: View {
     let model: BrowserModel
     let space: Space
     /// Whether the Space can be deleted (it isn't the only one), from the parent, so a change to
     /// another Space doesn't redraw every page's row.
     let canDelete: Bool
+    /// Whether the Space's pinned tabs are hidden.
+    let isCollapsed: Bool
+    /// Whether the Space has pinned tabs to hide.
+    let hasPinned: Bool
+    @State private var isOverContent = false
+    /// The content starts partway through the icon, so the pointer over the icon's start, where
+    /// the caret shows, is over the background alone.
+    @State private var isOverBackground = false
+    @State private var caret = SpaceCaret()
+    #if os(macOS)
+    @Environment(\.isFloatingSidebar) private var isFloatingSidebar
+    #endif
+
+    /// Whether the theme editor hangs from this row's ••• button: it's open for this Space from
+    /// its name, and this is the sidebar on screen (the window's, or the floating card). The
+    /// editor is Mac only.
+    private var isEditingTheme: Bool {
+        #if os(macOS)
+        guard let editing = model.themeEditing else { return false }
+        return editing.isOpen && editing.placement == .spaceName && editing.spaceID == space.id
+            && isFloatingSidebar == model.isFloatingSidebarShown
+        #else
+        false
+        #endif
+    }
+
+    /// What a click on the name does: hides or shows the pinned tabs, if there are any.
+    private func toggle() {
+        if hasPinned {
+            model.togglePinnedCollapsed(space.id)
+        } else {
+            caret.toggleWhileEmpty()
+        }
+    }
 
     var body: some View {
-        Label {
-            // The name is the row's element for VoiceOver and UI tests: a heading, as text.
-            Text(space.name)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("spaceNameRow")
-        } icon: {
-            Image(systemName: space.icon ?? "square.stack")
-                .accessibilityHidden(true)
+        let isHovering = isOverContent || isOverBackground
+        // The ••• stays while the editor hangs from it.
+        let showsControls = isHovering || isEditingTheme
+        let isClosed = caret.isClosed(hasPinned: hasPinned, isCollapsed: isCollapsed)
+        HStack(spacing: 4) {
+            Label {
+                // The name is the row's element for VoiceOver and UI tests: a heading, as text.
+                Text(space.name)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("spaceNameRow")
+                    // A value replaces the text VoiceOver reads, so the name is the label too.
+                    .accessibilityLabel(space.name)
+                    .accessibilityValue(hasPinned && isCollapsed ? "Pinned tabs hidden" : "")
+                    .accessibilityActions {
+                        if hasPinned {
+                            Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") {
+                                model.togglePinnedCollapsed(space.id)
+                            }
+                        }
+                    }
+            } icon: {
+                SpaceNameIcon(symbol: space.icon ?? "square.stack", showsCaret: isHovering, isClosed: isClosed)
+            }
+            .labelStyle(SidebarRowLabelStyle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture { toggle() }
+
+            // Always there, faded out until hovered: taking it away while its menu is open could
+            // close the menu. VoiceOver users have the same items in the row's context menu.
+            Menu {
+                SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName)
+            } label: {
+                Image(axoSymbol: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    // The dots, not the button around them, line up with the titles' end.
+                    .offset(x: SidebarCaret.optionsOffset)
+                    .frame(width: 24, height: 24)
+                    .contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Space options")
+            .accessibilityLabel("Space Options")
+            .accessibilityIdentifier("spaceOptionsButton")
+            .opacity(showsControls ? 1 : 0)
+            // The theme editor (#137), from this Space's name, hangs from the button clicked.
+            .modifier(ThemeEditorPopover(model: model, isPresented: isEditingTheme))
         }
         .fontWeight(.medium)
-        .contextMenu {
-            Button("Rename…") { model.spaceToRename = space }
-            Button("Edit Theme…") { model.beginEditingTheme(for: space.id, in: .sidebar) }
-            Button("Delete Space…", role: .destructive) { model.spaceToDelete = space }
-                .disabled(!canDelete)
+        .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
+        .contentShape(.rect)
+        .onHover { isOverContent = $0 }
+        .onChange(of: hasPinned) { caret.pinnedCameOrWent() }
+        .sidebarRowBackground(isSelected: false, isHovering: showsControls, onTap: toggle,
+                              onHover: { isOverBackground = $0 })
+        .contextMenu { SpaceMenuItems(model: model, space: space, canDelete: canDelete, themePlacement: .spaceName) }
+    }
+}
+
+/// Which way the caret of a Space's name points. With tabs pinned it says whether they're hidden;
+/// with none there's nothing to hide, and a click only turns it, as every click on the name does,
+/// until a tab is pinned or the last one goes.
+nonisolated struct SpaceCaret: Equatable {
+    private var isClosedWhileEmpty = false
+
+    func isClosed(hasPinned: Bool, isCollapsed: Bool) -> Bool {
+        hasPinned ? isCollapsed : isClosedWhileEmpty
+    }
+
+    mutating func toggleWhileEmpty() { isClosedWhileEmpty.toggle() }
+
+    /// The Space got its first pinned tab or lost its last: the caret starts again, open.
+    mutating func pinnedCameOrWent() { isClosedWhileEmpty = false }
+}
+
+/// The icon of a Space's name: the Space's own, or, under the pointer, a caret that points down
+/// while its pinned tabs show and turns to point right as they hide, as in Arc.
+struct SpaceNameIcon: View {
+    let symbol: String
+    let showsCaret: Bool
+    let isClosed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Image(axoSymbol: symbol)
+                .opacity(showsCaret ? 0 : 1)
+            Image(axoSymbol: "chevron.down")
+                .font(.system(size: 13, weight: .semibold))
+                .rotationEffect(.degrees(isClosed ? -90 : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isClosed)
+                .opacity(showsCaret ? 1 : 0)
         }
+        // No wider than the icons' column, so the name never moves.
+        .frame(width: SidebarRowLabelStyle.iconWidth, height: SidebarRowLabelStyle.iconWidth)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A Space's actions, for its name's context menu and its ••• menu.
+struct SpaceMenuItems: View {
+    let model: BrowserModel
+    let space: Space
+    let canDelete: Bool
+    /// Where Edit Theme… opens the editor: from the control the menu belongs to.
+    var themePlacement: ThemeEditing.Placement = .sidebar
+
+    var body: some View {
+        // From the keyboard too (Full Keyboard Access), not only a click on the name.
+        // The Library's board always shows them.
+        if themePlacement != .board, space.id == model.space?.id, !model.pinnedTree.isEmpty {
+            let isCollapsed = model.isPinnedCollapsed(space.id)
+            Button(isCollapsed ? "Show Pinned Tabs" : "Hide Pinned Tabs") { model.togglePinnedCollapsed(space.id) }
+            Divider()
+        }
+        Button("Rename…") { model.spaceToRename = space }
+        Button("Edit Theme…") { model.beginEditingTheme(for: space.id, in: themePlacement) }
+        Button("Delete Space…", role: .destructive) { model.spaceToDelete = space }
+            .disabled(!canDelete)
+    }
+}
+
+/// A hairline between the Space's pinned tabs and its other tabs, as in Arc, with room around it
+/// so the two groups read apart. New Tab's row draws it at its top (``SidebarNewTabRow``): a row
+/// of its own came out as tall as any row, since the list won't make rows shorter, and a section
+/// break added more. Hidden from VoiceOver, whose headings and rows already tell the groups apart.
+struct SidebarGroupDivider: View {
+    /// The room the divider takes above New Tab's row, the hairline in its middle: Arc's gap
+    /// between its pinned tabs and the others.
+    static let height: CGFloat = 16
+
+    var body: some View {
+        Rectangle()
+            .fill(.primary.opacity(0.12))
+            .frame(height: 1)
+            // From the icons' start to the titles' end.
+            .padding(.leading, SidebarRowLabelStyle.leadingPadding)
+            .padding(.trailing, SidebarRowLabelStyle.trailingPadding)
+            .frame(height: Self.height)
+            .accessibilityHidden(true)
     }
 }
 
@@ -254,11 +444,19 @@ struct SidebarTabRow: View {
                     if media.hasSound {
                         Button(media.muteTitle) { toggleMute() }
                     }
+                    if BrowserModel.usesDeviceInSiteSettings(media) {
+                        Button("Site Settings") { Task { await model.showSiteSettings(forTabUsingDevices: rowTabIDs) } }
+                    }
                     if problem != nil {
                         Button("Reload Page") { reloadStopped() }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Double-clicking a tab's title names it (#80). Simultaneous, so the list's own
+                // click still selects the row and a drag still drags it.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    model.beginRenaming(tab.id)
+                }, including: panes == nil && !isRenaming ? .all : .none)
             // Sound and devices sit where the close button appears (the Tab row states board):
             // the dot gives way to the close button, and the speaker, last, never moves, so the
             // pointer heading for it never lands on Close.
@@ -298,6 +496,8 @@ struct SidebarTabRow: View {
                 .accessibilityIdentifier("goToPinnedPageButton")
             }
         }
+        // Thicker than the system's rows, as Dia's tabs are.
+        .frame(minHeight: SidebarFill.rowContentHeight)
         // The whole row's width counts as over it, not just its icon and title, for every row
         // (hibernated ones included).
         .contentShape(.rect)
@@ -313,24 +513,54 @@ struct SidebarTabRow: View {
         }
         // A row that goes (its tab closed) may never say the pointer left.
         .onDisappear { model.endTabPreview(rowTabIDs) }
+        // Arc's soft highlight, in place of the list's own (``ListHighlightRemover``).
+        // While a new tab is being chosen, New Tab's row is the active one.
+        // While rows are chosen (#79), the chosen ones take the strong fill and the row showing
+        // looks like any other unless it's chosen too, so the fill marks exactly what menus and
+        // keys will act on.
+        .sidebarRowBackground(isSelected: model.hasMultipleSelection ? isChosenWithOthers : isSelected && !model.isChoosingNewTab,
+                              isHovering: isHovering)
+        .accessibilityAddTraits(isChosenWithOthers ? .isSelected : [])
+        #if os(macOS)
+        // Says which tab a ⌘- or ⇧-click landed on (#79, `SidebarRowMarker`).
+        .background { SidebarRowMarker(tabID: tab.id).accessibilityHidden(true) }
+        #endif
         // Here rather than on the list's row, so the menu gets the sound it shows from the row,
-        // which redraws when it changes.
-        .contextMenu { TabContextMenu(model: model, tab: tab, media: media) }
+        // which redraws when it changes. A row chosen with others gets the menu for all of them.
+        .contextMenu {
+            if isChosenWithOthers {
+                SelectedTabsContextMenu(model: model)
+            } else {
+                TabContextMenu(model: model, tab: tab, media: media)
+            }
+        }
     }
+
+    /// Whether the row's tab is being named in place (#80).
+    private var isRenaming: Bool { panes == nil && model.renamingTabID == tab.id }
+
+    /// Whether the row is one of several chosen together (#79). Reads only the chosen set, which
+    /// changes rarely, so a row doesn't redraw for other rows' changes.
+    private var isChosenWithOthers: Bool { model.multiSelection.contains(.tab(tab.id)) }
 
     @ViewBuilder
     private var content: some View {
-        if let panes {
-            SplitRow(panes: panes, favicon: model.favicon(for:),
-                     isLoading: panes.contains { model.isTabLoading($0.id) },
-                     // Dimmed only when every pane is unloaded.
-                     isDimmed: panes.allSatisfy { model.isTabDimmed($0.id, isSelected: isSelected) },
-                     media: media, problem: problem)
-        } else {
-            TabRow(tab: tab, favicon: model.favicon(for: tab),
-                   isLoading: model.isTabLoading(tab.id), isDimmed: model.isTabDimmed(tab.id, isSelected: isSelected),
-                   media: media, problem: problem)
+        Group {
+            if isRenaming {
+                InlineTabNameField(model: model, tab: tab, favicon: model.favicon(for: tab))
+            } else if let panes {
+                SplitRow(panes: panes, favicon: model.favicon(for:),
+                         isLoading: panes.contains { model.isTabLoading($0.id) },
+                         // Dimmed only when every pane is unloaded.
+                         isDimmed: panes.allSatisfy { model.isTabDimmed($0.id, isSelected: isSelected) },
+                         media: media, problem: problem)
+            } else {
+                TabRow(tab: tab, favicon: model.favicon(for: tab),
+                       isLoading: model.isTabLoading(tab.id), isDimmed: model.isTabDimmed(tab.id, isSelected: isSelected),
+                       media: media, problem: problem)
+            }
         }
+        .labelStyle(SidebarRowLabelStyle())
     }
 
     /// The row's tabs: a split's panes, or the tab.
@@ -382,11 +612,9 @@ struct SplitRow: View {
                 } else {
                     ForEach(panes) { pane in
                         if let image = favicon(pane) {
-                            Image(platformImage: image).resizable().interpolation(.high)
-                                .frame(width: 14, height: 14)
-                                .clipShape(.rect(cornerRadius: 3))
+                            SiteIcon(image: image, side: 14)
                         } else {
-                            Image(systemName: "globe").font(.system(size: 11))
+                            Image(axoSymbol: "globe").font(.system(size: 11))
                         }
                     }
                 }
@@ -413,8 +641,15 @@ struct TabContextMenu: View {
     var media = PageMedia()
 
     var body: some View {
-        if media.hasSound {
-            Button(media.muteTitle) { model.toggleMuted(model.muteTargets(for: tab.id)) }
+        if media.hasSound || BrowserModel.usesDeviceInSiteSettings(media) {
+            if media.hasSound {
+                Button(media.muteTitle) { model.toggleMuted(model.muteTargets(for: tab.id)) }
+            }
+            // A page using the camera, microphone, screen, or location (#74): Site Settings,
+            // where its access can be stopped.
+            if BrowserModel.usesDeviceInSiteSettings(media) {
+                Button("Site Settings…") { Task { await model.showSiteSettings(forTabUsingDevices: model.muteTargets(for: tab.id)) } }
+            }
             Divider()
         }
         if let split = model.split(of: tab.id) {
@@ -431,6 +666,11 @@ struct TabContextMenu: View {
             Button("Add to Split View") { Task { await model.addToSplit(tab.id) } }
             Divider()
         }
+        Button("Rename Tab…") { model.beginRenaming(tab.id) }
+        if tab.customTitle != nil {
+            Button("Reset Name") { Task { await model.renameTab(tab.id, to: nil) } }
+        }
+        Divider()
         Button("Duplicate Tab") { Task { await model.duplicateTab(tab.id) } }
         Button("Copy Link") { model.copyLink(of: tab.id) }
         Button("Add to Favorites") { Task { await model.addToFavorites(tab.id) } }
@@ -462,6 +702,85 @@ struct TabContextMenu: View {
     }
 }
 
+/// The empty row at the end of a Space's list, as tall as the footer floating over it. An empty
+/// group, so the list always has its caret column (``SidebarCaret``).
+private struct SidebarFooterRoom: View {
+    static let id = "sidebarFooterRoom"
+    let height: CGFloat
+
+    var body: some View {
+        DisclosureGroup(isExpanded: .constant(false)) {
+            EmptyView()
+        } label: {
+            Color.clear
+                // The list adds its own room around a row's content.
+                .frame(height: max(0, height - SidebarFill.listRowPadding))
+                #if os(macOS)
+                .background { SidebarCaretHider(isGone: true) }
+                #endif
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
+                // SwiftUI gives an empty row an element even when it's hidden, so it says what it
+                // is. (Never silence the row's AppKit views instead: the list reuses them, and the
+                // next row to get them would be silent too.)
+                .accessibilityElement()
+                .accessibilityLabel("End of tabs")
+        }
+    }
+}
+
+/// The pinned tabs that stay in sight while their folder is collapsed or their Space hides its
+/// pinned tabs: the tab showing and those with a loaded page
+/// (``BrowserModel/staysWhenCollapsed(_:panes:selected:)``), without the folders they're in. They
+/// drag like any row, but nothing drops between them, since their neighbors are hidden.
+struct KeptPinnedTabs: View {
+    let model: BrowserModel
+    let nodes: [PinnedNode]
+    var splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]] = [:]
+    var selectedTabID: AxoCore.Tab.ID?
+    var isLive = false
+
+    static func tabs(in nodes: [PinnedNode], model: BrowserModel, splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]],
+                     selectedTabID: AxoCore.Tab.ID?) -> [AxoCore.Tab] {
+        PinnedNode.keptTabs(in: nodes) { model.staysWhenCollapsed($0, panes: splitPanes[$0.id], selected: selectedTabID) }
+    }
+
+    var body: some View {
+        ForEach(Self.tabs(in: nodes, model: model, splitPanes: splitPanes, selectedTabID: selectedTabID)) { tab in
+            SidebarTabRow(model: model, tab: tab, panes: splitPanes[tab.id],
+                          isSelected: selectedTabID.map { id in
+                              tab.id == id || splitPanes[tab.id]?.contains { $0.id == id } == true
+                          } ?? false)
+                .tag(PinnedItem.tab(tab.id))
+                .sidebarDraggable(.tab(tab.id), isEnabled: isLive)
+                .sidebarMoveActions(model: model, item: .tab(tab.id))
+        }
+    }
+}
+
+/// What the sidebar list's asking to open or close a folder means for the folder. A collapsed one
+/// that keeps tabs in sight (``KeptPinnedTabs``) is open as far as the list knows, so the list can
+/// only ask to close it.
+enum FolderDisclosure {
+    /// Whether the folder should be expanded, or nil to leave it: a click on the (see-through)
+    /// caret of a collapsed folder keeping tabs opens it, but the Left arrow, VoiceOver's collapse,
+    /// and an ⌥-click on a folder around it, which closes every folder inside, change nothing.
+    static func answer(to expanded: Bool, keepsTabs: Bool, isPlainClick: Bool) -> Bool? {
+        guard keepsTabs else { return expanded }
+        return !expanded && isPlainClick ? true : nil
+    }
+
+    static func answer(to expanded: Bool, keepsTabs: Bool) -> Bool? {
+        #if os(macOS)
+        let event = NSApp.currentEvent
+        let isPlainClick = SidebarClick.isClick(event?.type) && event?.modifierFlags.contains(.option) == false
+        #else
+        let isPlainClick = true
+        #endif
+        return answer(to: expanded, keepsTabs: keepsTabs, isPlainClick: isPlainClick)
+    }
+}
+
 /// One level of the pinned section: folders (expandable) and pinned tabs, reorderable.
 struct PinnedLevel: View {
     let model: BrowserModel
@@ -471,6 +790,8 @@ struct PinnedLevel: View {
     var splitPanes: [AxoCore.Tab.ID: [AxoCore.Tab]] = [:]
     /// The tab the page's Space shows, whose row (or split's row) holds the selection.
     var selectedTabID: AxoCore.Tab.ID?
+    /// The selected folder, outlined while the tab showing keeps its fill.
+    var selectedFolderID: Folder.ID?
     /// Whether this is the shown Space's live page, whose rows drag and take drops (#77).
     var isLive = false
 
@@ -490,26 +811,52 @@ struct PinnedLevel: View {
                     .sidebarRowDropTarget(model: model, collection: .pinned(parent), item: .tab(tab.id), isEnabled: isLive)
                     .sidebarMoveActions(model: model, item: .tab(tab.id))
             case .folder(let folder, let children):
+                // A collapsed folder keeps the tabs showing or loaded under it, as in Arc, so the
+                // list has it open while there are any; its icon says which it is.
+                let keepsTabs = !folder.isExpanded && !KeptPinnedTabs.tabs(
+                    in: children, model: model, splitPanes: splitPanes, selectedTabID: selectedTabID).isEmpty
                 DisclosureGroup(isExpanded: Binding(
-                    get: { folder.isExpanded },
-                    set: { expanded in Task { await model.setFolderExpanded(expanded, id: folder.id) } }
+                    get: { folder.isExpanded || keepsTabs },
+                    set: { expanded in
+                        guard let expanded = FolderDisclosure.answer(to: expanded, keepsTabs: keepsTabs) else { return }
+                        Task { await model.setFolderExpanded(expanded, id: folder.id) }
+                    }
                 )) {
-                    // Type-erased because the view contains itself.
-                    AnyView(PinnedLevel(model: model, nodes: children, parent: folder.id, splitPanes: splitPanes,
-                                        selectedTabID: selectedTabID, isLive: isLive))
+                    if folder.isExpanded {
+                        // Type-erased because the view contains itself.
+                        AnyView(PinnedLevel(model: model, nodes: children, parent: folder.id, splitPanes: splitPanes,
+                                            selectedTabID: selectedTabID, selectedFolderID: selectedFolderID, isLive: isLive))
+                    } else {
+                        KeptPinnedTabs(model: model, nodes: children, splitPanes: splitPanes,
+                                       selectedTabID: selectedTabID, isLive: isLive)
+                    }
                 } label: {
-                    Label(folder.name, systemImage: folder.isExpanded ? "folder" : "folder.fill")
-                        .lineLimit(1)
+                    FolderRowLabel(folder: folder, isSelected: selectedFolderID == folder.id,
+                                   rename: model.renamingFolderID == folder.id ? { name in
+                                       Task { await model.endRenamingFolder(folder.id, saving: name) }
+                                   } : nil)
+                        // A click anywhere on the row opens or closes it, as in Arc, not only on
+                        // the chevron. Alongside the list's own click, which still selects the
+                        // folder so the Tabs menu's folder commands apply to it; a drag moves
+                        // more than a tap allows, so dragging a folder never toggles it.
+                        .simultaneousGesture(TapGesture().onEnded {
+                            guard isLive, model.renamingFolderID != folder.id else { return }
+                            Task { await model.toggleFolderExpanded(folder.id) }
+                        })
+                        // A double-click names it, as a tab's does; its two clicks open and
+                        // close it again on the way, so it ends as it was.
+                        .simultaneousGesture(TapGesture(count: 2).onEnded {
+                            guard isLive else { return }
+                            model.beginRenamingFolder(folder.id)
+                        }, including: model.renamingFolderID == folder.id ? .none : .all)
+                        .modifier(FolderRowAccessibility(
+                            model: model, folder: folder, isRenaming: model.renamingFolderID == folder.id,
+                            // VoiceOver calls a collapsed folder that keeps tabs in sight expanded,
+                            // as the list does, so its value says it isn't.
+                            value: (children.count == 1 ? "1 item" : "\(children.count) items")
+                                + (keepsTabs ? ", collapsed" : "")))
                         .tag(PinnedItem.folder(folder.id))
                         .sidebarDraggable(.folder(folder.id), isEnabled: isLive)
-                        // The name is the label, so the value can add the item count.
-                        .accessibilityLabel(folder.name)
-                        .accessibilityValue(children.count == 1 ? "1 item" : "\(children.count) items")
-                        .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
-                            Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
-                        }
-                        .sidebarMoveActions(model: model, item: .folder(folder.id))
-                        .accessibilityIdentifier("folderRow")
                         .contextMenu { FolderContextMenu(model: model, folder: folder) }
                         .folderDropTarget(model: model, folder: folder)
                 }
@@ -520,6 +867,82 @@ struct PinnedLevel: View {
     }
 }
 
+/// A folder row's name, value, and actions for VoiceOver, while it isn't being renamed. Its name
+/// is the label, so the value can add the item count. While it's renamed they're left off, as a
+/// tab row's are: on the row they'd make the name field part of one static element, with no field
+/// for VoiceOver (or UI tests) to reach. A disclosure group's label is still one element in the
+/// list, so the field shows as static text there, with its label and the name typed as its value.
+struct FolderRowAccessibility: ViewModifier {
+    let model: BrowserModel
+    let folder: Folder
+    let isRenaming: Bool
+    let value: String
+
+    func body(content: Content) -> some View {
+        if isRenaming {
+            content
+        } else {
+            content
+                .accessibilityLabel(folder.name)
+                .accessibilityValue(value)
+                .accessibilityAction(named: folder.isExpanded ? "Collapse" : "Expand") {
+                    Task { await model.setFolderExpanded(!folder.isExpanded, id: folder.id) }
+                }
+                .sidebarMoveActions(model: model, item: .folder(folder.id))
+                .accessibilityIdentifier("folderRow")
+        }
+    }
+}
+
+/// A folder's row: its icon (an open folder while it is open) and its name in semibold, as
+/// Arc draws folders, with the rows' soft fill under the pointer and an outline while it's
+/// selected (a click or the keyboard), so the strong fill always marks the page on screen.
+struct FolderRowLabel: View {
+    let folder: Folder
+    let isSelected: Bool
+    /// While the folder is being renamed in place, ends it with the name typed (nil cancels);
+    /// its name is then a field.
+    var rename: ((String?) -> Void)?
+    @State private var isHovering = false
+
+    var body: some View {
+        Group {
+            #if os(macOS)
+            if let rename {
+                InlineNameField("Folder Name", text: folder.name, identifier: "folderNameField", onEnd: rename) { icon }
+            } else {
+                label
+            }
+            #else
+            label
+            #endif
+        }
+            .labelStyle(SidebarRowLabelStyle())
+            .fontWeight(.semibold)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: SidebarFill.rowContentHeight, alignment: .leading)
+            .contentShape(.rect)
+            .onHover { isHovering = $0 }
+            #if os(macOS)
+            .background { SidebarCaretHider().accessibilityHidden(true) }
+            #endif
+            .sidebarRowBackground(isSelected: false, isHovering: isHovering, isOutlined: isSelected)
+    }
+
+    private var label: some View {
+        Label { Text(folder.name) } icon: { icon }
+    }
+
+    private var icon: some View {
+        // Opal draws outlines only, so an open folder is its open folder, not an unfilled one.
+        Group {
+            if folder.isExpanded { Image(opal: .openFolder) } else { Image(axoSymbol: "folder") }
+        }
+        // No wider than the icons' column, or its title would start right of the others.
+        .frame(width: SidebarRowLabelStyle.iconWidth)
+    }
+}
+
 /// The actions for a folder in the sidebar.
 struct FolderContextMenu: View {
     let model: BrowserModel
@@ -527,7 +950,7 @@ struct FolderContextMenu: View {
 
     var body: some View {
         Button("New Folder Inside…") { model.namingRequest = .newFolder(parent: folder.id, moving: nil) }
-        Button("Rename…") { model.namingRequest = .renameFolder(folder) }
+        Button("Rename…") { model.beginRenamingFolder(folder.id) }
         MoveToFolderMenu(
             model: model,
             item: .folder(folder.id),
@@ -611,13 +1034,9 @@ struct TabRow: View {
                 if isLoading {
                     TabRowSpinner()
                 } else if let favicon {
-                    Image(platformImage: favicon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 16, height: 16)
-                        .clipShape(.rect(cornerRadius: 3))
+                    SiteIcon(image: favicon)
                 } else {
-                    Image(systemName: "globe")
+                    Image(axoSymbol: "globe")
                 }
             }
             .opacity(isDimmed || problem != nil ? Self.dimmedIconOpacity : 1)
@@ -630,6 +1049,7 @@ struct TabRow: View {
         .modifier(PinnedPageContent(tab: tab))
         // The title is the label, so a value can add state without replacing it.
         .accessibilityLabel(Self.displayTitle(for: tab))
+        .accessibilityHint(Self.pageTitleHint(for: tab).map { Text(verbatim: $0) } ?? Text(""))
         .accessibilityValue(Self.stateDescription(
             isLoading: isLoading, isDimmed: isDimmed, isAwayFromHome: tab.hasLeftHome, media: media,
             problem: problem))
@@ -657,10 +1077,21 @@ struct TabRow: View {
         return "Pinned page: \(page)"
     }
 
-    /// The page title, or the host (or full URL) for pages without one.
+    /// The tab's own name (#80), or its page's title.
     static func displayTitle(for tab: AxoCore.Tab) -> String {
+        tab.customTitle ?? pageTitle(for: tab)
+    }
+
+    /// The page title, or the host (or full URL) for pages without one.
+    static func pageTitle(for tab: AxoCore.Tab) -> String {
         if !tab.title.isEmpty { return tab.title }
         return tab.url.host() ?? tab.url.absoluteString
+    }
+
+    /// For a tab with a name of its own (#80), its page's title, which VoiceOver gives as the
+    /// row's hint; nil otherwise.
+    static func pageTitleHint(for tab: AxoCore.Tab) -> String? {
+        tab.customTitle == nil ? nil : "Page title: \(pageTitle(for: tab))"
     }
 }
 
@@ -673,19 +1104,29 @@ struct TabRowSpinner: View {
     }
 }
 
-/// The row's close button's face: a small square with rounded corners, like an app icon, on a
-/// light fill that darkens under the pointer.
+/// The row's close button's face: a small square with rounded corners, like an app icon, a
+/// surface half a level above the row it's on, and a whole level under the pointer
+/// (``SidebarFill/buttonStep(isHovering:)``). On the selected row, whose color is known (white, or
+/// dark), it's a light wash of the text's color instead, since levels may go the row's own way.
 struct TabRowCloseSquare: View {
     let systemImage: String
     @State private var isHovering = false
+    @Environment(\.surfaceLevel) private var rowLevel
+    @Environment(\.isOnActiveSurface) private var isOnActiveSurface
 
     var body: some View {
-        Image(systemName: systemImage)
+        Image(axoSymbol: systemImage)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.secondary)
             .frame(width: 20, height: 20)
-            .background(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quaternary.opacity(0.5)),
-                        in: .rect(cornerRadius: 5, style: .continuous))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                if isOnActiveSurface {
+                    shape.fill(.primary.opacity(isHovering ? 0.16 : 0.08))
+                } else {
+                    SurfaceFill(shape: shape, level: rowLevel + SidebarFill.buttonStep(isHovering: isHovering), over: rowLevel)
+                }
+            }
             .contentShape(.rect(cornerRadius: 5, style: .continuous))
             .onHover { isHovering = $0 }
     }
@@ -703,4 +1144,9 @@ private struct StateValue: ViewModifier {
             content.accessibilityValue(description)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The sidebar's floating footer's height, which its lists leave room for and fade under.
+    @Entry var sidebarFooterHeight: CGFloat = 0
 }

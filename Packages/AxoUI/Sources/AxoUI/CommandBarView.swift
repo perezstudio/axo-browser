@@ -1,16 +1,15 @@
 import AxoCore
 import SwiftUI
 
-/// The command bar (⌘T): type to open a page, search, switch tabs, find history, or run an
-/// action. ↑ and ↓ move the highlight, Return runs it, Esc closes.
+#if os(iOS)
+/// The command bar on iPhone and iPad (the Mac's is a panel, ``CommandPanel``): type to open a
+/// page, search, switch tabs, find history, or run an action. ↑ and ↓ move the highlight, Return
+/// runs it, Esc closes.
 struct CommandBarView: View {
     let model: BrowserModel
     /// Whether it rises from the bottom (the iPhone's bar at the bottom, #182): the field nearest
     /// the thumb and the keyboard, results above it, nearest first.
     var risesFromBottom = false
-    @FocusState private var isFocused: Bool
-    /// The field's selection, so an address being edited starts selected and typing replaces it.
-    @State private var selection: TextSelection?
     /// The rows' height, so the list is only as tall as its rows (up to a limit).
     @State private var rowsHeight: CGFloat = 0
 
@@ -24,31 +23,17 @@ struct CommandBarView: View {
             VStack(spacing: 0) {
                 if risesFromBottom { results(reversed: true); if !model.commandResults.isEmpty { Divider() } }
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
+                    Image(axoSymbol: "magnifyingglass")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField(model.pendingSplitAnchor == nil ? "Search, enter an address, or run a command" : "Choose a tab or enter an address to show in split view", text: Binding(
-                        get: { model.commandQuery },
-                        set: { model.setCommandQuery($0) }
-                    ), selection: $selection)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($isFocused)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Command bar")
-                    .accessibilityHint("Search, enter an address, or run a command. Use the up and down arrow keys to choose a result.")
-                    .accessibilityIdentifier("commandField")
-                    .onSubmit { Task { await model.runCommand() } }
-                    .onExitCommandIfAvailable { model.hideCommandBar() }
-                    .onKeyPress(.downArrow) { model.moveCommandSelection(by: 1); return .handled }
-                    .onKeyPress(.upArrow) { model.moveCommandSelection(by: -1); return .handled }
-                    #if os(iOS)
+                    CommandField(model: model, placeholder: model.pendingSplitAnchor == nil
+                                 ? "Search, enter an address, or run a command" : "Choose a tab or enter an address to show in split view")
+                        .font(.title3)
                     // iOS has no Esc: × closes it.
-                    Button("Cancel", systemImage: "xmark.circle.fill") { model.hideCommandBar() }
+                    Button("Cancel", axoSymbol: "xmark.circle.fill") { model.hideCommandBar() }
                         .labelStyle(.iconOnly)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("commandCancelButton")
-                    #endif
                 }
                 .padding(14)
 
@@ -69,15 +54,9 @@ struct CommandBarView: View {
             .accessibilityElement(children: .contain)
             // VoiceOver stays in the bar while it's open, like a sheet.
             .accessibilityAddTraits(.isModal)
+            .accessibilityLabel("Command Bar")
             .accessibilityIdentifier("commandBar")
         }
-        .defaultFocus($isFocused, true)
-        // The sidebar list holds focus when the bar appears; take it once the field is on screen.
-        .task {
-            isFocused = true
-            selectAllIfEditingAddress()
-        }
-        .onChange(of: model.commandQuerySelectionRequest) { selectAllIfEditingAddress() }
     }
 
     /// The results, nearest the field first: top down under it, or bottom up above it.
@@ -111,9 +90,43 @@ struct CommandBarView: View {
     }
 }
 
-extension CommandBarView {
+#endif
+
+/// The command bar's field, which takes the keyboard as it appears: ↑ and ↓ move the highlight,
+/// Return runs it, Esc closes.
+struct CommandField: View {
+    let model: BrowserModel
+    let placeholder: String
+    @FocusState private var isFocused: Bool
+    /// The field's selection, so an address being edited starts selected and typing replaces it.
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        TextField(placeholder, text: Binding(
+            get: { model.commandQuery },
+            set: { model.setCommandQuery($0) }
+        ), selection: $selection)
+        .textFieldStyle(.plain)
+        .focused($isFocused)
+        .autocorrectionDisabled()
+        .accessibilityLabel("Command bar")
+        .accessibilityHint("Search, enter an address, or run a command. Use the up and down arrow keys to choose a result.")
+        .accessibilityIdentifier("commandField")
+        .onSubmit { Task { await model.runCommand() } }
+        .onExitCommandIfAvailable { model.hideCommandBar() }
+        .onKeyPress(.downArrow) { model.moveCommandSelection(by: 1); return .handled }
+        .onKeyPress(.upArrow) { model.moveCommandSelection(by: -1); return .handled }
+        .defaultFocus($isFocused, true)
+        // Something else can hold focus when the bar appears; take it once the field is on screen.
+        .task {
+            isFocused = true
+            selectAllIfEditingAddress()
+        }
+        .onChange(of: model.commandQuerySelectionRequest) { selectAllIfEditingAddress() }
+    }
+
     /// Selects the whole address being edited, a turn later, once the field holds it and focus.
-    fileprivate func selectAllIfEditingAddress() {
+    private func selectAllIfEditingAddress() {
         guard model.commandBarEditedTabID != nil else { return }
         Task {
             let query = model.commandQuery
@@ -132,12 +145,12 @@ struct CommandRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon
+            CommandResultIcon(model: model, result: result)
                 .frame(width: 20, height: 20)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(result.title).lineLimit(1)
-                if let detail {
+                if let detail = result.detail {
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -157,31 +170,40 @@ struct CommandRow: View {
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("commandResult")
     }
+}
 
-    @ViewBuilder
-    private var icon: some View {
+/// What a result is, as an icon: an open tab's is its site's.
+struct CommandResultIcon: View {
+    let model: BrowserModel
+    let result: CommandResult
+    var side: CGFloat = 20
+
+    var body: some View {
         switch result {
         case .open(_, let isSearch, _):
-            Image(systemName: isSearch ? "magnifyingglass" : "globe")
+            Image(axoSymbol: isSearch ? "magnifyingglass" : "globe")
         case .tab(let tab):
             if let favicon = model.favicon(for: tab) {
-                Image(platformImage: favicon).resizable()
+                SiteIcon(image: favicon, side: side)
             } else {
-                Image(systemName: tab.isPinned ? "pin" : "macwindow")
+                Image(axoSymbol: tab.isPinned ? "pin" : "macwindow")
             }
         case .action(let action):
-            Image(systemName: action.systemImage)
+            Image(axoSymbol: action.systemImage)
         case .history:
-            Image(systemName: "clock")
+            Image(axoSymbol: "clock")
         case .menuCommand:
-            Image(systemName: "filemenu.and.selection")
+            Image(axoSymbol: "filemenu.and.selection")
         case .suggestion:
-            Image(systemName: "magnifyingglass")
+            Image(axoSymbol: "magnifyingglass")
         }
     }
+}
 
-    private var detail: String? {
-        switch result {
+extension CommandResult {
+    /// More about the result, beside its title: a tab's site, a page's address, or an item's menu.
+    var detail: String? {
+        switch self {
         case .open: nil
         case .tab(let tab): tab.url.host() ?? tab.url.absoluteString
         case .action: nil

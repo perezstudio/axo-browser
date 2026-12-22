@@ -6,7 +6,7 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
     case newSpace
     case newFolder
     case reopenClosedTab
-    case showArchivedTabs
+    case showHistory
     case showDownloads
     case pinTab
     case unpinTab
@@ -34,7 +34,7 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
         case .newSpace: "New Space"
         case .newFolder: "New Folder"
         case .reopenClosedTab: "Reopen Closed Tab"
-        case .showArchivedTabs: "Show Archived Tabs"
+        case .showHistory: "Show History"
         case .showDownloads: "Show Downloads"
         case .pinTab: "Pin Tab"
         case .unpinTab: "Unpin Tab"
@@ -77,7 +77,7 @@ public enum CommandAction: String, CaseIterable, Hashable, Sendable {
         case .newSpace: "square.stack"
         case .newFolder: "folder.badge.plus"
         case .reopenClosedTab: "arrow.uturn.backward"
-        case .showArchivedTabs: "archivebox"
+        case .showHistory: "clock"
         case .showDownloads: "arrow.down.circle"
         case .pinTab: "pin"
         case .unpinTab: "pin.slash"
@@ -152,12 +152,14 @@ struct CommandSearchCache {
         !self.query.isEmpty && query.hasPrefix(self.query) && actions == self.actions && tabs == self.tabs
     }
 
-    /// The text a tab is searched by: its title and address, kept while they stay the same.
+    /// The text a tab is searched by: its own name (#80), its page's title, and its address,
+    /// kept while they stay the same.
     mutating func searchText(for tab: AxoCore.Tab) -> SearchText {
-        if let kept = searchTexts[tab.id], kept.title == tab.title, kept.url == tab.url { return kept.text }
-        let string = "\(tab.title) \(tab.url.absoluteString)"
+        let title = tab.customTitle.map { "\($0) \(tab.title)" } ?? tab.title
+        if let kept = searchTexts[tab.id], kept.title == title, kept.url == tab.url { return kept.text }
+        let string = "\(title) \(tab.url.absoluteString)"
         let text = SearchText(string: string, isASCII: string.allSatisfy(\.isASCII))
-        searchTexts[tab.id] = (tab.title, tab.url, text)
+        searchTexts[tab.id] = (title, tab.url, text)
         return text
     }
 

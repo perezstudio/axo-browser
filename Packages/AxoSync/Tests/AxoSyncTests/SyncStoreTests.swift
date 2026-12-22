@@ -81,6 +81,38 @@ struct SyncStoreTests {
         #expect(moved.url == elsewhere && moved.title == "Elsewhere", "The iPad keeps the page it's showing")
     }
 
+    /// A pinned tab's own name (#80) follows to the other device, and so does resetting it.
+    @Test func tabNamesFollowAndSoDoesResettingThem() async throws {
+        let (_, _, tab) = try await makeSidebar()
+        try await mac.tabs.renameTab(id: tab.id, to: "Headlines")
+        try await mac.sync()
+        try await iPad.sync()
+        var synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.customTitle == "Headlines" && synced.title == "News")
+
+        try await mac.tabs.renameTab(id: tab.id, to: nil)
+        try await mac.sync()
+        try await iPad.sync()
+        synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.customTitle == nil, "An empty name clears it")
+    }
+
+    /// A record from an Axo before tab names has no name field, which leaves the name alone.
+    @Test func recordsWithoutANameKeepIt() async throws {
+        let (_, _, tab) = try await makeSidebar()
+        try await mac.tabs.renameTab(id: tab.id, to: "Headlines")
+        try await mac.sync()
+        try await iPad.sync()
+        var older = try #require(try await mac.sync.outgoingRecord(for: SyncRecordID(.tab, tab.id))).record
+        older.fields["customTitle"] = nil
+        older.fields["sortKey"] = "z"
+        older.modifiedAt = Date().addingTimeInterval(60)
+        _ = try await iPad.sync.applyRemoteChanges(saved: [StampedSyncRecord(record: older, systemFields: nil)], deleted: [])
+        let synced = try #require(try await iPad.tabs.tab(id: tab.id))
+        #expect(synced.sortKey == "z", "The record applied")
+        #expect(synced.customTitle == "Headlines", "Its name stayed")
+    }
+
     @Test func unpinningAndDeletingRemoveFromTheOtherDevice() async throws {
         let (space, folder, tab) = try await makeSidebar()
         let other = try await mac.tabs.createSpace(name: "Work", profileID: space.profileID)
@@ -220,7 +252,8 @@ struct SyncStoreTests {
             "url": "https://example.com/news",
             "title": "News",
             "sortKey": tab.sortKey,
-        ])
+            "customTitle": "",
+        ], "A tab without a name of its own says so, which an empty name does")
         try await mac.tabs.setPinned(false, tabID: tab.id)
         #expect(try await mac.sync.outgoingRecord(for: change.id) == nil, "An unpinned tab is sent as a deletion")
     }
@@ -232,6 +265,8 @@ struct SyncStoreTests {
         // The iPad starts with its own Home Space and an open tab, then syncs for the first time.
         let localHome = try await iPad.tabs.bootstrap()
         let open = try await iPad.tabs.openTab(url: URL(string: "https://example.com/reading")!, in: localHome.id)
+        try await iPad.tabs.downloads.save(DownloadRecord(id: UUID(), profileID: localHome.profileID, filename: "a.zip", state: .finished, startedAt: Date()))
+        try await iPad.tabs.history.recordVisit(to: URL(string: "https://example.com/read")!, title: "Read", profileID: localHome.profileID, spaceID: localHome.id)
         try await iPad.fetch()
         #expect(try await iPad.tabs.spaces().count == 2)
         let merge = try #require(try await iPad.sync.finishFirstSync())
@@ -241,9 +276,35 @@ struct SyncStoreTests {
         #expect(try await iPad.tabs.spaces().map(\.id) == [space.id])
         #expect(try await iPad.tabs.profiles().map(\.id) == [space.profileID], "The unused local profile goes too")
         #expect(try await iPad.tabs.tab(id: open.id)?.spaceID == space.id, "Open tabs move into the synced Space")
+        #expect(try await iPad.tabs.downloads.all().map(\.profileID) == [space.profileID], "Downloads move too")
+        for try await visits in iPad.tabs.history.observeVisits(matching: "read", in: space.id, limit: 10) {
+            #expect(visits.map(\.page.title) == ["Read"], "And history, with its search index")
+            break
+        }
         try await iPad.sync()
         #expect(await cloud.recordCount == 4, "Nothing from the untouched Space was sent")
         #expect(try await iPad.sync.pendingChanges().isEmpty)
+    }
+
+    /// A Space merged away hands the Spaces its history was visited in over, with the profile both
+    /// share; a page visited in both keeps one visit.
+    @Test func historyFollowsAMergedSpace() async throws {
+        let (space, _, _) = try await makeSidebar()
+        try await mac.sync()
+        _ = try await iPad.tabs.bootstrap()
+        try await iPad.fetch()
+        let localHome = try #require(try await iPad.tabs.spaces().first { $0.id != space.id })
+        _ = try await iPad.tabs.moveSpace(id: localHome.id, toProfile: space.profileID)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for (path, spaceID, at) in [("a", localHome.id, 0.0), ("b", localHome.id, 1), ("b", space.id, 2), ("c", space.id, 3), ("c", localHome.id, 4)] {
+            try await iPad.tabs.history.recordVisit(to: URL(string: "https://example.com/\(path)")!, title: path, profileID: space.profileID, spaceID: spaceID, at: start + at)
+        }
+        #expect(try await iPad.sync.finishFirstSync()?.mergedInto == space.id)
+        for try await visits in iPad.tabs.history.observeVisits(in: space.id, limit: 10) {
+            #expect(visits.map(\.page.title) == ["c", "b", "a"])
+            #expect(visits.map(\.page.lastVisitedAt) == [start + 4, start + 2, start], "The later visit of each")
+            break
+        }
     }
 
     @Test func aNewDeviceWithItsOwnSetupKeepsIt() async throws {

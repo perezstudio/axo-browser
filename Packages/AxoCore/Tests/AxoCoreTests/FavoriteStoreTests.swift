@@ -37,6 +37,10 @@ struct FavoriteStoreTests {
         try await store.setPinned(true, tabID: pinned.id)
         try await store.updateTab(id: pinned.id, url: URL(string: "https://example.com/elsewhere")!, title: "")
         #expect(try await favorites.add(fromTab: pinned.id).url == URL(string: "https://example.com/away")!, "A pinned tab brings its home page")
+
+        let named = try await store.openTab(url: URL(string: "https://example.com/inbox")!, title: "Inbox (3)", in: home.id)
+        try await store.renameTab(id: named.id, to: "Mail")
+        #expect(try await favorites.add(fromTab: named.id).title == "Mail", "A tab's own name (#80) becomes the favorite's")
     }
 
     @Test func favoritesReorderMoveToPinnedAndGo() async throws {

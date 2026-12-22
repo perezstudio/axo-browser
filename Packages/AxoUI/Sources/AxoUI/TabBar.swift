@@ -53,6 +53,8 @@ struct TabBar: View {
         HStack(spacing: 6) {
             WindowControls()
                 .frame(width: WindowControls.size.width, height: WindowControls.size.height)
+                // The Library draws its own at the window's edge while this bar is out of the way.
+                .modifier(LibrarySidebarFade(library: model.library))
                 .padding(.leading, isFloating ? 0 : 8)
                 .padding(.trailing, 8)
             FavoritesGroup(model: model, favorites: rows?.favorites ?? [])
@@ -109,17 +111,19 @@ private struct FavoritesGroup: View {
             ForEach(favorites) { favorite in
                 let title = BrowserModel.title(of: favorite)
                 let isSelected = model.selectedTabID == favorite.id
-                Button { model.select(favorite.id) } label: {
+                Button {
+                    model.clickFavorite(favorite.id, clickCount: SidebarClick.count(of: NSApp.currentEvent))
+                } label: {
                     TabIcon(image: model.favicon(for: favorite.tab(in: model.space?.id ?? favorite.id)))
                         .frame(width: 28, height: 24)
-                        .background(isSelected ? AnyShapeStyle(.primary.opacity(0.14)) : AnyShapeStyle(.clear),
-                                    in: .rect(cornerRadius: 6))
+                        .background { if isSelected { ActiveSurface(shape: RoundedRectangle(cornerRadius: 6)) } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .help(title)
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityAction(named: "Go to Favorite Page") { model.goToFavoriteHome(favorite.id) }
                 .accessibilityAction(named: "Move Left") { Task { await model.moveFavorite(favorite.id, by: -1) } }
                 .accessibilityAction(named: "Move Right") { Task { await model.moveFavorite(favorite.id, by: 1) } }
                 .contextMenu {
@@ -158,7 +162,7 @@ private struct SpaceMenu: View {
             .labelsHidden()
             Divider()
             Button("New Space…") { model.isCreatingSpace = true }
-            Button("Show Archived Tabs") { model.isShowingArchive = true }
+            Button("Show History") { model.showLibrary(.history) }
         } label: {
             Text(model.space?.name ?? "Space")
                 .font(.system(size: 12.5, weight: .bold))
@@ -184,7 +188,7 @@ private struct PinnedGroup: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Label("Pinned", systemImage: "pin")
+            Label("Pinned", axoSymbol: "pin")
                 .font(.system(size: 12.5, weight: .bold))
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 6)
@@ -216,7 +220,7 @@ private struct FolderChip: View {
         Menu {
             FolderMenuItems(model: model, children: children)
         } label: {
-            Label(folder.name, systemImage: "folder")
+            Label(folder.name, axoSymbol: "folder")
                 .font(.system(size: 12.5, weight: .bold))
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
@@ -259,7 +263,7 @@ private struct FolderMenuItems: View {
                     Label {
                         Text(TabRow.displayTitle(for: tab))
                     } icon: {
-                        if let favicon = model.favicon(for: tab) { Image(platformImage: favicon) } else { Image(systemName: "globe") }
+                        if let favicon = model.favicon(for: tab) { Image(platformImage: favicon) } else { Image(axoSymbol: "globe") }
                     }
                 }
             case .folder(let folder, let grandchildren):
@@ -312,7 +316,7 @@ private struct ScrollingTabs: View {
                         // focus back from the command bar's field, which then took no typing.
                         Task { @MainActor in model.beginNewTab() }
                     } label: {
-                        Image(systemName: "plus")
+                        Image(axoSymbol: "plus")
                             .frame(width: 30, height: 30)
                             .contentShape(.rect)
                     }
@@ -360,8 +364,8 @@ private struct ScrollingTabs: View {
     }
 }
 
-/// One tab on the bar: its icon (a split's icons side by side) and title, raised when selected,
-/// with a close button under the pointer and the sidebar row's context menu.
+/// One tab on the bar: its icon (a split's icons side by side) and title, on ``ActiveSurface`` when
+/// selected, with a close button under the pointer and the sidebar row's context menu.
 private struct TopTab: View {
     enum Style { case regular, inGroup }
 
@@ -507,6 +511,7 @@ private struct TopTab: View {
                 }
             }
             .padding(.trailing, 5)
+            .environment(\.isOnActiveSurface, isSelected)
     }
 
     /// The tab's pages: a split's panes, or the tab.
@@ -542,8 +547,8 @@ private struct TopTab: View {
     private var background: some View {
         let shape = RoundedRectangle(cornerRadius: style == .regular ? 8 : 6)
         if isSelected {
-            // Raised, as the board's selected tab: the page's surface with a small shadow.
-            shape.fill(.background).shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+            // White or dark, as the sidebar's.
+            ActiveSurface(shape: shape)
         } else if style == .regular {
             shape.fill(.primary.opacity(0.1))
                 .overlay { shape.strokeBorder(.primary.opacity(0.26), lineWidth: 0.5) }
@@ -564,13 +569,9 @@ private struct TabIcon: View {
     var body: some View {
         Group {
             if let image {
-                Image(platformImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 15, height: 15)
-                    .clipShape(.rect(cornerRadius: 4))
+                SiteIcon(image: image, side: 15, cornerRadius: 4)
             } else {
-                Image(systemName: "globe")
+                Image(axoSymbol: "globe")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }

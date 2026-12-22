@@ -30,6 +30,21 @@ struct SpaceThemeModelTests {
         #expect(try await store.spaces().first?.theme == nil, "Nothing is saved while editing")
     }
 
+    /// The sidebar's icons and dots go by the theme first, the draft while editing, then by the
+    /// palette color.
+    @Test func theSidebarsColorFollowsTheThemeThenThePalette() async throws {
+        var home = try #require(model.space)
+        let environment = EnvironmentValues()
+        home.color = nil
+        #expect(model.sidebarColor(of: home, in: environment) == nil, "No color of its own")
+        home.color = SpaceColor.pink.rawValue
+        #expect(model.sidebarColor(of: home, in: environment) == ThemeColor(red: 1, green: 0.62, blue: 0.76))
+        model.beginEditingTheme(for: home.id, in: .sidebar)
+        model.previewTheme(ocean)
+        #expect(model.sidebarColor(of: home, in: environment) == ocean.colors[0], "The draft's")
+        await model.finishEditingTheme(save: false)
+    }
+
     @Test func cancelRestoresTheOldTheme() async throws {
         let home = try #require(model.space)
         await model.setSpaceTheme(home.id, theme: sky)

@@ -33,6 +33,12 @@ public enum PinnedNode: Identifiable, Hashable {
         }
     }
 
+    /// The tabs a collapsed folder (or a Space hiding its pinned tabs) keeps in sight, in order
+    /// and at any depth: those `stays` says are active or loaded.
+    static func keptTabs(in tree: [PinnedNode], where stays: (AxoCore.Tab) -> Bool) -> [AxoCore.Tab] {
+        allTabs(in: tree).filter(stays)
+    }
+
     /// Builds the tree: at each level, folders and pinned tabs ordered by sort key (ties by ID).
     static func tree(folders: [Folder], pinnedTabs: [AxoCore.Tab]) -> [PinnedNode] {
         let foldersByParent = Dictionary(grouping: folders, by: \.parentID)
@@ -108,6 +114,9 @@ public enum NamingRequest: Identifiable, Hashable {
     case newFolder(parent: Folder.ID?, moving: PinnedItem?)
     /// A new name for a folder.
     case renameFolder(Folder)
+    /// A name of its own for a tab (#80), by its ID, so asking again while the sheet is open
+    /// keeps it.
+    case renameTab(Tab.ID)
 
     public var id: Self { self }
 }

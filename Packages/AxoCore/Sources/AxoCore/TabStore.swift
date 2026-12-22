@@ -12,6 +12,31 @@ public enum TabPosition: Hashable, Sendable {
     case after(Tab.ID)
 }
 
+/// Where a tab goes in any Space (``TabStore/placeTab(id:at:acrossProfiles:)``): a section, for a
+/// pinned tab a folder, and a place in it.
+public struct TabPlace: Hashable, Sendable {
+    /// A place among the rows of one level.
+    public enum Position: Hashable, Sendable {
+        case start
+        case end
+        /// Directly after this tab's row (its whole split) or folder.
+        case after(PinnedItem)
+    }
+
+    public var spaceID: Space.ID
+    public var isPinned: Bool
+    /// The folder it goes in, for a pinned place.
+    public var folderID: Folder.ID?
+    public var position: Position
+
+    public init(spaceID: Space.ID, isPinned: Bool, folderID: Folder.ID? = nil, position: Position = .end) {
+        self.spaceID = spaceID
+        self.isPinned = isPinned
+        self.folderID = folderID
+        self.position = position
+    }
+}
+
 /// Errors thrown by ``TabStore``.
 public enum TabStoreError: Error, Equatable {
     /// No tab with this ID exists.
@@ -383,6 +408,18 @@ public final class TabStore: Sendable {
         }
     }
 
+    /// Gives a tab its own name (#80), shown in place of its page's title, or with `nil` (or a
+    /// blank name, or the page's own title) resets it to the page's. Names are cleaned as
+    /// ``Tab/customTitle(from:pageTitle:)`` says. Only the name is written, so a page reporting its
+    /// title meanwhile isn't undone.
+    public func renameTab(id: Tab.ID, to name: String?) async throws {
+        try await database.writer.write { db in
+            guard let tab = try Tab.fetchOne(db, id: id) else { throw TabStoreError.tabNotFound(id) }
+            let customTitle = Tab.customTitle(from: name, pageTitle: tab.title)
+            _ = try Tab.filter(id: id).updateAll(db, Column("customTitle").set(to: customTitle))
+        }
+    }
+
     /// Deletes a tab for good. Closing a tab in the sidebar archives it instead; see
     /// ``archiveTab(id:at:)``.
     ///
@@ -475,6 +512,70 @@ public final class TabStore: Sendable {
         }
     }
 
+    /// Puts a tab at a place in any Space, pinning or unpinning it as the place says (the
+    /// Library's board). In its own Space its split comes along; moving to another, it leaves it.
+    /// A place whose folder or anchor is gone meanwhile means the end of the section.
+    ///
+    /// - Parameter acrossProfiles: As for ``moveTab(id:toSpace:acrossProfiles:)``.
+    /// - Throws: As ``moveTab(id:toSpace:acrossProfiles:)``; an archived tab counts as not found.
+    public func placeTab(id: Tab.ID, at place: TabPlace, acrossProfiles: Bool = false) async throws {
+        try await database.writer.write { db in
+            guard var tab = try Tab.fetchOne(db, id: id), tab.archivedAt == nil else { throw TabStoreError.tabNotFound(id) }
+            guard let target = try Space.fetchOne(db, id: place.spaceID) else { throw TabStoreError.spaceNotFound(place.spaceID) }
+            if tab.spaceID != target.id {
+                guard let source = try Space.fetchOne(db, id: tab.spaceID), acrossProfiles || source.profileID == target.profileID else {
+                    throw TabStoreError.spaceOfAnotherProfile(target.id)
+                }
+                try Self.leaveSplit(id, db)
+                tab = try Tab.fetchOne(db, id: id) ?? tab
+            }
+            let folder = try place.isPinned ? place.folderID.flatMap { try Folder.fetchOne(db, id: $0) } : nil
+            let level = folder?.spaceID == target.id ? folder?.id : nil
+            let keys: [String] = if place.isPinned {
+                try Self.pinnedLevelKeys(in: target.id, parent: level, excluding: .tab(id), db)
+            } else {
+                try String.fetchAll(db, Tab.filter(Tab.Columns.spaceID == target.id).filter(Tab.Columns.isPinned == false)
+                    .filter(Tab.Columns.id != id).select(Tab.Columns.sortKey).order(Tab.Columns.sortKey))
+            }
+            switch place.position {
+            case .start:
+                tab.sortKey = try SortKey.between(nil, keys.first)
+            case .end:
+                tab.sortKey = try SortKey.between(keys.last, nil)
+            case .after(let anchor):
+                if let key = try Self.rowEndKey(of: anchor, in: target.id, pinned: place.isPinned, folder: level, excluding: id, db) {
+                    tab.sortKey = try Self.key(after: key, among: keys)
+                } else {
+                    tab.sortKey = try SortKey.between(keys.last, nil)
+                }
+            }
+            if tab.isPinned != place.isPinned {
+                tab.isPinned = place.isPinned
+                tab.homeURL = place.isPinned ? tab.url : nil
+            }
+            tab.spaceID = target.id
+            tab.folderID = level
+            try tab.update(db)
+            try Self.alignSplit(containing: id, db)
+        }
+    }
+
+    /// The sort key a row ends at, for placing something after it: its own, or its split's last
+    /// tab's. `nil` if it isn't in that section.
+    private static func rowEndKey(of item: PinnedItem, in spaceID: Space.ID, pinned: Bool, folder: Folder.ID?,
+                                  excluding id: Tab.ID, _ db: Database) throws -> String? {
+        switch item {
+        case .folder(let folderID):
+            guard pinned, let anchor = try Folder.fetchOne(db, id: folderID), anchor.spaceID == spaceID, anchor.parentID == folder else { return nil }
+            return anchor.sortKey
+        case .tab(let tabID):
+            guard tabID != id, let anchor = try Tab.fetchOne(db, id: tabID), anchor.archivedAt == nil,
+                  anchor.spaceID == spaceID, anchor.isPinned == pinned, anchor.folderID == folder else { return nil }
+            guard let splitID = anchor.splitID else { return anchor.sortKey }
+            return try members(of: splitID, db).filter { $0.id != id }.map(\.sortKey).max() ?? anchor.sortKey
+        }
+    }
+
     /// Puts a tab moved to another Space back where it was (Undo of a move, #78): in `spaceID`,
     /// at `sortKey`, inside `folderID` when it's still pinned and that folder is still in the
     /// Space (otherwise at the top level). Only a tab still in `fromSpaceID` moves, so an Undo
@@ -482,9 +583,12 @@ public final class TabStore: Sendable {
     /// A tab pinned or unpinned meanwhile goes to the end of its section, and one whose old key
     /// another row took meanwhile goes just after that row, so no two rows share a key.
     /// `acrossProfiles` allows a return from another profile's Space, as for ``moveTab(id:toSpace:acrossProfiles:)``.
+    /// `leftPinned` is whether the move left it pinned, if the move changed that: still so, it's
+    /// pinned or not as before again, with `homeURL`.
     @discardableResult
     public func returnTab(id: Tab.ID, from fromSpaceID: Space.ID, to spaceID: Space.ID, folder folderID: Folder.ID?,
-                          sortKey: String, wasPinned: Bool, acrossProfiles: Bool = false) async throws -> Bool {
+                          sortKey: String, wasPinned: Bool, leftPinned: Bool? = nil, homeURL: URL? = nil,
+                          acrossProfiles: Bool = false) async throws -> Bool {
         try await database.writer.write { db in
             guard var tab = try Tab.fetchOne(db, id: id), tab.spaceID == fromSpaceID, tab.archivedAt == nil,
                   let target = try Space.fetchOne(db, id: spaceID),
@@ -493,6 +597,10 @@ public final class TabStore: Sendable {
             }
             try Self.leaveSplit(id, db)
             tab = try Tab.fetchOne(db, id: id) ?? tab
+            if let leftPinned, leftPinned != wasPinned, tab.isPinned == leftPinned {
+                tab.isPinned = wasPinned
+                tab.homeURL = wasPinned ? homeURL ?? tab.url : nil
+            }
             let folder = try folderID.flatMap { try Folder.fetchOne(db, id: $0) }
             let level = tab.isPinned && folder?.spaceID == spaceID ? folder?.id : nil
             let keys: [String] = if tab.isPinned {

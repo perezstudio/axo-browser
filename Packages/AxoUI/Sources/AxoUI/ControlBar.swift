@@ -34,8 +34,8 @@ struct ControlBar: View {
     /// Whether the address field has focus, for the focus ring around its capsule.
     @State private var isAddressFocused = false
 
-    /// As tall as the title bar's area it sits in, so its 36 pt buttons are centered with the
-    /// window's controls, 26 pt down.
+    /// As tall as the title bar's area. Inside the page card, which starts 8 pt down, its 36 pt
+    /// buttons are centered 34 pt down, 8 pt below the window's controls (kept as is, December 2026).
     static let height: CGFloat = SidebarTopRow.height
     /// The widest the address gets.
     static let addressMaxWidth: CGFloat = 640
@@ -46,18 +46,20 @@ struct ControlBar: View {
                 if showsWindowControls || isSidebarHidden {
                     WindowControls()
                         .frame(width: WindowControls.size.width, height: WindowControls.size.height)
+                        // The Library draws its own at the window's edge while this bar is out of the way.
+                        .modifier(LibrarySidebarFade(library: model.library))
                         .padding(.leading, WindowControls.leading - Self.horizontalPadding)
                         .padding(.trailing, 6)
                 }
                 if isSidebarHidden {
-                    Button("Show Sidebar", systemImage: "sidebar.left", action: showSidebar)
+                    Button("Show Sidebar", axoSymbol: "sidebar.left", action: showSidebar)
                         .modifier(SidebarGlassButtonStyle())
                         .help("Show Sidebar")
                         .accessibilityIdentifier("showSidebarButton")
                 }
                 if let tabBar {
                     let title = tabBar.isHidden ? "Keep Tab Bar Shown" : "Hide Tab Bar"
-                    Button(title, systemImage: "rectangle.topthird.inset.filled", action: tabBar.toggle)
+                    Button(title, axoSymbol: "rectangle.topthird.inset.filled", action: tabBar.toggle)
                         .modifier(SidebarGlassButtonStyle())
                         .help(title)
                         .accessibilityIdentifier("tabBarToggleButton")
@@ -144,7 +146,7 @@ struct ControlBar: View {
                     .frame(width: 28, height: 28)
                     .contentShape(.rect)
             }
-            if !model.pool.downloads.items.isEmpty || model.isShowingDownloads {
+            if model.pool.downloads.items.contains(where: { !$0.isFromEarlierLaunch }) || model.isShowingDownloads {
                 DownloadsButton(model: model)
                     .modifier(SidebarGlassButtonStyle())
             }

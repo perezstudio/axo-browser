@@ -11,7 +11,7 @@ struct MigrationTests {
             #expect(try db.tableExists("space"))
             #expect(try db.tableExists("tab"))
             let tabColumns = try db.columns(in: "tab").map(\.name)
-            #expect(tabColumns == ["id", "spaceID", "url", "title", "sortKey", "isPinned", "archivedAt", "homeURL", "lastActiveAt", "folderID", "splitID", "splitSortKey"])
+            #expect(tabColumns == ["id", "spaceID", "url", "title", "sortKey", "isPinned", "archivedAt", "homeURL", "lastActiveAt", "folderID", "splitID", "splitSortKey", "customTitle"])
         }
     }
 
@@ -552,6 +552,84 @@ struct MigrationTests {
             try db.execute(sql: "INSERT INTO favicon (host, data, updatedAt) VALUES ('example.com', x'01', CURRENT_TIMESTAMP)")
             try db.execute(sql: "DELETE FROM profile")
             #expect(try icons() == ["example.com"], "Deleting a profile, and its Spaces, deletes their tabs' and favorites' icons, and only those")
+        }
+    }
+
+    @Test func v21DownloadsDontSync() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v20-search-engines")
+        #expect(try queue.read { try $0.tableExists("download") } == false)
+        try AppDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            let profileID = UUID()
+            try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Personal')", arguments: [profileID])
+            try db.execute(sql: "DELETE FROM syncChange")
+            try db.execute(sql: "INSERT INTO download (id, profileID, filename, state, startedAt) VALUES (?, ?, 'a.zip', 'finished', CURRENT_TIMESTAMP)", arguments: [UUID(), profileID])
+            try db.execute(sql: "DELETE FROM download")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "They stay on this device")
+        }
+    }
+
+    /// Earlier visits get their Space only where there's no doubt: a profile with one Space.
+    @Test func v22GivesEarlierVisitsTheirProfilesOnlySpace() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v21-downloads")
+        let one = UUID(), two = UUID(), only = UUID()
+        try queue.write { db in
+            for profile in [one, two] { try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'P')", arguments: [profile]) }
+            for (id, profile) in [(only, one), (UUID(), two), (UUID(), two)] {
+                try db.execute(sql: "INSERT INTO space (id, profileID, name, sortKey) VALUES (?, ?, 'S', 'a0')", arguments: [id, profile])
+            }
+            for (profile, url, visits) in [(one, "https://a.com", 2), (one, "https://typed.com", 0), (two, "https://b.com", 1)] {
+                try db.execute(sql: "INSERT INTO historyItem (profileID, url, title, visitCount, lastVisitedAt) VALUES (?, ?, '', ?, '2026-12-01 10:00:00.000')",
+                               arguments: [profile, url, visits])
+            }
+            try db.execute(sql: "DELETE FROM syncChange")
+        }
+        try AppDatabase.migrator.migrate(queue)
+        try queue.read { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT url, spaceID, visitedAt = lastVisitedAt AS same FROM historyVisit JOIN historyItem ON historyItem.id = historyItemID")
+            #expect(rows.count == 1)
+            #expect(rows.first?["url"] == "https://a.com" && rows.first?["spaceID"] == only && rows.first?["same"] == true)
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM historyItem") == 3, "Nothing is lost")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "History stays on this device")
+        }
+    }
+
+    /// A tab's own name (#80): any tab can have one, and a pinned tab's syncs.
+    @Test func v23TabNamesSyncForPinnedTabs() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v22-history-spaces")
+        let profileID = UUID(), spaceID = UUID(), pinned = UUID(), unpinned = UUID()
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Default')", arguments: [profileID])
+            try db.execute(sql: "INSERT INTO space (id, profileID, name, sortKey) VALUES (?, ?, 'Home', 'a0')", arguments: [spaceID, profileID])
+            try db.execute(sql: "INSERT INTO tab (id, spaceID, url, title, sortKey, isPinned, homeURL) VALUES (?, ?, 'https://a.com', 'A', 'a0', 1, 'https://a.com')",
+                           arguments: [pinned, spaceID])
+            try db.execute(sql: "INSERT INTO tab (id, spaceID, url, title, sortKey) VALUES (?, ?, 'https://b.com', 'B', 'a1')", arguments: [unpinned, spaceID])
+            try db.execute(sql: "DELETE FROM syncChange")
+        }
+        try AppDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            #expect(try String.fetchAll(db, sql: "SELECT title FROM tab ORDER BY sortKey") == ["A", "B"], "Titles are kept")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tab WHERE customTitle IS NOT NULL") == 0, "Tabs start with their pages' titles")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "Adding the column changes nothing to sync")
+
+            try db.execute(sql: "UPDATE tab SET customTitle = 'Mail' WHERE id = ?", arguments: [pinned])
+            #expect(try String.fetchAll(db, sql: "SELECT recordType FROM syncChange") == ["Tab"], "A pinned tab's name syncs")
+            try db.execute(sql: "DELETE FROM syncChange")
+            try db.execute(sql: "UPDATE tab SET customTitle = 'Mail' WHERE id = ?", arguments: [pinned])
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "Unchanged writes aren't changes")
+            try db.execute(sql: "UPDATE tab SET customTitle = NULL WHERE id = ?", arguments: [pinned])
+            #expect(try String.fetchAll(db, sql: "SELECT recordType FROM syncChange") == ["Tab"], "Resetting it is a change")
+            try db.execute(sql: "DELETE FROM syncChange")
+            try db.execute(sql: "UPDATE tab SET title = 'Inbox (3)' WHERE id = ?", arguments: [pinned])
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "The page's own title still isn't a change")
+            try db.execute(sql: "UPDATE tab SET sortKey = 'a2' WHERE id = ?", arguments: [pinned])
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 1, "The older columns still count")
+            try db.execute(sql: "DELETE FROM syncChange")
+            try db.execute(sql: "UPDATE tab SET customTitle = 'Docs' WHERE id = ?", arguments: [unpinned])
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "Unpinned tabs don't sync")
         }
     }
 }

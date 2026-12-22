@@ -98,15 +98,16 @@ extension BrowserModel {
     private func tabPreviewPage(for id: AxoCore.Tab.ID) -> TabPreview.Page? {
         guard let tab = tabs.first(where: { $0.id == id }) else { return nil }
         let state = pool.state(for: id)
-        let title = state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? TabRow.displayTitle(for: tab)
+        // The tab's own name (#80) when it has one, as its row shows, live or not.
+        let title = tab.customTitle ?? state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? TabRow.pageTitle(for: tab)
         let expectsPicture = pool.isHibernated(id) ? pool.snapshot(for: id) != nil : pool.liveTabIDs.contains(id)
         return TabPreview.Page(id: id, title: title, url: state?.url ?? tab.url,
                                pinnedPageNote: TabRow.pinnedPageNote(for: tab), expectsPicture: expectsPicture)
     }
 }
 
-/// The card's address: the site's host stressed, on a line of its own cut at the start like the
-/// address pill's, so a long lookalike host (`www.bank.example.attacker.example`) keeps its real
+/// The card's address: the site's host stressed, on a line of its own cut at the start (the
+/// address pill's is cut at its end), so a long lookalike host (`www.bank.example.attacker.example`) keeps its real
 /// domain in view; the rest of the address below it. A page with no host (a `data:` page holds a
 /// whole file) shows the start of its address.
 enum TabPreviewAddress {

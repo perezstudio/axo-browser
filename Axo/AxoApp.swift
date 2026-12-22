@@ -106,6 +106,11 @@ struct AxoApp: App {
                     // Ends the shown page's web content process, as a crash would, for the
                     // crashed page's UI test (#75). WebKit only: UI testing mode never uses
                     // Chromium, whose crashes the engine's scripts/test_page_problems.sh checks.
+                    // Opens the ⌃⇥ switcher as if ⌃ stayed down (#101): XCUITest's held keys
+                    // never reach the app as ⌃ going down or up, so its ⌃⇥ always switches at once.
+                    Button("Hold the Recent Tab Switcher Open") {
+                        model.openRecentTabSwitcherHeld()
+                    }
                     Button("End the Page’s Process") {
                         guard let id = model.shownTab?.id, let webView = model.pool.liveWebView(for: id) else { return }
                         WebContentProcess.end(for: webView)
@@ -367,6 +372,7 @@ enum AppEnvironment {
         do {
             let store = isTestRun ? try TabStore.makeInMemory() : try TabStore.openOnDisk(at: databaseURL)
             self.store = store
+            pool.downloads.remember(in: store.downloads)
             // WebKit's extensions (WKWebExtension) run only in test runs, which use WebKit. On
             // Chromium, ChromiumExtensionBridge connects the engine's own extensions.
             let manager = chromium == nil ? startExtensions(store: store, pool: pool) : nil
@@ -443,12 +449,6 @@ struct SystemDefaultBrowser: DefaultBrowserSetting {
     func makeDefault() async throws {
         try await browser.makeDefault()
     }
-}
-
-/// Registers the App Intents defined in AxoIntegration (Focus filters, Shortcuts actions) with
-/// the app.
-struct AxoAppIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [AxoIntegrationIntents.self] }
 }
 
 /// Phrases for Siri and Spotlight. Every action is also in the Shortcuts app.

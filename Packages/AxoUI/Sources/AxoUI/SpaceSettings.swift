@@ -17,40 +17,41 @@ struct SpaceSettings: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: $selection) {
-                    ForEach(model.spaces) { space in
-                        SpaceLabel(space: space)
-                            .tag(space.id)
-                    }
-                    .onMove { source, destination in
-                        move(from: source, to: destination)
-                    }
+            List(selection: $selection) {
+                ForEach(model.spaces) { space in
+                    SettingsListRow(isSelected: space.id == selection) { SpaceLabel(space: space) }
+                        .tag(space.id)
                 }
-                .accessibilityLabel("Spaces")
-                .accessibilityIdentifier("spaceList")
-                Divider()
-                HStack(spacing: 0) {
-                    Button("Add Space", systemImage: "plus") { isAdding = true }
-                        .accessibilityIdentifier("addSpaceButton")
-                    Button("Delete Space", systemImage: "minus") { spaceToDelete = selected }
-                        .disabled(selected == nil || model.spaces.count < 2)
-                        .accessibilityIdentifier("deleteSpaceButton")
-                    Spacer()
+                .onMove { source, destination in
+                    move(from: source, to: destination)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .padding(6)
             }
+            .accessibilityLabel("Spaces")
+            .accessibilityIdentifier("spaceList")
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background { ListHighlightRemover().accessibilityHidden(true) }
             .frame(width: 180)
-            Divider()
             if let space = selected {
                 SpaceDetail(model: model, space: space)
                     .id(space.id)
             } else {
-                ContentUnavailableView("No Space Selected", systemImage: "square.stack", description: Text("Choose a Space to see its settings."))
+                ContentUnavailableView {
+                    Label("No Space Selected", axoSymbol: "square.stack")
+                } description: {
+                    Text("Choose a Space to see its settings.")
+                }
             }
         }
+        .modifier(SettingsHeader(pane: .spaces) {
+            Button("Add Space", axoSymbol: "plus") { isAdding = true }
+                .help("Add Space")
+                .accessibilityIdentifier("addSpaceButton")
+            Button("Delete Space", axoSymbol: "minus") { spaceToDelete = selected }
+                .help("Delete Space")
+                .disabled(selected == nil || model.spaces.count < 2)
+                .accessibilityIdentifier("deleteSpaceButton")
+        })
         .onAppear { if selection == nil { selection = model.space?.id } }
         // A Space added here becomes the window's Space; show its settings.
         .onChange(of: model.space?.id) { selection = model.space?.id }
@@ -91,7 +92,7 @@ private struct SpaceLabel: View {
             Text(space.name)
         } icon: {
             if let icon = space.icon {
-                Image(systemName: icon)
+                Image(axoSymbol: icon)
                     .foregroundStyle(space.markerColor ?? .accentColor)
             } else {
                 Circle()
@@ -162,7 +163,7 @@ private struct SpaceDetail: View {
             } header: {
                 Text("Theme")
             } footer: {
-                Text("The theme colors the window behind the sidebar while this Space is shown.")
+                Text("The theme colors Axo's windows while this Space is shown.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -170,7 +171,7 @@ private struct SpaceDetail: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .sheet(isPresented: Binding(
             get: { model.themeEditing.map { $0.isOpen && $0.placement == .settings && $0.spaceID == space.id } ?? false },
             set: { if !$0, model.themeEditing?.placement == .settings { model.closeThemeEditor(save: false) } }
@@ -192,7 +193,9 @@ private struct ColorSwatches: View {
     let choose: (SpaceColor?) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        // As many as fit a row: in one row they were wider than a narrow window's pane, which
+        // pushed the window's sidebar off its edge.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 24, maximum: 24), spacing: 8)], alignment: .leading, spacing: 8) {
             swatch(nil, title: "None", fill: AnyShapeStyle(.quaternary))
             ForEach(SpaceColor.allCases) { color in
                 swatch(color, title: color.title, fill: AnyShapeStyle(color.color))
@@ -228,10 +231,10 @@ private struct IconGrid: View {
     let choose: (String?) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 6), count: 9), alignment: .leading, spacing: 6) {
-            cell(nil, title: "None") { Image(systemName: "nosign") }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 30, maximum: 30), spacing: 6)], alignment: .leading, spacing: 6) {
+            cell(nil, title: "None") { Image(axoSymbol: "nosign") }
             ForEach(SpaceIcon.all, id: \.symbol) { icon in
-                cell(icon.symbol, title: icon.title) { Image(systemName: icon.symbol) }
+                cell(icon.symbol, title: icon.title) { Image(axoSymbol: icon.symbol) }
             }
         }
         .accessibilityElement(children: .contain)

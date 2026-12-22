@@ -397,7 +397,7 @@ Features beyond the milestones above, each a GitHub issue with its approach and 
   - [x] [#42](https://github.com/perezstudio/axo-browser/issues/42) Snapshot pages when they're hidden rather than when they hibernate (with Chromium's snapshots).
   - [ ] [#116](https://github.com/perezstudio/axo-browser/issues/116) A Tab Lifecycle window in the developer tools (after #100).
 - Tabs and navigation:
-  - [ ] [#101](https://github.com/perezstudio/axo-browser/issues/101) ⌃⇥ switches to recently used tabs.
+  - [x] [#101](https://github.com/perezstudio/axo-browser/issues/101) ⌃⇥ switches to recently used tabs.
   - [ ] [#112](https://github.com/perezstudio/axo-browser/issues/112) History menus on Back and Forward.
   - [ ] [#102](https://github.com/perezstudio/axo-browser/issues/102) Unread badges on favorites and pinned tabs, from page titles.
   - [ ] [#108](https://github.com/perezstudio/axo-browser/issues/108) Short tab titles, made on device.
@@ -424,7 +424,7 @@ Features beyond the milestones above, each a GitHub issue with its approach and 
   - [ ] [#106](https://github.com/perezstudio/axo-browser/issues/106) A global shortcut that opens a new mini window from any app.
 - Organization:
   - [ ] [#111](https://github.com/perezstudio/axo-browser/issues/111) Folders that follow a feed (RSS, Atom, JSON Feed).
-  - [ ] [#118](https://github.com/perezstudio/axo-browser/issues/118) Undo and Redo for sidebar and organization changes.
+  - [x] [#118](https://github.com/perezstudio/axo-browser/issues/118) Undo and Redo for sidebar and organization changes.
   - [ ] [#119](https://github.com/perezstudio/axo-browser/issues/119) Database backups, and restoring from them when the database is damaged.
 - Developer practices:
   - [ ] [#124](https://github.com/perezstudio/axo-browser/issues/124) A debug check that every live page belongs to a tab, favorite, Peek, or mini window.

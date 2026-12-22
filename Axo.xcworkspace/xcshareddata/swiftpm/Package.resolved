@@ -1,5 +1,5 @@
 {
-  "originHash" : "e92c157cf2aed3a16643d45e271dcbd09b060dc8a4c2af0a393d4d5eae854060",
+  "originHash" : "b1a2c8ecd56ad94e83a5bf6078a16a58a39bdbea2a93f2a37033601a49b0a039",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "540dc48e86af2972b4f1815616aa1ed8ac97845a",
         "version" : "0.11.0"
+      }
+    },
+    {
+      "identity" : "opal-icons",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Perez-Studio/opal-icons",
+      "state" : {
+        "revision" : "d98a5f60026695cfa3964015dad84fc23cf231d0",
+        "version" : "0.0.1"
       }
     },
     {
