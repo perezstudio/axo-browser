@@ -207,9 +207,11 @@ private struct FavoriteTile: View {
         .opacity(isDragged ? 0 : 1)
         // At once: the picture under the pointer covers it on the way out and back.
         .transaction(value: isDragged) { $0.animation = nil }
-        // Its bare ID as text, which the sections, folders, and the Space's name take too.
+        // Its ID as text (`favorite:<id>`), which the sections, folders, and the Space's name
+        // take too, and its page's address for other apps (#78), read when the drag starts.
         .onDrag {
-            NSItemProvider(object: favorite.id.uuidString as NSString)
+            SidebarDragPayload.provider(for: SidebarDragPayload.text(forFavorite: favorite.id),
+                                        address: model.dragAddress(forFavorite: favorite))
         } preview: {
             FavoriteDragPreview(model: model, favorite: favorite, session: session, tone: tone)
                 .environment(\.colorScheme, colorScheme)

@@ -67,13 +67,13 @@ final class FavoritesDragSession {
     /// before it comes back, so one dropped in the list doesn't flash back first.
     static let returnDelay = Duration.milliseconds(250)
 
-    /// What a drag's text stands for here: a favorite (its bare ID), or a tab's row that can
+    /// What a drag's text stands for here: a favorite (`favorite:<id>`), or a tab's row that can
     /// become one (not one of a split's). Nil for anything else.
     static func dragged(_ text: String, in model: BrowserModel) -> UUID? {
         if case .tab(let id)? = SidebarDragPayload.item(from: text) {
             return model.tabs.contains { $0.id == id } && model.split(of: id) == nil ? id : nil
         }
-        return UUID(uuidString: text).flatMap { model.isFavorite($0) ? $0 : nil }
+        return SidebarDragPayload.favorite(from: text).flatMap { model.isFavorite($0) ? $0 : nil }
     }
 
     /// Opens the gap where `point` is, in the grid's coordinates from its top left. Answers

@@ -409,11 +409,14 @@ public struct BrowserWindow: View {
         HStack(spacing: 0) {
             content
                 // A sidebar row dropped on the page's left or right third makes a split (#78).
-                // Other drags pass through to the page, which keeps its own text and file drops.
-                .overlay { if model.selectedTab != nil { PageSplitDrop(model: model) } }
+                // The catcher takes only drags from the sidebar and Favorites; the page keeps its
+                // own text, link, and file drops.
+                .overlay { if model.catchesSidebarDragsOnPage { PageSplitDrop(model: model) } }
             if let panel = model.extensionSidePanel {
                 Divider()
                 ExtensionSidePanelView(model: model, panel: panel)
+                    // A sidebar row dropped on the panel does nothing, rather than load there (#78).
+                    .overlay { PageSplitDrop(model: model, makesSplits: false) }
             }
         }
         // The column's whole height, also for the empty state (No Tab Open), which is only as tall
@@ -471,6 +474,8 @@ public struct BrowserWindow: View {
             .overlay {
                 if let peek = model.peek, let space = model.space {
                     PeekOverlay(model: model, peek: peek, profileID: space.profileID)
+                        // A sidebar row dropped on Peek does nothing, rather than load there (#78).
+                        .overlay { PageSplitDrop(model: model, makesSplits: false) }
                 }
             }
             // Notices for actions with no other visible result, at the page's bottom.

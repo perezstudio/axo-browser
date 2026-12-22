@@ -96,6 +96,8 @@ struct FavoritesDragSessionTests {
 
     @Test func aTabDropsIntoTheGap() async throws {
         let ids = try await addFavorites(2)
+        #expect(FavoritesDragSession.dragged(SidebarDragPayload.text(forFavorite: ids[0]), in: model) == ids[0])
+        #expect(FavoritesDragSession.dragged(ids[0].uuidString, in: model) == nil, "A bare ID is any text")
         let tab = try await openTab("tab")
         #expect(FavoritesDragSession.dragged(SidebarDragPayload.text(for: .tab(tab)), in: model) == tab)
         session.move(tab, to: middle(of: 1, count: 3), in: model)
@@ -150,6 +152,8 @@ struct FavoritesDragSessionTests {
         #expect(FavoritesDragSession.dragged("tab:\(UUID())", in: model) == nil)
         #expect(FavoritesDragSession.dragged("folder:\(UUID())", in: model) == nil)
         #expect(FavoritesDragSession.dragged(UUID().uuidString, in: model) == nil)
+        #expect(FavoritesDragSession.dragged(SidebarDragPayload.text(forFavorite: UUID()), in: model) == nil,
+                "A favorite that's gone")
         #expect(FavoritesDragSession.dragged("some text", in: model) == nil)
     }
 

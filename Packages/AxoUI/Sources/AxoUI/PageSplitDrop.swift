@@ -26,11 +26,14 @@ import SwiftUI
 /// so the page keeps its clicks and its hovered links.
 struct PageSplitDrop: View {
     let model: BrowserModel
+    /// Whether a row dropped at the edges makes a split. Over Peek and an extension's side panel
+    /// it doesn't: the catcher there only keeps sidebar drags from loading as their address.
+    var makesSplits = true
     @State private var side: PageSplitDropSide?
 
     var body: some View {
         ZStack {
-            DropCatcher(model: model, side: $side)
+            DropCatcher(model: model, makesSplits: makesSplits, side: $side)
             if let side {
                 // Where the dropped tab will show: the half it takes.
                 GeometryReader { proxy in
@@ -52,16 +55,16 @@ struct PageSplitDrop: View {
     /// The AppKit view that takes the drag.
     private struct DropCatcher: NSViewRepresentable {
         let model: BrowserModel
+        let makesSplits: Bool
         @Binding var side: PageSplitDropSide?
 
         func makeNSView(context: Context) -> CatcherView {
-            let view = CatcherView()
-            view.registerForDraggedTypes([.string])
-            return view
+            CatcherView()
         }
 
         func updateNSView(_ view: CatcherView, context: Context) {
             view.model = model
+            view.makesSplits = makesSplits
             view.onSideChange = { side = $0 }
         }
     }
@@ -71,18 +74,56 @@ struct PageSplitDrop: View {
     /// that the page would lose its own text, link, and file drops while the catcher is over it.
     final class CatcherView: NSView {
         var model: BrowserModel?
+        /// Whether a row dropped at the edges makes a split (``PageSplitDrop/makesSplits``).
+        var makesSplits = true
         var onSideChange: (PageSplitDropSide?) -> Void = { _ in }
         /// The view under the catcher that's taking the current drag, when it isn't a row's.
         private var passThrough: NSView?
 
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            registerForDraggedTypes([.string])
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("Not made from a coder") }
+
         // Clicks, scrolls, and pointer moves go to the page under it; only drags come here.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        /// The payload of a drag from Axo's sidebar or Favorites (``SidebarDragPayload``), or nil
+        /// for any other drag (a link, text, or a file).
+        private func payload(_ info: any NSDraggingInfo) -> String? {
+            guard let text = info.draggingPasteboard.string(forType: .string),
+                  SidebarDragPayload.item(from: text) != nil || SidebarDragPayload.favorite(from: text) != nil
+            else { return nil }
+            return text
+        }
+
+        /// Whether a drag is over the floating sidebar, which is in front of the page and takes
+        /// rows' drops itself.
+        private func isOverFloatingSidebar(_ info: any NSDraggingInfo) -> Bool {
+            guard let model, model.isFloatingSidebarShown else { return false }
+            // The card, inset from the window's top and bottom edges too: in the strip above or
+            // below it the page is under the pointer, so the catcher keeps the drag.
+            let location = info.draggingLocation
+            let height = window?.contentView?.bounds.height ?? .infinity
+            return location.x < Self.floatingSidebarEdge
+                && location.y >= FloatingSidebar.inset && location.y <= height - FloatingSidebar.inset
+        }
+
+        /// Whether the catcher keeps a drag: every drag from the sidebar or Favorites over the
+        /// page, so one that can't make a split (a folder, a favorite, the selected tab, the
+        /// middle third) does nothing, rather than reaching the page as the address it carries
+        /// for other apps and loading it (#78).
+        private func keeps(_ info: any NSDraggingInfo) -> Bool {
+            payload(info) != nil && !isOverFloatingSidebar(info)
+        }
+
         /// Whether a drag is a sidebar tab row's that can make a split now: over the page, not
-        /// over the floating sidebar, which is in front of it.
+        /// over the floating sidebar.
         private func isRow(_ info: any NSDraggingInfo) -> Bool {
-            guard let model, !(model.isFloatingSidebarShown && info.draggingLocation.x < Self.floatingSidebarEdge),
-                  let text = info.draggingPasteboard.string(forType: .string) else { return false }
+            guard makesSplits, let model, keeps(info), let text = payload(info) else { return false }
             return model.tabToSplit(droppedAs: text) != nil
         }
 
@@ -112,7 +153,7 @@ struct PageSplitDrop: View {
         /// as AppKit would, since the pointer can go from the floating sidebar to the page without
         /// leaving the catcher. Answers the view's answer, or nil for a drag the catcher keeps.
         private func handOver(_ info: any NSDraggingInfo) -> NSDragOperation? {
-            let keeps = isRow(info)
+            let keeps = keeps(info)
             let beneath = keeps ? nil : viewBeneath(info)
             if beneath === passThrough, let beneath { return beneath.draggingUpdated(info) }
             passThrough?.draggingExited(info)
@@ -149,7 +190,7 @@ struct PageSplitDrop: View {
             if let passThrough { return passThrough.performDragOperation(sender) }
             let side = side(for: sender)
             onSideChange(nil)
-            guard let model, let side, let text = sender.draggingPasteboard.string(forType: .string) else { return false }
+            guard let model, let side, let text = payload(sender) else { return false }
             Task { await model.splitWithDroppedTab(text, leading: side == .leading) }
             return true
         }

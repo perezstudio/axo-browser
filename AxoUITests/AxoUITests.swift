@@ -986,7 +986,20 @@ final class AxoUITests: XCTestCase {
         sidebar.staticTexts["Gamma"].rightClick()
         app.windows.firstMatch.menuItems["Add to Favorites"].click()
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
-        drag(tile, to: folder, "Gamma is pinned") { !tile.exists && isPinned("Gamma") }
+
+        // A row onto a favorite's tile becomes a favorite there (#77). Rows' drags carry their
+        // page's address for other apps after their ID's text (#78), which these drops read.
+        func favoriteTile(_ name: String) -> XCUIElement {
+            app.buttons.matching(identifier: "favoriteTile").matching(NSPredicate(format: "label == %@", name)).firstMatch
+        }
+        let gammaTile = favoriteTile("Gamma")
+        drag(sidebar.staticTexts["Delta"], to: gammaTile, "Delta is a favorite") {
+            favoriteTile("Delta").exists
+                && !sidebar.descendants(matching: .any).matching(identifier: "tabRow")
+                    .matching(NSPredicate(format: "label == 'Delta'")).firstMatch.exists
+        }
+
+        drag(gammaTile, to: folder, "Gamma is pinned") { !gammaTile.exists && isPinned("Gamma") }
     }
 
     /// Favorites rearrange by dragging, and a tab's row dropped on a tile takes its place. The
