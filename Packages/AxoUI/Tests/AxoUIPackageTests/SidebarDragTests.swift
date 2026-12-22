@@ -323,12 +323,12 @@ struct SidebarDragTests {
         let draggingPasteboard: NSPasteboard
         let draggingLocation: NSPoint
 
-        init(text: String?, x: CGFloat) {
+        init(text: String?, x: CGFloat, y: CGFloat = 50) {
             // A pasteboard of the test's own, never the person's clipboard.
             draggingPasteboard = NSPasteboard.withUniqueName()
             draggingPasteboard.clearContents()
             if let text { draggingPasteboard.setString(text, forType: .string) }
-            draggingLocation = NSPoint(x: x, y: 50)
+            draggingLocation = NSPoint(x: x, y: y)
         }
 
         var draggingDestinationWindow: NSWindow? { nil }
@@ -403,6 +403,72 @@ struct SidebarDragTests {
         #expect(catcher.performDragOperation(Drag(text: row, x: 10)))
         try await waitUntil { model.split(of: a.id) != nil }
         #expect(sides.last == .some(nil), "The highlight goes on the drop")
+    }
+
+    /// A stand-in page in a window, with a catcher over it, for the tests below.
+    private func catcherOverPage() throws -> (window: NSWindow, page: StandInPage, catcher: PageSplitDrop.CatcherView) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try #require(window.contentView)
+        let page = StandInPage(frame: content.bounds)
+        let catcher = PageSplitDrop.CatcherView(frame: content.bounds)
+        content.addSubview(page)
+        content.addSubview(catcher)
+        catcher.model = model
+        return (window, page, catcher)
+    }
+
+    /// Over the floating sidebar, a row's drag goes to it (its list takes rows' drops), never kept.
+    @Test func dragsOverTheFloatingSidebarGoToIt() async throws {
+        let a = try await tab("a"), b = try await tab("b")
+        #expect(model.selectedTabID == b.id)
+        let (window, page, catcher) = try catcherOverPage()
+        defer { window.close() }
+        model.isFloatingSidebarShown = true
+        defer { model.isFloatingSidebarShown = false }
+        let row = Drag(text: SidebarDragPayload.text(for: .tab(a.id)), x: 10)
+        #expect(catcher.draggingEntered(row) == .copy, "The view beneath answers")
+        #expect(catcher.performDragOperation(row))
+        catcher.draggingEnded(row)
+        #expect(page.calls == ["entered", "perform", "ended"])
+        #expect(model.split(of: a.id) == nil)
+        // Above the card, in the window's top margin, the page is under it: kept.
+        let aboveIt = Drag(text: SidebarDragPayload.text(for: .tab(a.id)), x: 10, y: 198)
+        _ = catcher.draggingEntered(aboveIt)
+        catcher.draggingExited(aboveIt)
+        #expect(page.calls == ["entered", "perform", "ended"])
+        // Past the floating sidebar, the page's own catcher keeps it.
+        let pastIt = Drag(text: SidebarDragPayload.text(for: .tab(a.id)), x: 290)
+        #expect(catcher.draggingEntered(pastIt) == .move)
+        catcher.draggingExited(pastIt)
+        #expect(page.calls == ["entered", "perform", "ended"])
+    }
+
+    /// Over Peek's page and an extension's side panel, a catcher that makes no splits keeps every
+    /// drag from the sidebar or Favorites, so a row dropped there never loads its address (#78),
+    /// and hands other drags to the page under it.
+    @Test func aCatcherThatMakesNoSplitsKeepsSidebarDragsAndPassesTheRest() async throws {
+        let a = try await tab("a"), b = try await tab("b")
+        #expect(model.selectedTabID == b.id)
+        let (window, page, catcher) = try catcherOverPage()
+        defer { window.close() }
+        catcher.makesSplits = false
+        var sides: [PageSplitDropSide?] = []
+        catcher.onSideChange = { sides.append($0) }
+        for x in [CGFloat(10), 150, 290] {
+            let row = Drag(text: SidebarDragPayload.text(for: .tab(a.id)), x: x)
+            #expect(catcher.draggingEntered(row) == [], "Kept, and nothing, at \(x)")
+            #expect(!catcher.performDragOperation(row))
+            catcher.draggingEnded(row)
+        }
+        #expect(!sides.contains { $0 != nil }, "No half is highlighted")
+        #expect(page.calls.isEmpty)
+        #expect(model.split(of: a.id) == nil)
+        let link = Drag(text: "https://example.com/", x: 10)
+        #expect(catcher.draggingEntered(link) == .copy)
+        #expect(catcher.performDragOperation(link))
+        #expect(page.calls == ["entered", "perform"])
     }
 
     @Test func aFavoritesPageCatchesSidebarDragsButMakesNoSplit() async throws {

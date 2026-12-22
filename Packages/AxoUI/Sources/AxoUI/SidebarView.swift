@@ -752,7 +752,7 @@ struct KeptPinnedTabs: View {
                               tab.id == id || splitPanes[tab.id]?.contains { $0.id == id } == true
                           } ?? false)
                 .tag(PinnedItem.tab(tab.id))
-                .sidebarDraggable(.tab(tab.id), isEnabled: isLive)
+                .sidebarDraggable(.tab(tab.id), isEnabled: isLive) { model.dragAddress(for: tab.id) }
                 .sidebarMoveActions(model: model, item: .tab(tab.id))
         }
     }
