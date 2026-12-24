@@ -179,11 +179,13 @@ struct HistoryDeletionTests {
         #expect(left == [0])
     }
 
+    #if os(macOS) // The sheet is the Mac's.
     @Test func theSheetSaysWhoseHistoryGoes() {
         #expect(!ClearHistorySheet.message(for: .today, in: .oneSpace).contains("profile"))
         #expect(ClearHistorySheet.message(for: .today, in: .severalSpaces).contains("in any of the profile's Spaces"))
         #expect(ClearHistorySheet.message(for: .all, in: .everyProfile).contains("in any profile is deleted"))
     }
+    #endif
 
     @Test func theSheetStartsOnTheFilteredSpacesProfile() async throws {
         model.askToClearHistory()
