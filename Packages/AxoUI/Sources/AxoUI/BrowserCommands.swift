@@ -419,6 +419,9 @@ public struct BrowserCommands: Commands {
             Button("Forward") { model?.goForward() }
                 .keyboardShortcut("]")
                 .disabled(model?.selectedPage?.canGoForward != true)
+            Divider()
+            Button("Clear History…") { model?.askToClearHistory() }
+                .disabled(model == nil)
         }
     }
 }

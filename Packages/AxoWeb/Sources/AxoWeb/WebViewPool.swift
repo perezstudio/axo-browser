@@ -889,6 +889,19 @@ public final class WebViewPool {
         await engine.clearWebsiteData(forSite: url, profileID: profileID)
     }
 
+    /// Deletes every visit to these pages from the engine's own copy of a profile's history, if it
+    /// keeps one. Call it whenever Axo deletes pages from its history (#59).
+    public func deleteHistory(of urls: [URL], profileID: Profile.ID) async {
+        guard !urls.isEmpty else { return }
+        await engine.deleteHistory(of: urls, profileID: profileID)
+    }
+
+    /// Deletes the visits from `start` (`nil` for the beginning) to `end` (`nil` for no end) from
+    /// the engine's own copy of a profile's history, if it keeps one (#59).
+    public func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async {
+        await engine.deleteHistory(from: start, to: end, profileID: profileID)
+    }
+
     /// Deletes a deleted profile's website data for good, after discarding any page still
     /// using it.
     public func removeWebsiteData(for profileID: Profile.ID) async {

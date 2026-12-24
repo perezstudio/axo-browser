@@ -15,7 +15,7 @@
 
 #import <AppKit/AppKit.h>
 
-#define AXO_ENGINE_API_VERSION 44
+#define AXO_ENGINE_API_VERSION 45
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -318,6 +318,22 @@ NS_SWIFT_UI_ACTOR
 /// `chrome.history`, and `chrome.topSites` come from it; apply these to the app's history so the
 /// two stay in step. The engine's expiry of old visits isn't reported.
 @property(nonatomic, copy, nullable) void (^onHistoryChange)(id<AXOHistoryChange> change);
+
+/// Deletes every visit to these pages from the engine's copy of history, so their links stop
+/// showing as visited and extensions no longer find them. Call it whenever the app deletes pages
+/// from its own history; `onHistoryChange` doesn't report it back.
+- (void)deleteHistoryOfURLs:(NSArray<NSURL*>*)urls
+                 completion:(void (^)(void))completion
+    NS_SWIFT_NAME(deleteHistory(of:completion:));
+
+/// Deletes the visits from `start` (`nil` for the beginning) up to `end` (`nil` for no end) from
+/// the engine's copy of history, with what else Chrome keeps about them, as its own Clear
+/// Browsing Data does for history. Cookies and website data stay. A page visited outside the
+/// range too keeps those visits. `onHistoryChange` doesn't report it back.
+- (void)deleteHistoryFrom:(nullable NSDate*)start
+                       to:(nullable NSDate*)end
+               completion:(void (^)(void))completion
+    NS_SWIFT_NAME(deleteHistory(from:to:completion:));
 
 /// Called when a download without a page to report it to starts: an extension's background
 /// download (`chrome.downloads.download`), or one whose tab navigated or closed before the

@@ -382,6 +382,11 @@ public final class BrowserModel {
     var siteExtensionAccessKey: SiteAccessKey?
     /// Clearing a site's website data that the window's alert is asking about, if any.
     public var siteDataClear: SiteDataClear?
+    /// The Clear History sheet's request, while it's open (#59).
+    public var historyClear: HistoryClearRequest?
+    /// Waits until the history changes the engine reported so far are in Axo's history. Set by the
+    /// app for an engine with a copy of its own.
+    @ObservationIgnored public var engineHistoryChangesApplied: @MainActor () async -> Void = {}
     /// Turns iCloud sync on and off, for the iCloud pane in Settings. Set by the app.
     @ObservationIgnored public var iCloudSync: (any SyncControlling)?
     /// Reads and imports other browsers' data. Set by the app.

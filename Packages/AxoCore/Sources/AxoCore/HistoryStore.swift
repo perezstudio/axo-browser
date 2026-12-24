@@ -336,26 +336,89 @@ public final class HistoryStore: Sendable {
     ///   range of visits another copy of history deleted; `nil` deletes them whenever visited.
     public func delete(_ urls: [URL], lastVisitedIn range: ClosedRange<Date>? = nil, profileID: Profile.ID) async throws {
         guard !urls.isEmpty else { return }
-        try await database.writer.write { db in
-            // In batches, below SQLite's limit on a statement's arguments.
-            for start in stride(from: 0, to: urls.count, by: 500) {
-                var request = HistoryItem
-                    .filter(HistoryItem.Columns.profileID == profileID)
-                    .filter(urls[start..<min(start + 500, urls.count)].contains(HistoryItem.Columns.url))
-                if let range {
-                    request = request.filter(range.contains(HistoryItem.Columns.lastVisitedAt))
-                }
-                // The command bar's choices for the pages deleted go with them, so a deleted page
-                // visited again doesn't come back with what it had learned.
-                let deleted = try String.fetchAll(db, request.select(HistoryItem.Columns.url))
-                try request.deleteAll(db)
-                if !deleted.isEmpty {
-                    let marks = Array(repeating: "?", count: deleted.count).joined(separator: ", ")
-                    try db.execute(sql: "DELETE FROM commandChoice WHERE profileID = ? AND url IN (\(marks))",
-                                   arguments: StatementArguments([profileID.databaseValue] + deleted.map(\.databaseValue)))
-                }
+        try await database.writer.write { db in try Self.delete(urls, lastVisitedIn: range, profileID: profileID, db) }
+    }
+
+    private static func delete(_ urls: [URL], lastVisitedIn range: ClosedRange<Date>?, profileID: Profile.ID, _ db: Database) throws {
+        // In batches, below SQLite's limit on a statement's arguments.
+        for start in stride(from: 0, to: urls.count, by: 500) {
+            var request = HistoryItem
+                .filter(HistoryItem.Columns.profileID == profileID)
+                .filter(urls[start..<min(start + 500, urls.count)].contains(HistoryItem.Columns.url))
+            if let range {
+                request = request.filter(range.contains(HistoryItem.Columns.lastVisitedAt))
+            }
+            // The command bar's choices for the pages deleted go with them, so a deleted page
+            // visited again doesn't come back with what it had learned.
+            let deleted = try String.fetchAll(db, request.select(HistoryItem.Columns.url))
+            try request.deleteAll(db)
+            if !deleted.isEmpty {
+                let marks = Array(repeating: "?", count: deleted.count).joined(separator: ", ")
+                try db.execute(sql: "DELETE FROM commandChoice WHERE profileID = ? AND url IN (\(marks))",
+                               arguments: StatementArguments([profileID.databaseValue] + deleted.map(\.databaseValue)))
             }
         }
+    }
+
+    /// Deletes a page the person asked to forget from a profile's history (#59), with the closed
+    /// tabs that were on it, which Reopen Closed Tab would otherwise bring back.
+    ///
+    /// - Parameter end: A page visited again after this stays.
+    public func forget(_ url: URL, through end: Date = Date(), profileID: Profile.ID) async throws {
+        try await database.writer.write { db in
+            try Self.delete([url], lastVisitedIn: Date.distantPast...max(end, .distantPast), profileID: profileID, db)
+            try Self.closedTabs(from: nil, through: end, profileID: profileID).filter(Tab.Columns.url == url).deleteAll(db)
+            try Self.deleteUnusedIcons(of: [url], db)
+        }
+    }
+
+    /// Clears a profile's history the way the person asks for it (#59): the pages last visited
+    /// from `start` (`nil` for the beginning) through `end`, with their earlier visits, since Axo
+    /// keeps one row per page, and the tabs closed in that time, which Reopen Closed Tab would
+    /// otherwise bring back. Other profiles keep theirs.
+    ///
+    /// - Returns: The pages deleted.
+    @discardableResult
+    public func clear(from start: Date?, through end: Date = Date(), profileID: Profile.ID) async throws -> [URL] {
+        let range = min(start ?? .distantPast, end)...end
+        return try await database.writer.write { db in
+            let urls = try HistoryItem
+                .filter(HistoryItem.Columns.profileID == profileID)
+                .filter(range.contains(HistoryItem.Columns.lastVisitedAt))
+                .fetchAll(db)
+                .map(\.url)
+            try Self.delete(urls, lastVisitedIn: range, profileID: profileID, db)
+            if start == nil {
+                // Choices can be left from pages no longer in history.
+                try db.execute(sql: "DELETE FROM commandChoice WHERE profileID = ? AND lastChosenAt <= ?", arguments: [profileID, end])
+            }
+            try Self.closedTabs(from: start, through: end, profileID: profileID).deleteAll(db)
+            try Self.deleteUnusedIcons(of: urls, db)
+            return urls
+        }
+    }
+
+    /// Deletes the saved icons of these pages' sites that no page in history, tab, or favorite of
+    /// any profile is on anymore: they'd still say which sites were visited.
+    private static func deleteUnusedIcons(of urls: [URL], _ db: Database) throws {
+        var hosts = Set(urls.compactMap(Favicon.key(for:)))
+        guard !hosts.isEmpty else { return }
+        let used = try URL.fetchCursor(db, sql: """
+            SELECT url FROM historyItem UNION ALL SELECT url FROM tab UNION ALL SELECT homeURL FROM tab WHERE homeURL IS NOT NULL
+            UNION ALL SELECT url FROM favorite
+            """)
+        while !hosts.isEmpty, let url = try used.next() {
+            if let host = Favicon.key(for: url) { hosts.remove(host) }
+        }
+        try Favicon.deleteAll(db, keys: hosts)
+    }
+
+    /// The tabs of a profile's Spaces closed in a range of time.
+    private static func closedTabs(from start: Date?, through end: Date, profileID: Profile.ID) -> QueryInterfaceRequest<Tab> {
+        let spaces = Space.filter(Column("profileID") == profileID).select(Column("id"))
+        return Tab
+            .filter(spaces.contains(Tab.Columns.spaceID))
+            .filter(Tab.Columns.archivedAt != nil && Tab.Columns.archivedAt >= (start ?? .distantPast) && Tab.Columns.archivedAt <= end)
     }
 
     /// Deletes a profile's history, and the command bar's choices learned from it.

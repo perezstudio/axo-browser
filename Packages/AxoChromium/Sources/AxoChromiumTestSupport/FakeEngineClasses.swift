@@ -96,6 +96,20 @@ public final class FakeProfile: NSObject, AXOProfile {
         completion()
     }
 
+    /// The pages, and the ranges of time, deleted from the engine's history, in order.
+    public private(set) var deletedPages: [[URL]] = []
+    public private(set) var deletedRanges: [(start: Date?, end: Date?)] = []
+
+    public func deleteHistory(of urls: [URL], completion: @escaping () -> Void) {
+        deletedPages.append(urls)
+        completion()
+    }
+
+    public func deleteHistory(from start: Date?, to end: Date?, completion: @escaping () -> Void) {
+        deletedRanges.append((start, end))
+        completion()
+    }
+
     public private(set) var loadedExtensions: [URL] = []
     public private(set) var installedPackages: [URL] = []
 

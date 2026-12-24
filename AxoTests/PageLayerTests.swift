@@ -705,6 +705,30 @@ struct PageLayerTests {
         model.hideLibrary()
     }
 
+    /// A click on Clear…, beside the search over the history, opens the Clear History sheet with
+    /// pages listed (see ``theHistoryFilterOpensItsMenu()``).
+    @Test func theHistorysClearButtonOpensItsSheet() async throws {
+        let model = try #require(AppEnvironment.browserModel)
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue.contains("browser") == true })
+        let space = try #require(model.space)
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        let history = try #require(AppEnvironment.store).history
+        for page in 0..<30 {
+            let url = try #require(URL(string: "https://clear.example/\(page)"))
+            try await history.recordVisit(to: url, title: "Page \(page)", profileID: space.profileID, spaceID: space.id)
+        }
+        model.showLibrary(.history)
+        try await Self.waitUntil("its pages are listed") { Self.element("historyPages", in: window) != nil }
+        let point = try await Self.restingMiddle(of: "clearHistoryButton", in: window)
+        try Self.click(at: point, in: window)
+        try await Self.waitUntil("the sheet opens") { model.historyClear != nil && window.attachedSheet != nil }
+        model.historyClear = nil
+        try await Self.waitUntil("the sheet closes") { window.attachedSheet == nil }
+        await model.clearHistory(.all, profileID: space.profileID)
+        try await Self.waitUntil("the list empties") { Self.element("historyPages", in: window) == nil }
+        model.hideLibrary()
+    }
+
     /// What `name`, an accessibility getter, answers for `object`. SwiftUI's elements have them
     /// without declaring the protocol.
     private static func accessibility(_ name: String, of object: Any?) -> Any? {

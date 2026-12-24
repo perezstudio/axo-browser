@@ -25,6 +25,9 @@ struct BrowserSheets: ViewModifier {
             .sheet(item: Binding(get: { model.customizationDraft }, set: { model.customizationDraft = $0 })) { draft in
                 CustomizeSiteSheet(model: model, customization: draft).windowAppearance()
             }
+            .sheet(item: Binding(get: { model.historyClear }, set: { model.historyClear = $0 })) { request in
+                ClearHistorySheet(model: model, request: request).windowAppearance()
+            }
             .sheet(item: Binding(get: { model.spaceToRename }, set: { model.spaceToRename = $0 })) { space in
                 NameSheet(title: "Rename Space", initialName: space.name, confirmTitle: "Rename") { name in
                     Task { await model.renameSpace(space.id, to: name) }

@@ -546,6 +546,13 @@ private struct LibraryHistory: View {
         VStack(spacing: 0) {
             LibraryHeader(library: model.library, prompt: "Search History", query: $query) {
                 if model.spaces.count > 1 { HistorySpaceFilter(model: model, spaceID: $spaceID) }
+                Button("Clear…") { model.askToClearHistory(ofSpace: spaceID) }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.extraLarge)
+                    .help("Clear history")
+                    .accessibilityLabel("Clear History…")
+                    .accessibilityIdentifier("clearHistoryButton")
             }
             if let visits {
                 if visits.isEmpty { empty } else { list(visits) }
@@ -671,6 +678,8 @@ private struct HistoryPageRow: View {
         .contextMenu {
             Button("Open in New Tab") { Task { await model.openFromHistory(visit) } }
             Button("Copy Link") { model.copyLink(fromLibrary: page.url) }
+            Divider()
+            Button("Delete from History", role: .destructive) { Task { await model.deleteFromHistory(visit) } }
         }
         .accessibilityLabel(title)
         .accessibilityIdentifier("historyPageButton")

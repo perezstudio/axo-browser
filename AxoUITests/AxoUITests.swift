@@ -2083,6 +2083,39 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(words.contains("Pages you visit in Work"), words)
     }
 
+    /// History › Clear History… and the Library's Clear… open the sheet, which says what goes, and
+    /// Esc and Return leave everything as it was (#59). Clearing itself is covered by model tests:
+    /// test pages aren't on the web, so there's no history to clear.
+    @MainActor
+    func testClearHistorySheet() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
+        app.menuBars.menuBarItems["History"].click()
+        app.menuBars.menuItems["Clear History…"].click()
+        let confirm = app.buttons["confirmClearHistory"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let range = app.popUpButtons["historyClearRange"]
+        XCTAssertEqual(range.value as? String, "The Last Hour")
+        XCTAssertFalse(app.popUpButtons["historyClearProfile"].exists, "Nothing to choose with one profile")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertFalse(confirm.waitForNonExistence(timeout: 1), "Return clears nothing")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+
+        app.typeKey("y", modifierFlags: .command)
+        let clear = app.buttons["clearHistoryButton"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.click()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "Clear History"
+        shot.lifetime = .keepAlways
+        add(shot)
+        confirm.click()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["librarySearchField"].exists, "The Library stays open")
+    }
+
     /// The Library's Spaces board: every Space's tabs side by side, a click on one goes to it, a
     /// tab drags to another Space and back with Undo, and a column moves from its menu and by its
     /// handle.
