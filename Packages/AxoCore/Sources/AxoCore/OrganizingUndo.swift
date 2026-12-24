@@ -180,6 +180,21 @@ public struct OrganizingChange: Sendable {
         return (undone ? entry?.before : entry?.after)?["profileID"].flatMap(UUID.fromDatabaseValue)
     }
 
+    /// Whether a closed tab `isDeleted` accepts, of a Space in `spaceIDs` or one of the profile's
+    /// that the action made or deleted, is among the rows on either side.
+    func holdsClosedTab(profileID: Profile.ID, spaceIDs: Set<Space.ID>, where isDeleted: (URL, Date) -> Bool) -> Bool {
+        entries.contains { entry in
+            entry.key.table == .tab && [entry.before, entry.after].contains { row in
+                guard let row, let closed = row["archivedAt"].flatMap(Date.fromDatabaseValue),
+                      let url = row["url"].flatMap(URL.fromDatabaseValue),
+                      let spaceID = row["spaceID"].flatMap(UUID.fromDatabaseValue) else { return false }
+                let isProfiles = spaceIDs.contains(spaceID)
+                    || [true, false].contains { self.profileID(ofSpace: spaceID, undone: $0) == profileID }
+                return isProfiles && isDeleted(url, closed)
+            }
+        }
+    }
+
     /// The tables the action changed rows of.
     public var tables: Set<OrganizingTable> { Set(entries.map(\.key.table)) }
 
@@ -268,6 +283,15 @@ public struct OrganizingHistory: Sendable {
         if let index = undoSteps.firstIndex(where: { $0.id == id }) { return undoSteps.remove(at: index) }
         if let index = redoSteps.firstIndex(where: { $0.id == id }) { return redoSteps.remove(at: index) }
         return nil
+    }
+
+    /// Forgets the steps that would bring back, or still hold, a closed tab of `profileID`'s that
+    /// the person deleted with its history (#59). `spaceIDs` are the profile's Spaces, and
+    /// `isDeleted` gets a closed tab's address and when it was closed.
+    public mutating func forgetClosedTabs(profileID: Profile.ID, spaceIDs: Set<Space.ID>, where isDeleted: (URL, Date) -> Bool) {
+        let holds = { (step: OrganizingStep) in step.change.holdsClosedTab(profileID: profileID, spaceIDs: spaceIDs, where: isDeleted) }
+        undoSteps.removeAll(where: holds)
+        redoSteps.removeAll(where: holds)
     }
 
     /// Records that `step` was undone: Redo does it again.

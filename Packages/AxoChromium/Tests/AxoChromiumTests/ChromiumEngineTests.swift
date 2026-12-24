@@ -1334,14 +1334,16 @@ struct ChromiumEngineTests {
         let scheduled = Scheduled()
         let engine = makeEngine(scheduled: scheduled)
         let page = URL(string: "https://example.com/")!, start = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(await engine.deleteHistory(of: [page], before: start, profileID: profileID) == false, "Not done by an engine that isn't running")
         engine.start()
         let deleting = Task {
-            await engine.deleteHistory(of: [page], profileID: profileID)
-            await engine.deleteHistory(from: start, to: nil, profileID: profileID)
+            let pages = await engine.deleteHistory(of: [page], before: start, profileID: profileID)
+            let range = await engine.deleteHistory(from: start, to: nil, profileID: profileID)
+            return pages && range
         }
         await Task.yield()
         scheduled.run()
-        await deleting.value
+        #expect(await deleting.value)
         let profile = try #require(FakeProfile.made[profileID])
         #expect(profile.deletedPages == [[page]])
         #expect(profile.deletedRanges.map(\.start) == [start] && profile.deletedRanges.map(\.end) == [nil])

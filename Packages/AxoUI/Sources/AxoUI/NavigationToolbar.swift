@@ -106,8 +106,9 @@ private struct HistoryButton: View {
     var body: some View {
         let isBack = direction == .back
         // The history isn't observable, so the menu reads it again whenever the page's address
-        // or title changes; otherwise its entries (and their indexes) could be a page behind.
-        let _ = (model.selectedPage?.url, model.selectedPage?.title)
+        // or title changes, or history is deleted; otherwise its entries (and their indexes)
+        // could be a page behind.
+        let _ = (model.selectedPage?.url, model.selectedPage?.title, model.historyDeletionCount)
         Button(isBack ? "Back" : "Forward", axoSymbol: isBack ? "chevron.backward" : "chevron.forward") {
             if let shown = historyShownAt, Date().timeIntervalSince(shown) < 2 {
                 historyShownAt = nil

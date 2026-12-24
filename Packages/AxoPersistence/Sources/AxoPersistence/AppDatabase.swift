@@ -569,12 +569,27 @@ public final class AppDatabase: Sendable {
                 """)
         }
 
+        // History the person deleted that the engine's own copy may still have (#59): kept until
+        // the engine's is gone too, so quitting partway leaves nothing behind.
+        migrator.registerMigration("v24-history-deletions") { db in
+            try db.create(table: "historyDeletion") { t in
+                t.primaryKey("id", .blob)
+                t.column("profileID", .blob).notNull().references("profile", onDelete: .cascade)
+                t.column("isRange", .boolean).notNull()
+                t.column("start", .datetime)
+                t.column("end", .datetime).notNull()
+                t.column("urls", .text).notNull()
+            }
+        }
+
         return migrator
     }
 
     private static func makeConfiguration() -> Configuration {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
+        // What's deleted, history above all, is overwritten in the file rather than left readable.
+        configuration.prepareDatabase { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
         return configuration
     }
 }

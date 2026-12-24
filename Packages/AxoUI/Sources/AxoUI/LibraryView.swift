@@ -683,6 +683,8 @@ private struct HistoryPageRow: View {
         }
         .accessibilityLabel(title)
         .accessibilityIdentifier("historyPageButton")
+        .accessibilityAction(named: "Delete from History") { Task { await model.deleteFromHistory(visit) } }
+        .onDeleteCommand { Task { await model.deleteFromHistory(visit) } }
     }
 }
 #endif

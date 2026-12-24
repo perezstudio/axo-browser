@@ -82,6 +82,7 @@ struct HistoryDeletionTests {
     @Test func aProfileThatIsGoneIsLeftAlone() async throws {
         await model.clearHistory(.all, profileID: UUID())
         #expect(engine.deletedRanges.isEmpty)
+        #expect(model.notice == nil, "Nothing was cleared")
     }
 
     /// An extension's visit from just before is recorded only once the engine's changes are
@@ -111,9 +112,77 @@ struct HistoryDeletionTests {
         #expect(model.organizingUndoName != nil)
         await model.clearHistory(.lastHour, profileID: nil)
         #expect(model.organizingUndoName == nil)
+        #expect(try await store.history.unfinishedDeletions().isEmpty)
         let spaceID = try #require(model.space?.id)
         #expect(try await store.archivedTabs(in: spaceID).isEmpty)
         #expect(model.tabs.map(\.url) == [url("open")])
+    }
+
+    /// Undoing the deletion of a Space brings back its closed tabs too, but not one on a page the
+    /// person has deleted since.
+    @Test func undoNeverBringsBackAClosedTabOnADeletedPage() async throws {
+        let home = try #require(model.space)
+        await model.createSpace(name: "Pond")
+        let pond = try #require(model.space)
+        await model.openTab(url: url("secret"))
+        await model.closeTab(try #require(model.selectedTabID), byPerson: true)
+        try await visit("secret", in: pond.profileID)
+        await model.selectSpace(home.id)
+        await model.deleteSpace(pond.id)
+        #expect(model.organizingUndoName != nil)
+
+        let page = try #require(try await store.history.recent(profileID: pond.profileID).first { $0.title == "secret" })
+        await model.deleteFromHistory(HistoryVisit(page: page, spaceID: nil))
+        await model.undoOrganizing()
+        #expect(try await store.archivedTabs(in: pond.id).isEmpty)
+    }
+
+    @Test func undoStepsWithoutADeletedPageStay() async throws {
+        await model.openTab(url: url("kept"))
+        await model.closeTab(try #require(model.selectedTabID), byPerson: true)
+        #expect(model.organizingUndoName != nil)
+        try await visit("other", in: home)
+        let page = try #require(try await store.history.recent(profileID: home).first { $0.title == "other" })
+        await model.deleteFromHistory(HistoryVisit(page: page, spaceID: nil))
+        #expect(model.organizingUndoName != nil)
+        await model.clearHistory(.all, profileID: work)
+        #expect(model.organizingUndoName != nil, "Another profile's closed tabs")
+    }
+
+    /// An engine that failed, or Axo quitting first: the rest is deleted at the next launch, and
+    /// only up to when the person asked.
+    @Test func whatTheEngineCouldntDeleteGoesAtTheNextLaunch() async throws {
+        try await visit("one", in: home)
+        engine.deletesHistory = false
+        await model.clearHistory(.all, profileID: home)
+        #expect(try await pages(home).isEmpty)
+        #expect(model.notice?.message != "History cleared")
+        let left = try #require(try await store.history.unfinishedDeletions().first)
+
+        let engine = FakeEngine()
+        let pool = WebViewPool(engine: engine)
+        pool.reportsScreenTimeUsage = false
+        let relaunched = BrowserModel(store: store, pool: pool)
+        relaunched.announce = { _ in }
+        try await visit("since", in: home, at: Date() + 1)
+        await relaunched.finishHistoryDeletions()
+        #expect(engine.deletedRanges.map(\.end) == [left.end])
+        #expect(try await store.history.unfinishedDeletions().isEmpty)
+        #expect(try await pages(home) == ["since"])
+    }
+
+    @Test func spotlightHearsOnceAxosHistoryIsGone() async throws {
+        try await visit("one", in: home)
+        var left: [Int] = []
+        model.historyWasDeleted = { [store, home] in left.append((try? await store.history.recent(profileID: home).count) ?? -1) }
+        await model.clearHistory(.all, profileID: home)
+        #expect(left == [0])
+    }
+
+    @Test func theSheetSaysWhoseHistoryGoes() {
+        #expect(!ClearHistorySheet.message(for: .today, in: .oneSpace).contains("profile"))
+        #expect(ClearHistorySheet.message(for: .today, in: .severalSpaces).contains("in any of the profile's Spaces"))
+        #expect(ClearHistorySheet.message(for: .all, in: .everyProfile).contains("in any profile is deleted"))
     }
 
     @Test func theSheetStartsOnTheFilteredSpacesProfile() async throws {

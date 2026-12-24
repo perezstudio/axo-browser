@@ -100,14 +100,14 @@ public final class FakeProfile: NSObject, AXOProfile {
     public private(set) var deletedPages: [[URL]] = []
     public private(set) var deletedRanges: [(start: Date?, end: Date?)] = []
 
-    public func deleteHistory(of urls: [URL], completion: @escaping () -> Void) {
+    public func deleteHistory(of urls: [URL], before end: Date, completion: @escaping (Bool) -> Void) {
         deletedPages.append(urls)
-        completion()
+        completion(true)
     }
 
-    public func deleteHistory(from start: Date?, to end: Date?, completion: @escaping () -> Void) {
+    public func deleteHistory(from start: Date?, to end: Date?, completion: @escaping (Bool) -> Void) {
         deletedRanges.append((start, end))
-        completion()
+        completion(true)
     }
 
     public private(set) var loadedExtensions: [URL] = []

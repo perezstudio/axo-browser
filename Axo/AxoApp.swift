@@ -411,6 +411,7 @@ enum AppEnvironment {
                 let indexer = SpotlightIndexer(store: store)
                 indexer.start()
                 spotlightIndexer = indexer
+                model.historyWasDeleted = { [weak indexer] in await indexer?.updateNow() }
             }
             // iCloud sync, in builds signed for it and never in test runs (the pane then explains
             // that this copy can't sync).

@@ -319,20 +319,24 @@ NS_SWIFT_UI_ACTOR
 /// two stay in step. The engine's expiry of old visits isn't reported.
 @property(nonatomic, copy, nullable) void (^onHistoryChange)(id<AXOHistoryChange> change);
 
-/// Deletes every visit to these pages from the engine's copy of history, so their links stop
-/// showing as visited and extensions no longer find them. Call it whenever the app deletes pages
-/// from its own history; `onHistoryChange` doesn't report it back.
+/// Deletes the visits to these pages before `end`, and to the addresses that redirected to them,
+/// from the engine's copy of history, so their links stop showing as visited and extensions no
+/// longer find them. Call it whenever the app deletes pages from its own history;
+/// `onHistoryChange` doesn't report it back. `completion` gets NO when nothing was deleted
+/// because the engine is shutting down; it may never be called if the engine shuts down first.
 - (void)deleteHistoryOfURLs:(NSArray<NSURL*>*)urls
-                 completion:(void (^)(void))completion
-    NS_SWIFT_NAME(deleteHistory(of:completion:));
+                     before:(NSDate*)end
+                 completion:(void (^)(BOOL deleted))completion
+    NS_SWIFT_NAME(deleteHistory(of:before:completion:));
 
 /// Deletes the visits from `start` (`nil` for the beginning) up to `end` (`nil` for no end) from
 /// the engine's copy of history, with what else Chrome keeps about them, as its own Clear
 /// Browsing Data does for history. Cookies and website data stay. A page visited outside the
-/// range too keeps those visits. `onHistoryChange` doesn't report it back.
+/// range too keeps those visits. `onHistoryChange` doesn't report it back, and `completion` is
+/// as above.
 - (void)deleteHistoryFrom:(nullable NSDate*)start
                        to:(nullable NSDate*)end
-               completion:(void (^)(void))completion
+               completion:(void (^)(BOOL deleted))completion
     NS_SWIFT_NAME(deleteHistory(from:to:completion:));
 
 /// Called when a download without a page to report it to starts: an extension's background

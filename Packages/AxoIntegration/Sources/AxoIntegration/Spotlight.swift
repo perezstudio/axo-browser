@@ -104,6 +104,21 @@ public final class SpotlightIndexer {
         }
     }
 
+    /// Rebuilds the index at once and waits for it, for deleted history (#59): it mustn't stay
+    /// searchable, least of all if Axo quits before the usual delay is over.
+    public func updateNow() async {
+        pending?.cancel()
+        let earlier = pending
+        let store = store, index = index, historyLimit = historyLimit
+        let update = Task {
+            await earlier?.value
+            guard let content = try? await store.searchableContent(historyLimit: historyLimit) else { return }
+            try? await index.replace(domain: Self.historyDomain, with: Self.historyEntries(content))
+        }
+        pending = update
+        await update.value
+    }
+
     /// Stops keeping the index current.
     public func stop() {
         observation?.cancel()

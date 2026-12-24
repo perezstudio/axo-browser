@@ -48,14 +48,21 @@ extension BrowserModel {
     /// Deletes a page from its profile's history, whenever it was visited, and from the engine's
     /// copy, so its links stop showing as visited.
     func deleteFromHistory(_ visit: HistoryVisit) async {
-        let url = visit.page.url, profileID = visit.page.profileID, now = Date()
+        let url = visit.page.url, profileID = visit.page.profileID
+        // Pages that loaded before are saved, so none comes back after.
+        await pageChangeSave?.value
+        let end = now()
         do {
-            // Axo's first, so the row goes at once, and again once the engine has none of it: a
-            // visit an extension had just added could have been on its way here.
-            try await store.history.forget(url, through: now, profileID: profileID)
-            await pool.deleteHistory(of: [url], profileID: profileID)
-            await engineHistoryChangesApplied()
-            try await store.history.forget(url, through: now, profileID: profileID)
+            // After any step being recorded or undone, and before the next.
+            await takeOrganizingTurn()
+            let deletion: HistoryDeletion
+            do {
+                defer { endOrganizingTurn() }
+                organizingHistory.forgetClosedTabs(profileID: profileID, spaceIDs: spaceIDs(of: profileID)) { $0 == url && $1 <= end }
+                deletion = try await store.history.forget(url, through: end, profileID: profileID)
+            }
+            await historyWasDeleted()
+            await finish(deletion)
             announce("Deleted \(visit.page.title.isEmpty ? url.host() ?? "page" : visit.page.title) from history")
         } catch {
             report(error, "Axo couldn't delete the page from history.")
@@ -64,29 +71,73 @@ extension BrowserModel {
 
     /// Clears the history of a profile, or of every profile for `nil`, and the engine's copy. A
     /// page last visited in `range` goes with its earlier visits; tabs closed in it can't be
-    /// reopened. Open tabs, downloads, and website data stay.
+    /// reopened, by Undo either. Open tabs, downloads, and website data stay.
     public func clearHistory(_ range: HistoryClearRange, profileID: Profile.ID?) async {
-        let now = Date(), start = range.start(now: now)
+        await pageChangeSave?.value
+        let end = now(), start = range.start(now: end)
         do {
             let profiles = try await store.profiles().map(\.id)
             let cleared = profileID.map { id in profiles.filter { $0 == id } } ?? profiles
-            // Undoing a closed tab or a deleted Space would bring back what's being cleared.
-            organizingHistory = OrganizingHistory()
+            // The profile chosen was deleted, with its history, while the sheet was open.
+            guard !cleared.isEmpty else { return }
             // Every profile's rows first, so the lists empty at once, then the engine's copies.
-            var pages: [Profile.ID: [URL]] = [:]
-            for id in cleared { pages[id] = try await store.history.clear(from: start, through: now, profileID: id) }
-            for id in cleared {
-                await pool.deleteHistory(from: start, to: start == nil ? nil : now, profileID: id)
-                // Pages also visited before the range, which Axo forgets whole.
-                if start != nil { await pool.deleteHistory(of: pages[id] ?? [], profileID: id) }
-                // A visit an extension had just added could have been on its way here.
-                await engineHistoryChangesApplied()
-                try await store.history.clear(from: start, through: now, profileID: id)
+            var deletions: [HistoryDeletion] = []
+            await takeOrganizingTurn()
+            do {
+                defer { endOrganizingTurn() }
+                for id in cleared {
+                    organizingHistory.forgetClosedTabs(profileID: id, spaceIDs: spaceIDs(of: id)) { $1 >= start ?? .distantPast && $1 <= end }
+                    deletions.append(try await store.history.clear(from: start, through: end, profileID: id))
+                }
             }
-            postNotice("History cleared")
+            await historyWasDeleted()
+            var isDone = true
+            for deletion in deletions {
+                let isDeleted = await finish(deletion)
+                isDone = isDone && isDeleted
+            }
+            postNotice(isDone ? "History cleared" : "History cleared. Visited links reset when Axo next opens.")
         } catch {
             report(error, "Axo couldn't clear history.")
         }
+    }
+
+    /// Deletes from the engine's copy of history what quitting, or an engine that failed, left
+    /// there last time.
+    func finishHistoryDeletions() async {
+        for deletion in (try? await store.history.unfinishedDeletions()) ?? [] {
+            await finish(deletion, isResuming: true)
+        }
+    }
+
+    /// Deletes what `deletion` did from the engine's copy, and forgets the deletion once that's
+    /// done. Returns whether it is; if not, it's tried again at the next launch.
+    @discardableResult
+    private func finish(_ deletion: HistoryDeletion, isResuming: Bool = false) async -> Bool {
+        let profileID = deletion.profileID
+        var isDone = true
+        if deletion.isRange {
+            // Without an end, the engine deletes everything its fastest and most thorough way, but
+            // visits made since then too, which a deletion resumed later must keep.
+            let end = deletion.start == nil && !isResuming ? nil : deletion.end
+            isDone = await pool.deleteHistory(from: deletion.start, to: end, profileID: profileID)
+        }
+        // For a range, pages also visited before it, which Axo forgets whole.
+        if isDone { isDone = await pool.deleteHistory(of: deletion.urls, before: deletion.end, profileID: profileID) }
+        historyDeletionCount += 1
+        // A visit an extension had just added could have been on its way to Axo's history.
+        await engineHistoryChangesApplied()
+        do {
+            try await store.history.repeat(deletion)
+            if isDone { try await store.history.finish(deletion) }
+        } catch {
+            return false
+        }
+        return isDone
+    }
+
+    private func spaceIDs(of profileID: Profile.ID) -> Set<Space.ID> {
+        Set(spaces.filter { $0.profileID == profileID }.map(\.id))
     }
 }
 
@@ -124,7 +175,7 @@ struct ClearHistorySheet: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
             } footer: {
-                Text(Self.message(for: range, hasSeveralSpaces: model.spaces.count > 1))
+                Text(Self.message(for: range, in: scope))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("historyClearMessage")
             }
@@ -148,13 +199,31 @@ struct ClearHistorySheet: View {
         }
     }
 
-    /// What clearing does, plainly. History belongs to a profile, whose Spaces share it.
-    static func message(for range: HistoryClearRange, hasSeveralSpaces: Bool) -> String {
-        let place = hasSeveralSpaces ? " in any of the profile's Spaces" : ""
+    /// Whose history it clears.
+    enum Scope {
+        /// A profile with one Space, or with several, which share its history.
+        case oneSpace, severalSpaces
+        case everyProfile
+    }
+
+    private var scope: Scope {
+        let profiles = model.allProfiles
+        if profileID == nil, profiles.count > 1 { return .everyProfile }
+        let chosen = profileID ?? profiles.first?.id
+        return model.spaces.filter { $0.profileID == chosen }.count > 1 ? .severalSpaces : .oneSpace
+    }
+
+    /// What clearing does, plainly.
+    static func message(for range: HistoryClearRange, in scope: Scope) -> String {
+        let place = switch scope {
+        case .oneSpace: ""
+        case .severalSpaces: " in any of the profile's Spaces"
+        case .everyProfile: " in any profile"
+        }
         let pages = range == .all
             ? "Every page you visited\(place) is deleted, and closed tabs can't be reopened."
             : "Pages you visited\(place) in this time are deleted, with any earlier visits to them, and tabs you closed in it can't be reopened."
-        return pages + " Open tabs, downloads, cookies, and website data stay. This can't be undone."
+        return pages + " Open tabs stay, but may lose those pages from Back and Forward. Downloads, cookies, and website data stay. This can't be undone."
     }
 }
 #endif
