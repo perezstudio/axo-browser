@@ -2094,9 +2094,8 @@ final class AxoUITests: XCTestCase {
         app.menuBars.menuItems["Clear History…"].click()
         let confirm = app.buttons["confirmClearHistory"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        let range = app.popUpButtons["historyClearRange"]
-        XCTAssertEqual(range.value as? String, "The Last Hour")
-        XCTAssertFalse(app.popUpButtons["historyClearProfile"].exists, "Nothing to choose with one profile")
+        XCTAssertEqual(app.radioButtons["The Last Hour"].value as? Int, 1, "It starts on the least")
+        XCTAssertFalse(app.radioButtons["All Profiles"].exists, "Nothing to choose with one profile")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertFalse(confirm.waitForNonExistence(timeout: 1), "Return clears nothing")
         app.typeKey(.escape, modifierFlags: [])

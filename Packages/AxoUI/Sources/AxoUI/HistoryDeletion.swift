@@ -158,16 +158,19 @@ struct ClearHistorySheet: View {
         Form {
             // Sheets don't show their navigation title, so the sheet names itself.
             Section {
+                // Radio buttons: a pop-up in a sheet has no action VoiceOver can press, which the
+                // audit fails on (as in the New Space and Website Permissions sheets).
                 Picker("Clear", selection: $range) {
                     ForEach(HistoryClearRange.allCases) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.radioGroup)
                 .accessibilityIdentifier("historyClearRange")
                 if model.allProfiles.count > 1 {
                     Picker("Profile", selection: $profileID) {
                         Text("All Profiles").tag(Profile.ID?.none)
-                        Divider()
                         ForEach(model.allProfiles) { Text($0.name).tag(Profile.ID?.some($0.id)) }
                     }
+                    .pickerStyle(.radioGroup)
                     .accessibilityIdentifier("historyClearProfile")
                 }
             } header: {
