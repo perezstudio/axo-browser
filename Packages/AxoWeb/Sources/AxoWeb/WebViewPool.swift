@@ -877,16 +877,23 @@ public final class WebViewPool {
     // MARK: Profiles
 
     /// Removes a profile's cookies, caches, and other website data, signing it out of sites.
-    /// Its open pages keep what they already loaded.
-    public func clearWebsiteData(for profileID: Profile.ID) async {
+    /// Its open pages keep what they already loaded. Returns whether it's done.
+    @discardableResult
+    public func clearWebsiteData(for profileID: Profile.ID) async -> Bool {
         await engine.clearWebsiteData(for: profileID)
     }
 
     /// Removes one site's cookies, caches, and other website data in a profile: `url`'s site (its
     /// registrable domain and subdomains), signing the profile out of it. Open pages keep what
-    /// they already loaded.
-    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async {
+    /// they already loaded. Returns whether it's done.
+    @discardableResult
+    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async -> Bool {
         await engine.clearWebsiteData(forSite: url, profileID: profileID)
+    }
+
+    /// Returns once the engine has started, or can't.
+    public func waitUntilEngineStarted() async {
+        await engine.waitUntilStarted()
     }
 
     /// Deletes the visits to these pages before `end` from the engine's own copy of a profile's

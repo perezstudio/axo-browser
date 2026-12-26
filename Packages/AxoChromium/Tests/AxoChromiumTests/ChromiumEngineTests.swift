@@ -1299,12 +1299,12 @@ struct ChromiumEngineTests {
     @Test func profileDataGoesToTheEngine() async throws {
         let scheduled = Scheduled()
         let engine = makeEngine(scheduled: scheduled)
-        await engine.clearWebsiteData(for: profileID)
+        _ = await engine.clearWebsiteData(for: profileID)
         #expect(FakeProfile.made.isEmpty, "Nothing to clear when the engine never runs")
 
         // Clearing while the engine starts waits for it.
         engine.start()
-        let clearing = Task { await engine.clearWebsiteData(for: profileID) }
+        let clearing = Task { _ = await engine.clearWebsiteData(for: profileID) }
         await Task.yield()
         scheduled.run()
         await clearing.value
@@ -1331,7 +1331,7 @@ struct ChromiumEngineTests {
         engine.setWindowPages([first], active: first, profileID: profileID)
         engine.setWindowPages([second, first], active: second, profileID: profileID)
         #expect(engine.extensions(profileID: profileID).isEmpty)
-        let clearing = Task { await engine.clearWebsiteData(for: profileID) }
+        let clearing = Task { _ = await engine.clearWebsiteData(for: profileID) }
         await Task.yield()
         #expect(FakeProfile.loads == [profileID], "They share one load")
         #expect(FakePage.made.isEmpty && FakeWindow.made.isEmpty && !engine.isFollowing(profileID))
@@ -1369,7 +1369,7 @@ struct ChromiumEngineTests {
         FakeProfile.holdsLoads = true
         FakeProfile.removalError = nil
         let page = engine.makePage(profileID: profileID)
-        let clearing = Task { await engine.clearWebsiteData(for: profileID) }
+        let clearing = Task { _ = await engine.clearWebsiteData(for: profileID) }
         await Task.yield()
         try await engine.removeWebsiteData(for: profileID)
         FakeProfile.finishLoads()
@@ -1377,7 +1377,7 @@ struct ChromiumEngineTests {
         #expect(FakePage.made.isEmpty && FakeWindow.made.isEmpty)
         #expect(!engine.isFollowing(profileID))
         #expect(FakeProfile.made[profileID]?.clearCount == 0)
-        #expect(page.loadError == nil, "It's on its way out")
+        #expect(page.loadError != nil, "Never blank, should the profile come back through iCloud")
         #expect(FakeProfile.removed == [profileID])
     }
 
@@ -1402,10 +1402,17 @@ struct ChromiumEngineTests {
 
         page.retryFailedLoad()
         #expect(page.loadError != nil, "Still not")
+        #expect(await engine.clearWebsiteData(for: profileID) == false, "Nothing was cleared")
+        #expect(await engine.clearWebsiteData(forSite: url, profileID: profileID) == false)
+        page.reload()
+        let next = URL(string: "https://example.com/next")!
+        page.load(next)
+        #expect(FakeProfile.loads.count == loads + 5, "Reloading and a new address try again too")
+        #expect(page.loadError?.url == next)
         FakeProfile.loadError = nil
         page.retryFailedLoad()
         #expect(page.loadError == nil)
-        #expect(FakePage.made.first?.loads == [url], "It loads what it was asked to")
+        #expect(FakePage.made.first?.loads == [next], "It loads what it was asked to last")
         #expect(FakePage.made.first?.reloads == 0, "Once, not reloaded as well")
         #expect(other.loadError == nil && FakePage.made.count == 2, "The profile's other pages come back too")
         #expect(FakeWindow.made.first?.pages.count == 2, "Both in its window")
@@ -1423,11 +1430,11 @@ struct ChromiumEngineTests {
         let scheduled = Scheduled()
         let engine = makeEngine(scheduled: scheduled)
         let site = URL(string: "https://news.example.com")!
-        await engine.clearWebsiteData(forSite: site, profileID: profileID)
+        _ = await engine.clearWebsiteData(forSite: site, profileID: profileID)
         #expect(FakeProfile.made.isEmpty, "Nothing to clear when the engine never runs")
 
         engine.start()
-        let clearing = Task { await engine.clearWebsiteData(forSite: site, profileID: profileID) }
+        let clearing = Task { _ = await engine.clearWebsiteData(forSite: site, profileID: profileID) }
         await Task.yield()
         scheduled.run()
         await clearing.value
@@ -1489,7 +1496,7 @@ struct ChromiumEngineTests {
         // Late calls for the profile, such as a bookmark send already on its way.
         engine.setBookmarks(tree, profileID: profileID)
         #expect(engine.extensions(profileID: profileID).isEmpty)
-        await engine.clearWebsiteData(for: profileID)
+        _ = await engine.clearWebsiteData(for: profileID)
         #expect(FakeProfile.made[profileID] == nil, "It isn't created again")
     }
 

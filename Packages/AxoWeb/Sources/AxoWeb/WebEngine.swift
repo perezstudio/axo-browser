@@ -21,13 +21,18 @@ public protocol WebEngine: AnyObject {
     /// load. Turned-off customizations are skipped.
     func setSiteCustomizations(_ customizations: [SiteCustomization])
 
+    /// Returns once the engine has started, or can't. Engines that are always ready return at once.
+    func waitUntilStarted() async
+
     /// Removes a profile's cookies, caches, and other website data, signing it out of sites.
-    func clearWebsiteData(for profileID: Profile.ID) async
+    /// Returns whether it's done; an engine that failed, or can't load the profile, can't.
+    func clearWebsiteData(for profileID: Profile.ID) async -> Bool
 
     /// Removes one site's cookies, caches, and other website data in a profile: `url`'s site (its
     /// registrable domain, such as `github.com` for `gist.github.com`, with its subdomains),
-    /// signing the profile out of it. History and permission answers stay.
-    func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async
+    /// signing the profile out of it. History and permission answers stay. Returns whether it's
+    /// done.
+    func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async -> Bool
 
     /// Deletes the visits to these pages before `end` from the engine's own copy of a profile's
     /// history (#59), if it keeps one: Chromium's visited links and extensions' `chrome.history`
@@ -66,6 +71,7 @@ public protocol WebEngine: AnyObject {
 }
 
 extension WebEngine {
+    public func waitUntilStarted() async {}
     public func deleteHistory(of urls: [URL], before end: Date, profileID: Profile.ID) async -> Bool { true }
     public func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async -> Bool { true }
     public func setWindowPages(_ pages: [any EnginePage], active: (any EnginePage)?, profileID: Profile.ID) {}

@@ -175,7 +175,10 @@ extension BrowserModel {
     public func clearSiteData(_ request: SiteDataClear) async {
         guard allProfiles.contains(where: { $0.id == request.profileID }),
               let url = URL(string: request.origin.serialized) else { return }
-        await pool.clearWebsiteData(forSite: url, profileID: request.profileID)
+        guard await pool.clearWebsiteData(forSite: url, profileID: request.profileID) else {
+            postNotice("Couldn't clear website data for \(request.origin.displayName)")
+            return
+        }
         postNotice("Cleared website data for \(request.origin.displayName)")
     }
 

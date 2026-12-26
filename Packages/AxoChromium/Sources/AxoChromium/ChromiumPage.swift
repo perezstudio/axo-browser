@@ -110,6 +110,7 @@ final class ChromiumPage: NSObject, EnginePage {
             page.load(url)
         } else {
             pendingLoad = .url(url)
+            attachAgain()
         }
     }
 
@@ -128,7 +129,13 @@ final class ChromiumPage: NSObject, EnginePage {
                          url: entry["url"] as? URL ?? URL(string: "about:blank")!)
         }
     }
-    func reload() { page?.reload() }
+    func reload() {
+        if let page {
+            page.reload()
+        } else {
+            attachAgain()
+        }
+    }
     func stopLoading() { page?.stopLoading() }
 
     func find(_ text: String, backwards: Bool) async -> Bool {
@@ -272,11 +279,7 @@ final class ChromiumPage: NSObject, EnginePage {
     func leaveWarning() { page?.leaveWarning() }
     /// Reloads the error page's entry, which tries the original request again.
     func retryFailedLoad() {
-        if retryAttaching != nil {
-            attachAgain()
-        } else {
-            page?.reload()
-        }
+        reload()
     }
 
     /// Asks for the engine's page again, if its profile couldn't be loaded before.

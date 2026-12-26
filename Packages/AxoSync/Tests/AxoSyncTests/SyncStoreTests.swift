@@ -275,6 +275,7 @@ struct SyncStoreTests {
 
         #expect(try await iPad.tabs.spaces().map(\.id) == [space.id])
         #expect(try await iPad.tabs.profiles().map(\.id) == [space.profileID], "The unused local profile goes too")
+        #expect(try await iPad.tabs.unfinishedProfileDeletions().isEmpty, "But never its cookies and logins, which nobody asked to delete")
         #expect(try await iPad.tabs.tab(id: open.id)?.spaceID == space.id, "Open tabs move into the synced Space")
         #expect(try await iPad.tabs.downloads.all().map(\.profileID) == [space.profileID], "Downloads move too")
         for try await visits in iPad.tabs.history.observeVisits(matching: "read", in: space.id, limit: 10) {

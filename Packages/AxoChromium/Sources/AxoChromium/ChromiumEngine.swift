@@ -235,11 +235,10 @@ public final class ChromiumEngine: WebEngine {
         load(page.profileID) { [self] profile in
             guard !page.isClosed else { return }
             guard let profile else {
-                // A deleted profile's page is on its way out; there's nothing to say.
-                if !removedProfiles.contains(page.profileID) {
-                    failedPages.add(page)
-                    page.failToAttach { [weak self] in self?.attach($0) }
-                }
+                // Said for a deleted profile too: iCloud can bring one back, which the engine
+                // loads again only once Axo has been reopened.
+                failedPages.add(page)
+                page.failToAttach { [weak self] in self?.attach($0) }
                 return
             }
             let enginePage = classes.page.page(with: profile)
@@ -483,18 +482,23 @@ public final class ChromiumEngine: WebEngine {
     /// Not supported by the Chromium engine yet (Phase 3); customizations are ignored.
     public func setSiteCustomizations(_ customizations: [SiteCustomization]) {}
 
+    public func waitUntilStarted() async { _ = await whenReady() }
+
     /// Clears a profile's website data (not its history, which is Axo's), once the engine is
-    /// ready.
-    public func clearWebsiteData(for profileID: Profile.ID) async {
-        guard let profile = await loadedProfile(profileID) else { return }
+    /// ready. False when the engine or the profile can't be loaded.
+    public func clearWebsiteData(for profileID: Profile.ID) async -> Bool {
+        guard let profile = await loadedProfile(profileID) else { return false }
         await profile.clearWebsiteData()
+        return true
     }
 
     /// Removes one site's website data in a profile, once the engine is ready: the registrable
     /// domain of `url` and its subdomains (the engine works out the site).
-    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async {
-        guard let profile = await loadedProfile(profileID) else { return }
+    /// False when the engine or the profile can't be loaded.
+    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async -> Bool {
+        guard let profile = await loadedProfile(profileID) else { return false }
         await profile.clearWebsiteData(forSite: url)
+        return true
     }
 
     /// Deletes these pages' visits before `end` from the engine's copy of a profile's history,

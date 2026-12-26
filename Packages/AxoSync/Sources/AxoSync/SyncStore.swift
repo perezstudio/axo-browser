@@ -248,8 +248,10 @@ public final class SyncStore: Sendable {
                 try db.execute(sql: "UPDATE download SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
                 // So does its history, but for pages the other already has.
                 try db.execute(sql: "UPDATE OR IGNORE historyItem SET profileID = (SELECT profileID FROM space WHERE id = ?) WHERE profileID = ?", arguments: [target, profileID])
-                // Its website data stays on disk, unused; nothing here deletes browsing data.
+                // Its website data stays on disk, unused: nobody asked to delete it, so its
+                // deletion isn't one to finish (`TabStore.unfinishedProfileDeletions()`).
                 try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [profileID])
+                try db.execute(sql: "DELETE FROM profileDeletion WHERE profileID = ?", arguments: [profileID])
                 try db.execute(sql: "DELETE FROM syncChange WHERE recordID = ?", arguments: [profileID])
             }
             return (spaceID, target)

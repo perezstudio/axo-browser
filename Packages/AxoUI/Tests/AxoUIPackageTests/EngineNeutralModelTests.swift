@@ -303,6 +303,34 @@ struct EngineNeutralModelTests {
         #expect(!engine.removedProfiles.contains(home.profileID))
     }
 
+    /// iCloud can bring a deleted profile back while the engine starts: its data stays.
+    @Test func aProfileThatComesBackKeepsItsData() async throws {
+        let work = try #require(await model.addProfile(named: "Work"))
+        engine.removalError = CancellationError()
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        engine.removalError = nil
+        engine.whileStarting = { [store] in
+            try? await store.database.writer.write { db in try work.insert(db) }
+        }
+        await model.finishProfileDeletions()
+        #expect(engine.removedProfiles.isEmpty)
+        #expect(try await store.profiles().contains { $0.id == work.id })
+    }
+
+    /// Never "cleared" when it wasn't.
+    @Test func clearingWebsiteDataThatFailsSaysSo() async throws {
+        let page = try await openPage(URL(string: "https://news.example.com/")!)
+        engine.clearsWebsiteData = false
+        var said: [String] = []
+        model.announce = { said.append($0) }
+        await model.clearWebsiteData(for: page.profileID)
+        #expect(model.alertMessage != nil)
+        #expect(!said.contains("Website data cleared"))
+        model.confirmClearSiteData()
+        await model.clearSiteData(try #require(model.siteDataClear))
+        #expect(model.notice?.message == "Couldn't clear website data for news.example.com")
+    }
+
     @Test func aDeletedProfilesDataIsForgottenOnceItsGone() async throws {
         let work = try #require(await model.addProfile(named: "Work"))
         await model.deleteProfile(work.id, movingSpacesTo: nil)

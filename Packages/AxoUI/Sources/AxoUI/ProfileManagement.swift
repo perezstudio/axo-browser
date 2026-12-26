@@ -56,6 +56,9 @@ extension BrowserModel {
     /// the database recorded as deleted, never folders it merely doesn't know.
     func finishProfileDeletions() async {
         for id in (try? await store.unfinishedProfileDeletions()) ?? [] {
+            // Starting the engine takes a while, and iCloud can bring the profile back meanwhile.
+            await pool.waitUntilEngineStarted()
+            guard (try? await store.unfinishedProfileDeletions().contains(id)) == true else { continue }
             await removeData(ofDeletedProfile: id)
         }
     }
@@ -79,7 +82,10 @@ extension BrowserModel {
 
     /// Signs a profile out of every site by removing its cookies and website data.
     public func clearWebsiteData(for profileID: Profile.ID) async {
-        await pool.clearWebsiteData(for: profileID)
+        guard await pool.clearWebsiteData(for: profileID) else {
+            alertMessage = "Axo couldn't clear the profile's website data. Quit and reopen Axo, then try again."
+            return
+        }
         // That clears the engine's own copy of site answers too; Axo's still count.
         await syncLastingPermissions(profileID: profileID)
         announce("Website data cleared")
