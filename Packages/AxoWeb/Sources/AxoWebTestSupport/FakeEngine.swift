@@ -85,12 +85,23 @@ public final class FakeEngine: WebEngine {
         siteCustomizations = customizations
     }
 
-    public func clearWebsiteData(for profileID: Profile.ID) async {
+    /// Runs while the engine starts, for what can happen meanwhile.
+    public var whileStarting: () async -> Void = {}
+    public func waitUntilStarted() async { await whileStarting() }
+
+    /// Whether it can clear website data, as an engine that can't load the profile can't.
+    public var clearsWebsiteData = true
+
+    public func clearWebsiteData(for profileID: Profile.ID) async -> Bool {
+        guard clearsWebsiteData else { return false }
         clearedProfiles.append(profileID)
+        return true
     }
 
-    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async {
+    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async -> Bool {
+        guard clearsWebsiteData else { return false }
         clearedSites.append((url, profileID))
+        return true
     }
 
     /// The pages, and the ranges of time, deleted from the engine's copy of history, in order.
@@ -115,7 +126,11 @@ public final class FakeEngine: WebEngine {
         return true
     }
 
+    /// Why removing a profile's data fails, as when the engine isn't running.
+    public var removalError: (any Error)?
+
     public func removeWebsiteData(for profileID: Profile.ID) async throws {
+        if let removalError { throw removalError }
         removedProfiles.append(profileID)
     }
 }

@@ -15,7 +15,7 @@
 
 #import <AppKit/AppKit.h>
 
-#define AXO_ENGINE_API_VERSION 45
+#define AXO_ENGINE_API_VERSION 46
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -157,9 +157,13 @@ NS_SWIFT_UI_ACTOR
 /// Axo's profile ID.
 @property(nonatomic, readonly) NSUUID* identifier;
 
-/// The profile for `identifier`, created on first use. The engine must be running.
-+ (id<AXOProfile>)profileWithIdentifier:(NSUUID*)identifier
-    NS_SWIFT_NAME(profile(withIdentifier:));
+/// Loads the profile for `identifier`, made on first use, reading its files off the main thread.
+/// The engine must be running. `completion` gets the profile, or an error when it can't be loaded
+/// (its files are unusable, it was removed, or the engine is shutting down). It's called before
+/// this returns when the profile is already loaded. Calls for one profile share one load.
++ (void)loadProfileWithIdentifier:(NSUUID*)identifier
+                       completion:(void (^)(id<AXOProfile> _Nullable profile, NSError* _Nullable error))completion
+    NS_SWIFT_NAME(loadProfile(withIdentifier:completion:));
 
 /// Removes cookies, caches, and other website data.
 - (void)clearWebsiteDataWithCompletion:(void (^)(void))completion;
@@ -373,7 +377,11 @@ NS_SWIFT_UI_ACTOR
                  completion:(void (^)(NSString* _Nullable extensionID, NSError* _Nullable error))completion
     NS_SWIFT_NAME(installPackage(at:completion:));
 
-/// Deletes a profile's data for good. Close its pages first.
+/// Deletes a profile and its data for good, loaded or not: its pages and windows close, its data
+/// is wiped, and its folder goes once Chromium lets go of the profile, at the latest when the
+/// engine shuts down or, after a crash, when it next starts. `completion` is called once the
+/// deletion can no longer be lost, which can be before the folder is gone. The profile can't be
+/// loaded again while the engine runs.
 + (void)removeProfileWithIdentifier:(NSUUID*)identifier
                          completion:(void (^)(NSError* _Nullable error))completion
     NS_SWIFT_NAME(removeProfile(withIdentifier:completion:));

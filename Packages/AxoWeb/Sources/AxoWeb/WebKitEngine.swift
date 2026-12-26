@@ -91,19 +91,21 @@ public final class WebKitEngine: WebEngine {
         }
     }
 
-    public func clearWebsiteData(for profileID: Profile.ID) async {
+    public func clearWebsiteData(for profileID: Profile.ID) async -> Bool {
         await dataStore(for: profileID).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        return true
     }
 
-    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async {
+    public func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host(percentEncoded: false), !host.isEmpty else { return }
+              let host = url.host(percentEncoded: false), !host.isEmpty else { return true }
         let store = dataStore(for: profileID)
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)
         // WebKit keeps a record per site, named for its registrable domain.
-        guard let site = WebsiteDataSite.recordName(forHost: host, among: records.map(\.displayName)) else { return }
+        guard let site = WebsiteDataSite.recordName(forHost: host, among: records.map(\.displayName)) else { return true }
         await store.removeData(ofTypes: types, for: records.filter { $0.displayName.lowercased() == site })
+        return true
     }
 
     public func removeWebsiteData(for profileID: Profile.ID) async throws {

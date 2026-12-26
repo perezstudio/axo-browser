@@ -44,11 +44,30 @@ extension BrowserModel {
             let movedTabs = try await store.deleteProfile(id: id, movingSpacesTo: replacement)
             await discardWebViews(for: movedTabs)
             await pool.downloads.removeDownloads(ofDeletedProfiles: [id])
-            await pool.removeWebsiteData(for: id)
+            await removeData(ofDeletedProfile: id)
             announce("Deleted \(name)")
         } catch {
             report(error, "Axo couldn't delete the profile.")
         }
+    }
+
+    /// Deletes the website data of profiles deleted earlier that still have it (#57): quitting or
+    /// the engine cut the deletion short, or they were deleted on another device. Only profiles
+    /// the database recorded as deleted, never folders it merely doesn't know.
+    func finishProfileDeletions() async {
+        for id in (try? await store.unfinishedProfileDeletions()) ?? [] {
+            // Starting the engine takes a while, and iCloud can bring the profile back meanwhile.
+            await pool.waitUntilEngineStarted()
+            guard (try? await store.unfinishedProfileDeletions().contains(id)) == true else { continue }
+            await removeData(ofDeletedProfile: id)
+        }
+    }
+
+    /// Deletes a deleted profile's website data, and forgets the profile once that's certain; if
+    /// it isn't, the next launch tries again.
+    private func removeData(ofDeletedProfile id: Profile.ID) async {
+        guard await pool.removeWebsiteData(for: id) else { return }
+        try? await store.finishProfileDeletion(id: id)
     }
 
     /// Moves a Space to another profile. Its pages reload with that profile's cookies and
@@ -63,7 +82,10 @@ extension BrowserModel {
 
     /// Signs a profile out of every site by removing its cookies and website data.
     public func clearWebsiteData(for profileID: Profile.ID) async {
-        await pool.clearWebsiteData(for: profileID)
+        guard await pool.clearWebsiteData(for: profileID) else {
+            alertMessage = "Axo couldn't clear the profile's website data. Quit and reopen Axo, then try again."
+            return
+        }
         // That clears the engine's own copy of site answers too; Axo's still count.
         await syncLastingPermissions(profileID: profileID)
         announce("Website data cleared")

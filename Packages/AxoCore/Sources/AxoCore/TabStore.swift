@@ -265,8 +265,24 @@ public final class TabStore: Sendable {
         }
     }
 
+    /// Profiles deleted, here or through iCloud, whose website data may still be on disk: nobody
+    /// has called ``finishProfileDeletion(id:)`` for them yet. Never one that exists.
+    public func unfinishedProfileDeletions() async throws -> [Profile.ID] {
+        try await database.writer.read { db in
+            try UUID.fetchAll(db, sql: "SELECT profileID FROM profileDeletion WHERE profileID NOT IN (SELECT id FROM profile)")
+        }
+    }
+
+    /// Forgets a deleted profile, once its website data is gone.
+    public func finishProfileDeletion(id: Profile.ID) async throws {
+        try await database.writer.write { db in
+            try db.execute(sql: "DELETE FROM profileDeletion WHERE profileID = ?", arguments: [id])
+        }
+    }
+
     /// Deletes a profile, first moving the Spaces that use it to `replacement`. Removing its
-    /// website data is the caller's job (`WebViewPool.removeWebsiteData(for:)` in AxoWeb).
+    /// website data is the caller's job (`WebViewPool.removeWebsiteData(for:)` in AxoWeb), then
+    /// ``finishProfileDeletion(id:)``; until then ``unfinishedProfileDeletions()`` lists it.
     ///
     /// - Returns: The IDs of the moved Spaces' tabs, whose live web views should be discarded.
     /// - Throws: ``TabStoreError/cannotDeleteLastProfile``, ``TabStoreError/profileNotFound(_:)``,

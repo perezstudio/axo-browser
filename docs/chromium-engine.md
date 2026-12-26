@@ -44,7 +44,7 @@ WebKit-only features stay reachable through `WebKitEngine` and small pool extens
 
 The Swift side never imports Chromium headers. It links one binary framework with a small, stable Objective-C API:
 
-- profiles: create, open, clear data, delete
+- profiles: load (off the main thread), clear data, delete
 - pages: create for a profile, get the `NSView`, navigate, events, find, snapshot, print, run a script in an isolated world, save and restore history
 - extensions: list, install, enable, remove, toolbar actions, popups, permission prompts
 - DevTools: open, close, dock
@@ -56,6 +56,8 @@ The `AxoChromium` Swift package wraps that API as a `ChromiumEngine` that confor
 - **Principal class:** set `NSPrincipalClass` to `AXOApplication`, which the framework provides. Chrome's browser code requires `NSApp` to be Chrome's own application class.
 - **Starting the engine:** call `AXOEngine.runWithConfiguration(_:ready:)` once after launch, from a run-loop callout (`RunLoop.main.perform`), never a main-queue block. Chromium's main loop runs nested inside AppKit's, so SwiftUI keeps owning app launch, but the call only returns when the engine shuts down. `ready` reports when pages can be made.
 - **Quitting:** quitting the app shuts the engine down first; `AXOApplication` handles it. The engine quits the way Chrome's own Quit does, which also ends Chrome's background modes, and it turns off the Chrome features that would run in the background (Omnibox Everywhere, which Chromium's field trial testing config turns on, and Glic, on by default). Pages and windows asked for after shutdown stay empty. The engine's `scripts/test_quit.sh` checks it.
+
+- **Profiles:** load one with `loadProfile(withIdentifier:completion:)`, which reads its files off the main thread; pages and windows need the loaded profile, so what's asked for meanwhile waits. Delete one with `removeProfile(withIdentifier:completion:)`, and keep a record of the deletion until it answers without an error, so one cut short is finished at the next launch. A deleted profile that comes back (iCloud can bring one back) loads again only after Axo is reopened. Profiles deleted before API version 46 left their folders behind, and Axo can't tell them from a profile a restored database lost, so it leaves them alone.
 
 For now the engine is compiled into Chromium's own `Chromium Framework.framework`, which brings Chrome's helper apps and packaging with it. Renaming it to `AxoEngine` and publishing it as a downloadable framework come later, with release packaging.
 

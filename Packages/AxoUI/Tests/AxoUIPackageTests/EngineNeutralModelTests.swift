@@ -10,12 +10,14 @@ import Testing
 @MainActor
 struct EngineNeutralModelTests {
     let engine = FakeEngine()
+    let store: TabStore
     let model: BrowserModel
 
     init() async throws {
+        store = try TabStore.makeInMemory()
         let pool = WebViewPool(engine: engine)
         pool.reportsScreenTimeUsage = false
-        model = BrowserModel(store: try TabStore.makeInMemory(), pool: pool)
+        model = BrowserModel(store: store, pool: pool)
         model.announce = { _ in }
         await model.start()
     }
@@ -278,6 +280,62 @@ struct EngineNeutralModelTests {
         #expect(page !== old)
         #expect(page.profileID == work.id, "Never the deleted profile's website data")
         #expect(engine.pages.allSatisfy { $0 === old || $0.profileID == work.id }, "No page made for the deleted profile")
+    }
+
+    /// Quitting, or an engine that fails, can cut deleting a profile's data short (#57): the next
+    /// launch deletes the rest, and only for profiles that were deleted.
+    @Test func aDeletedProfilesDataGoesAtTheNextLaunchIfItCouldntNow() async throws {
+        let home = try #require(model.space)
+        let work = try #require(await model.addProfile(named: "Work"))
+        engine.removalError = CancellationError()
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        #expect(try await store.unfinishedProfileDeletions() == [work.id])
+
+        let engine = FakeEngine()
+        let pool = WebViewPool(engine: engine)
+        pool.reportsScreenTimeUsage = false
+        let relaunched = BrowserModel(store: store, pool: pool)
+        relaunched.announce = { _ in }
+        await relaunched.start()
+        try await waitUntil { engine.removedProfiles == [work.id] }
+        for _ in 0..<200 where try await !store.unfinishedProfileDeletions().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try await store.unfinishedProfileDeletions().isEmpty)
+        #expect(!engine.removedProfiles.contains(home.profileID))
+    }
+
+    /// iCloud can bring a deleted profile back while the engine starts: its data stays.
+    @Test func aProfileThatComesBackKeepsItsData() async throws {
+        let work = try #require(await model.addProfile(named: "Work"))
+        engine.removalError = CancellationError()
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        engine.removalError = nil
+        engine.whileStarting = { [store] in
+            try? await store.database.writer.write { db in try work.insert(db) }
+        }
+        await model.finishProfileDeletions()
+        #expect(engine.removedProfiles.isEmpty)
+        #expect(try await store.profiles().contains { $0.id == work.id })
+    }
+
+    /// Never "cleared" when it wasn't.
+    @Test func clearingWebsiteDataThatFailsSaysSo() async throws {
+        let page = try await openPage(URL(string: "https://news.example.com/")!)
+        engine.clearsWebsiteData = false
+        var said: [String] = []
+        model.announce = { said.append($0) }
+        await model.clearWebsiteData(for: page.profileID)
+        #expect(model.alertMessage != nil)
+        #expect(!said.contains("Website data cleared"))
+        model.confirmClearSiteData()
+        await model.clearSiteData(try #require(model.siteDataClear))
+        #expect(model.notice?.message == "Couldn't clear website data for news.example.com")
+    }
+
+    @Test func aDeletedProfilesDataIsForgottenOnceItsGone() async throws {
+        let work = try #require(await model.addProfile(named: "Work"))
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        #expect(engine.removedProfiles == [work.id])
+        #expect(try await store.unfinishedProfileDeletions().isEmpty)
     }
 
     @Test func movingTheShownSpaceReloadsItsTabWithTheNewProfile() async throws {

@@ -275,6 +275,7 @@ struct SyncStoreTests {
 
         #expect(try await iPad.tabs.spaces().map(\.id) == [space.id])
         #expect(try await iPad.tabs.profiles().map(\.id) == [space.profileID], "The unused local profile goes too")
+        #expect(try await iPad.tabs.unfinishedProfileDeletions().isEmpty, "But never its cookies and logins, which nobody asked to delete")
         #expect(try await iPad.tabs.tab(id: open.id)?.spaceID == space.id, "Open tabs move into the synced Space")
         #expect(try await iPad.tabs.downloads.all().map(\.profileID) == [space.profileID], "Downloads move too")
         for try await visits in iPad.tabs.history.observeVisits(matching: "read", in: space.id, limit: 10) {
@@ -437,6 +438,19 @@ struct SyncStoreTests {
         let profile = try #require(try await iPad.tabs.profiles().first)
         #expect(SearchEngine.engine(for: profile, in: try await iPad.tabs.searchEngines.engines()).id == SearchEngine.google.id)
         #expect(profile.searchEngineID == nil, "The profile's own change came along")
+    }
+
+    /// A profile deleted on another device leaves its website data here to delete (#57).
+    @Test func aProfileDeletedElsewhereIsRecordedAsDeletedHere() async throws {
+        let work = try await mac.tabs.createProfile(name: "Work")
+        try await mac.sync()
+        try await iPad.sync()
+        #expect(try await iPad.tabs.profiles().contains { $0.id == work.id })
+        #expect(try await !iPad.tabs.unfinishedProfileDeletions().contains(work.id))
+        try await mac.tabs.deleteProfile(id: work.id)
+        try await mac.sync()
+        try await iPad.sync()
+        #expect(try await iPad.tabs.unfinishedProfileDeletions().contains(work.id))
     }
 
     @Test func aProfileFromAnAxoBeforeSearchEnginesShowsSuggestions() async throws {

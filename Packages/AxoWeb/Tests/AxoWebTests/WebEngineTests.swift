@@ -224,7 +224,9 @@ struct WebEngineTests {
 
         await pool.clearWebsiteData(for: profileID)
         await pool.clearWebsiteData(forSite: url, profileID: profileID)
-        await pool.removeWebsiteData(for: other)
+        #expect(await pool.removeWebsiteData(for: other))
+        engine.removalError = CancellationError()
+        #expect(await pool.removeWebsiteData(for: UUID()) == false, "It says when the data may still be there")
 
         #expect(engine.clearedProfiles == [profileID])
         #expect(engine.removedProfiles == [other])

@@ -651,6 +651,25 @@ struct MigrationTests {
         }
     }
 
+    /// Every deleted profile is recorded until its website data is gone (#57), unless it returns.
+    @Test func v25DeletedProfilesAreRecorded() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v24-history-deletions")
+        let kept = UUID(), deleted = UUID()
+        try queue.write { db in
+            for id in [kept, deleted] { try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Pond')", arguments: [id]) }
+        }
+        try AppDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            #expect(try UUID.fetchAll(db, sql: "SELECT profileID FROM profileDeletion").isEmpty)
+            try db.execute(sql: "UPDATE profile SET name = 'Lake' WHERE id = ?", arguments: [kept])
+            try db.execute(sql: "DELETE FROM profile WHERE id = ?", arguments: [deleted])
+            #expect(try UUID.fetchAll(db, sql: "SELECT profileID FROM profileDeletion") == [deleted])
+            try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Pond')", arguments: [deleted])
+            #expect(try UUID.fetchAll(db, sql: "SELECT profileID FROM profileDeletion").isEmpty, "Back again, so its data stays")
+        }
+    }
+
     @Test func deletedRowsAreOverwrittenInTheFile() throws {
         let database = try AppDatabase.makeInMemory()
         #expect(try database.writer.read { try Int.fetchOne($0, sql: "PRAGMA secure_delete") } == 1)
