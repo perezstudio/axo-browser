@@ -141,13 +141,51 @@ struct PageCard: ViewModifier {
             // The shadow comes from a plain shape behind the page, never from the page itself,
             // so resizing doesn't render the page's layers again to find their shadow.
             .background {
-                RoundedRectangle(cornerRadius: Self.cornerRadius)
-                    .fill(.background)
-                    .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
+                PageCardShadow()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             .padding(.top, Self.inset)
+    }
+}
+
+/// The card's plain shape with its shadow, drawn behind the page and, for the part that reaches
+/// over the sidebar, by ``PageCardShadowOverSidebar``: one view, so the two always match.
+private struct PageCardShadow: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: PageCard.cornerRadius)
+            .fill(.background)
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
+    }
+}
+
+/// The part of the page card's shadow that falls on the sidebar. The shadow reaches further than
+/// the card's margin, and the sidebar, a column of its own with its own background, cut it off
+/// in a line at its edge. Drawn over the sidebar's background and under its rows, where the card
+/// is beside it, so the shadow fades out as if the two were one surface.
+struct PageCardShadowOverSidebar: View {
+    /// How far the card has moved right (the Library).
+    var shift: CGFloat = 0
+    /// Whether the card starts at the window's top, with no toolbar above it.
+    var reachesTop = true
+
+    /// Enough of the card for its shadow's left side to look as the whole card's does.
+    private static let cardWidth: CGFloat = 200
+
+    var body: some View {
+        // An overlay, so a sidebar narrower than the shape keeps its own size.
+        Color.clear
+            .overlay(alignment: .trailing) {
+                PageCardShadow()
+                    .frame(width: Self.cardWidth)
+                    .padding(.vertical, PageCard.inset)
+                    .offset(x: Self.cardWidth + PageCard.inset + shift)
+            }
+            // Only what's over the sidebar: the margin beside it draws its own part.
+            .clipped()
+            .ignoresSafeArea(.container, edges: reachesTop ? .vertical : .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

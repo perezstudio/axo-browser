@@ -138,6 +138,22 @@ struct LibraryPageShift: ViewModifier {
     }
 }
 
+/// The page card's shadow on the sidebar, moving with the card as the Library opens. A view of
+/// its own, so a swipe redraws only it.
+struct LibraryCardShadow: View {
+    let library: LibraryState
+    let canvas: ThemeCanvas
+    let sidebarWidth: CGFloat
+    let reachesTop: Bool
+
+    var body: some View {
+        PageCardShadowOverSidebar(
+            shift: library.progress * LibraryLayout.pageShift(window: canvas.frame.width, sidebar: sidebarWidth, section: library.section),
+            reachesTop: reachesTop
+        )
+    }
+}
+
 /// Keeps a notice centered over the part of the page the Library leaves in view.
 struct LibraryNoticeShift: ViewModifier {
     let library: LibraryState
