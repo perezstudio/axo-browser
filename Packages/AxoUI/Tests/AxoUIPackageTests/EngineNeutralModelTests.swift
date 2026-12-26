@@ -10,12 +10,14 @@ import Testing
 @MainActor
 struct EngineNeutralModelTests {
     let engine = FakeEngine()
+    let store: TabStore
     let model: BrowserModel
 
     init() async throws {
+        store = try TabStore.makeInMemory()
         let pool = WebViewPool(engine: engine)
         pool.reportsScreenTimeUsage = false
-        model = BrowserModel(store: try TabStore.makeInMemory(), pool: pool)
+        model = BrowserModel(store: store, pool: pool)
         model.announce = { _ in }
         await model.start()
     }
@@ -278,6 +280,34 @@ struct EngineNeutralModelTests {
         #expect(page !== old)
         #expect(page.profileID == work.id, "Never the deleted profile's website data")
         #expect(engine.pages.allSatisfy { $0 === old || $0.profileID == work.id }, "No page made for the deleted profile")
+    }
+
+    /// Quitting, or an engine that fails, can cut deleting a profile's data short (#57): the next
+    /// launch deletes the rest, and only for profiles that were deleted.
+    @Test func aDeletedProfilesDataGoesAtTheNextLaunchIfItCouldntNow() async throws {
+        let home = try #require(model.space)
+        let work = try #require(await model.addProfile(named: "Work"))
+        engine.removalError = CancellationError()
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        #expect(try await store.unfinishedProfileDeletions() == [work.id])
+
+        let engine = FakeEngine()
+        let pool = WebViewPool(engine: engine)
+        pool.reportsScreenTimeUsage = false
+        let relaunched = BrowserModel(store: store, pool: pool)
+        relaunched.announce = { _ in }
+        await relaunched.start()
+        try await waitUntil { engine.removedProfiles == [work.id] }
+        for _ in 0..<200 where try await !store.unfinishedProfileDeletions().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try await store.unfinishedProfileDeletions().isEmpty)
+        #expect(!engine.removedProfiles.contains(home.profileID))
+    }
+
+    @Test func aDeletedProfilesDataIsForgottenOnceItsGone() async throws {
+        let work = try #require(await model.addProfile(named: "Work"))
+        await model.deleteProfile(work.id, movingSpacesTo: nil)
+        #expect(engine.removedProfiles == [work.id])
+        #expect(try await store.unfinishedProfileDeletions().isEmpty)
     }
 
     @Test func movingTheShownSpaceReloadsItsTabWithTheNewProfile() async throws {

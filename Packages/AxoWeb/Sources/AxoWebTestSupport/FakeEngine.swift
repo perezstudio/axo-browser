@@ -115,7 +115,11 @@ public final class FakeEngine: WebEngine {
         return true
     }
 
+    /// Why removing a profile's data fails, as when the engine isn't running.
+    public var removalError: (any Error)?
+
     public func removeWebsiteData(for profileID: Profile.ID) async throws {
+        if let removalError { throw removalError }
         removedProfiles.append(profileID)
     }
 }

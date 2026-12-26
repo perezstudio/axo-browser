@@ -316,7 +316,8 @@ public final class ChromiumExtensionPopup {
 }
 
 /// Extensions in the Chromium engine: what Axo's Extensions window lists, its toolbar buttons,
-/// and their popups. Everything is empty or does nothing until the engine is ready.
+/// and their popups. Everything is empty or does nothing until the engine is ready and the profile
+/// is loaded; asking starts loading it, and `onExtensionsChange` says when it's there.
 extension ChromiumEngine {
     /// A profile's installed extensions.
     public func extensions(profileID: Profile.ID) -> [ChromiumExtension] {
@@ -396,14 +397,14 @@ extension ChromiumEngine {
 
     /// Loads an unpacked extension folder into a profile, in developer mode, and returns its ID.
     public func loadUnpackedExtension(at url: URL, profileID: Profile.ID) async throws -> String {
-        guard let profile = readyProfile(profileID) else { throw ChromiumEngineError.notReady }
+        guard let profile = await loadedProfile(profileID) else { throw ChromiumEngineError.notReady }
         return try await profile.loadUnpackedExtension(at: url)
     }
 
     /// Installs an extension package (`.crx`) into a profile and returns its ID. Ask the person
     /// first.
     public func installPackage(at url: URL, profileID: Profile.ID) async throws -> String {
-        guard let profile = readyProfile(profileID) else { throw ChromiumEngineError.notReady }
+        guard let profile = await loadedProfile(profileID) else { throw ChromiumEngineError.notReady }
         return try await profile.installPackage(at: url)
     }
 
@@ -421,8 +422,8 @@ extension ChromiumEngine {
     /// Runs an extension's command with `page` as the selected tab, as its shortcut would, and
     /// returns the popup it opened (for `_execute_action`), or `nil`.
     public func performExtensionCommand(_ name: String, extensionID: String, profileID: Profile.ID, page: (any EnginePage)?) async -> ChromiumExtensionPopup? {
-        guard let profile = readyProfile(profileID), let enginePage = (page as? ChromiumPage)?.page else { return nil }
-        let popup = await profile.performExtensionCommand(name, extension: extensionID, on: enginePage, window: engineWindow(for: profileID))
+        guard let profile = readyProfile(profileID), let enginePage = (page as? ChromiumPage)?.page, let window = engineWindow(for: profileID) else { return nil }
+        let popup = await profile.performExtensionCommand(name, extension: extensionID, on: enginePage, window: window)
         return popup.map(ChromiumExtensionPopup.init)
     }
 
@@ -440,8 +441,8 @@ extension ChromiumEngine {
     /// Clicks an extension's toolbar button with `page` as the selected tab, and returns its
     /// popup, open and loading, or `nil` when the extension handled the click itself.
     public func performExtensionAction(_ extensionID: String, profileID: Profile.ID, page: (any EnginePage)?) async -> ChromiumExtensionPopup? {
-        guard let profile = readyProfile(profileID), let enginePage = (page as? ChromiumPage)?.page else { return nil }
-        let popup = await profile.performExtensionAction(extensionID, on: enginePage, window: engineWindow(for: profileID))
+        guard let profile = readyProfile(profileID), let enginePage = (page as? ChromiumPage)?.page, let window = engineWindow(for: profileID) else { return nil }
+        let popup = await profile.performExtensionAction(extensionID, on: enginePage, window: window)
         return popup.map(ChromiumExtensionPopup.init)
     }
 }

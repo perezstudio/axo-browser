@@ -44,11 +44,27 @@ extension BrowserModel {
             let movedTabs = try await store.deleteProfile(id: id, movingSpacesTo: replacement)
             await discardWebViews(for: movedTabs)
             await pool.downloads.removeDownloads(ofDeletedProfiles: [id])
-            await pool.removeWebsiteData(for: id)
+            await removeData(ofDeletedProfile: id)
             announce("Deleted \(name)")
         } catch {
             report(error, "Axo couldn't delete the profile.")
         }
+    }
+
+    /// Deletes the website data of profiles deleted earlier that still have it (#57): quitting or
+    /// the engine cut the deletion short, or they were deleted on another device. Only profiles
+    /// the database recorded as deleted, never folders it merely doesn't know.
+    func finishProfileDeletions() async {
+        for id in (try? await store.unfinishedProfileDeletions()) ?? [] {
+            await removeData(ofDeletedProfile: id)
+        }
+    }
+
+    /// Deletes a deleted profile's website data, and forgets the profile once that's certain; if
+    /// it isn't, the next launch tries again.
+    private func removeData(ofDeletedProfile id: Profile.ID) async {
+        guard await pool.removeWebsiteData(for: id) else { return }
+        try? await store.finishProfileDeletion(id: id)
     }
 
     /// Moves a Space to another profile. Its pages reload with that profile's cookies and

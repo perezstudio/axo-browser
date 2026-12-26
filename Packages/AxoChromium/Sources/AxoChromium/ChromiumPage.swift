@@ -27,6 +27,9 @@ final class ChromiumPage: NSObject, EnginePage {
     /// until the download ends.
     private static var downloads: [ObjectIdentifier: DownloadObserver] = [:]
 
+    /// Asks the engine to attach this page again, set when its profile couldn't be loaded.
+    private var retryAttaching: ((ChromiumPage) -> Void)?
+
     private enum PendingLoad {
         case url(URL)
         case history(Data)
@@ -57,11 +60,19 @@ final class ChromiumPage: NSObject, EnginePage {
         delegate?.pageStateDidChange(self)
     }
 
+    /// The page's profile couldn't be loaded: shows the page as one that failed, whose Try Again
+    /// calls `retry`. What it was asked to load is kept.
+    func failToAttach(retry: @escaping (ChromiumPage) -> Void) {
+        retryAttaching = retry
+        delegate?.pageStateDidChange(self)
+        delegate?.pageErrorDidChange(self)
+    }
+
     // MARK: State
 
     var url: URL? { page?.url }
     var title: String { page?.title ?? "" }
-    var isLoading: Bool { page?.isLoading ?? (pendingLoad != nil) }
+    var isLoading: Bool { page?.isLoading ?? (pendingLoad != nil && retryAttaching == nil) }
     var estimatedProgress: Double { page?.estimatedProgress ?? 0 }
     var canGoBack: Bool { page?.canGoBack ?? false }
     var canGoForward: Bool { page?.canGoForward ?? false }
@@ -234,6 +245,11 @@ final class ChromiumPage: NSObject, EnginePage {
     // MARK: Error pages and warnings (#178)
 
     var loadError: PageLoadError? {
+        if retryAttaching != nil {
+            var url: URL?
+            if case .url(let pending) = pendingLoad { url = pending }
+            return PageLoadError(kind: .other, code: "AXO_PROFILE_NOT_LOADED", url: url)
+        }
         guard let page, page.loadErrorCode != 0 else { return nil }
         return PageLoadError(kind: PageLoadError.kind(chromiumCode: page.loadErrorCode),
                              code: page.loadErrorName ?? "\(page.loadErrorCode)", url: page.loadErrorURL)
@@ -255,7 +271,22 @@ final class ChromiumPage: NSObject, EnginePage {
 
     func leaveWarning() { page?.leaveWarning() }
     /// Reloads the error page's entry, which tries the original request again.
-    func retryFailedLoad() { page?.reload() }
+    func retryFailedLoad() {
+        if retryAttaching != nil {
+            attachAgain()
+        } else {
+            page?.reload()
+        }
+    }
+
+    /// Asks for the engine's page again, if its profile couldn't be loaded before.
+    func attachAgain() {
+        guard let retry = retryAttaching else { return }
+        retryAttaching = nil
+        delegate?.pageStateDidChange(self)
+        delegate?.pageErrorDidChange(self)
+        retry(self)
+    }
     func visitDespiteWarning() { page?.visitDespiteWarning() }
 
     /// Chromium commits its error page as an entry of its own: back to the page before it.

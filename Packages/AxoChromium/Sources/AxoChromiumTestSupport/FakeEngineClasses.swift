@@ -17,6 +17,7 @@ public enum FakeEngine {
         FakeProfile.made = [:]
         FakeProfile.removalError = FakeEngineError()
         FakeProfile.removed = []
+        FakeProfile.resetLoads()
         FakePage.made = []
         FakeWindow.made = []
     }
@@ -66,11 +67,37 @@ public final class FakeProfile: NSObject, AXOProfile {
         self.identifier = identifier
     }
 
-    public static func profile(withIdentifier identifier: UUID) -> any AXOProfile {
-        if let existing = made[identifier] { return existing }
-        let profile = FakeProfile(identifier: identifier)
-        made[identifier] = profile
-        return profile
+    /// Whether loads wait for ``finishLoads()``, as the engine's do; otherwise they finish at once.
+    public static var holdsLoads = false
+    /// Why loads fail, if they do.
+    public static var loadError: (any Error)?
+    /// The profiles asked for, in order, and the loads waiting.
+    public private(set) static var loads: [UUID] = []
+    private static var held: [() -> Void] = []
+
+    public static func loadProfile(withIdentifier identifier: UUID, completion: @escaping ((any AXOProfile)?, (any Error)?) -> Void) {
+        loads.append(identifier)
+        let finish = {
+            if let loadError { return completion(nil, loadError) }
+            let profile = made[identifier] ?? FakeProfile(identifier: identifier)
+            made[identifier] = profile
+            completion(profile, nil)
+        }
+        if holdsLoads { held.append(finish) } else { finish() }
+    }
+
+    /// Finishes the loads held so far.
+    public static func finishLoads() {
+        let finished = held
+        held = []
+        finished.forEach { $0() }
+    }
+
+    static func resetLoads() {
+        holdsLoads = false
+        loadError = nil
+        loads = []
+        held = []
     }
 
     public func clearWebsiteData(completion: @escaping () -> Void) {
@@ -299,7 +326,9 @@ public final class FakePage: NSObject, AXOPage {
     /// The history jumps Axo asked for.
     public private(set) var historyOffsets: [Int] = []
     public func go(toHistoryOffset offset: Int) { historyOffsets.append(offset) }
-    public func reload() {}
+    /// How many times it was reloaded.
+    public private(set) var reloads = 0
+    public func reload() { reloads += 1 }
     public func stopLoading() {}
     public private(set) var finds: [(text: String, backwards: Bool)] = []
     public func find(_ text: String, backwards: Bool, completion: @escaping (Bool) -> Void) {

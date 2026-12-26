@@ -582,6 +582,23 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        // Profiles deleted whose website data may still be on disk (#57), until the engine has
+        // deleted it. Triggers, so no way of deleting one (iCloud's too) can be missed, and a
+        // profile that comes back is never treated as deleted.
+        migrator.registerMigration("v25-profile-deletions") { db in
+            try db.create(table: "profileDeletion") { t in
+                t.primaryKey("profileID", .blob)
+            }
+            try db.execute(sql: """
+                CREATE TRIGGER profile_deletion_recorded AFTER DELETE ON profile BEGIN
+                    INSERT OR IGNORE INTO profileDeletion (profileID) VALUES (OLD.id);
+                END;
+                CREATE TRIGGER profile_deletion_forgotten AFTER INSERT ON profile BEGIN
+                    DELETE FROM profileDeletion WHERE profileID = NEW.id;
+                END;
+                """)
+        }
+
         return migrator
     }
 

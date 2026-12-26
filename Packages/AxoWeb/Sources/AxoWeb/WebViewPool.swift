@@ -904,15 +904,22 @@ public final class WebViewPool {
     }
 
     /// Deletes a deleted profile's website data for good, after discarding any page still
-    /// using it.
-    public func removeWebsiteData(for profileID: Profile.ID) async {
+    /// using it. Returns whether it's certain to go; if not (the engine isn't running, or
+    /// refused), ask again later.
+    @discardableResult
+    public func removeWebsiteData(for profileID: Profile.ID) async -> Bool {
         for (tabID, liveTab) in live where liveTab.profileID == profileID {
             discard(tabID)
         }
         for (tabID, saved) in hibernated where saved.kept?.profileID == profileID {
             discard(tabID)
         }
-        try? await engine.removeWebsiteData(for: profileID)
+        do {
+            try await engine.removeWebsiteData(for: profileID)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 

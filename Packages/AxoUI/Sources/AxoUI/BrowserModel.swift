@@ -677,7 +677,10 @@ public final class BrowserModel {
             await syncLastingPermissions()
             pool.startHibernationTimer()
             startArchiving()
-            Task { await finishHistoryDeletions() }
+            Task {
+                await finishProfileDeletions()
+                await finishHistoryDeletions()
+            }
         } catch {
             report(error, "Axo couldn't load your tabs.")
         }

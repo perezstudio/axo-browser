@@ -439,6 +439,19 @@ struct SyncStoreTests {
         #expect(profile.searchEngineID == nil, "The profile's own change came along")
     }
 
+    /// A profile deleted on another device leaves its website data here to delete (#57).
+    @Test func aProfileDeletedElsewhereIsRecordedAsDeletedHere() async throws {
+        let work = try await mac.tabs.createProfile(name: "Work")
+        try await mac.sync()
+        try await iPad.sync()
+        #expect(try await iPad.tabs.profiles().contains { $0.id == work.id })
+        #expect(try await !iPad.tabs.unfinishedProfileDeletions().contains(work.id))
+        try await mac.tabs.deleteProfile(id: work.id)
+        try await mac.sync()
+        try await iPad.sync()
+        #expect(try await iPad.tabs.unfinishedProfileDeletions().contains(work.id))
+    }
+
     @Test func aProfileFromAnAxoBeforeSearchEnginesShowsSuggestions() async throws {
         let id = UUID()
         let record = SyncRecord(id: SyncRecordID(.profile, id), fields: ["name": "Old"], modifiedAt: Date())

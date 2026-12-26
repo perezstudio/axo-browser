@@ -1312,6 +1312,112 @@ struct ChromiumEngineTests {
         await #expect(throws: FakeEngineError.self) { try await engine.removeWebsiteData(for: profileID) }
     }
 
+    // MARK: Loading profiles (#57)
+
+    /// A profile's files are read off the main thread, so its first use answers before it's there.
+    @Test func aProfileLoadsOnceAndWhatWaitedForItFollows() async throws {
+        let scheduled = Scheduled()
+        let engine = makeEngine(scheduled: scheduled)
+        engine.start()
+        scheduled.run()
+        var changed: [Profile.ID] = []
+        engine.onExtensionsChange = { changed.append($0) }
+        FakeProfile.holdsLoads = true
+        engine.setBookmarks(BookmarkTree(bar: [], other: []), profileID: profileID)
+
+        let first = engine.makePage(profileID: profileID), second = engine.makePage(profileID: profileID)
+        first.load(url)
+        #expect(first.isLoading)
+        engine.setWindowPages([first], active: first, profileID: profileID)
+        engine.setWindowPages([second, first], active: second, profileID: profileID)
+        #expect(engine.extensions(profileID: profileID).isEmpty)
+        let clearing = Task { await engine.clearWebsiteData(for: profileID) }
+        await Task.yield()
+        #expect(FakeProfile.loads == [profileID], "They share one load")
+        #expect(FakePage.made.isEmpty && FakeWindow.made.isEmpty && !engine.isFollowing(profileID))
+
+        FakeProfile.finishLoads()
+        await clearing.value
+        #expect(FakePage.made.count == 2)
+        #expect(FakePage.made.first?.loads == [url])
+        let window = try #require(FakeWindow.made.first)
+        #expect(window.pages.map { ObjectIdentifier($0) } == [FakePage.made[1], FakePage.made[0]].map { ObjectIdentifier($0) }, "The latest list")
+        #expect(FakeProfile.made[profileID]?.clearCount == 1)
+        #expect(changed == [profileID], "The toolbar asks again now that it's there")
+        #expect(engine.isFollowing(profileID))
+        _ = engine.makePage(profileID: profileID)
+        #expect(FakePage.made.count == 3 && FakeProfile.loads.count == 1, "A loaded profile's pages attach at once")
+    }
+
+    @Test func aPageClosedWhileItsProfileLoadsNeverOpens() throws {
+        let scheduled = Scheduled()
+        let engine = makeEngine(scheduled: scheduled)
+        engine.start()
+        scheduled.run()
+        FakeProfile.holdsLoads = true
+        engine.makePage(profileID: profileID).close()
+        FakeProfile.finishLoads()
+        #expect(FakePage.made.isEmpty)
+    }
+
+    /// Deleted while it loads: nothing brings it back, and nobody is left waiting.
+    @Test func aProfileRemovedWhileItLoadsIsntUsed() async throws {
+        let scheduled = Scheduled()
+        let engine = makeEngine(scheduled: scheduled)
+        engine.start()
+        scheduled.run()
+        FakeProfile.holdsLoads = true
+        FakeProfile.removalError = nil
+        let page = engine.makePage(profileID: profileID)
+        let clearing = Task { await engine.clearWebsiteData(for: profileID) }
+        await Task.yield()
+        try await engine.removeWebsiteData(for: profileID)
+        FakeProfile.finishLoads()
+        await clearing.value
+        #expect(FakePage.made.isEmpty && FakeWindow.made.isEmpty)
+        #expect(!engine.isFollowing(profileID))
+        #expect(FakeProfile.made[profileID]?.clearCount == 0)
+        #expect(page.loadError == nil, "It's on its way out")
+        #expect(FakeProfile.removed == [profileID])
+    }
+
+    /// A profile Chromium can't load shows its pages as failed, with Try Again, rather than blank.
+    @Test func aProfileThatCantLoadSaysSoAndTryAgainTriesAgain() async throws {
+        let scheduled = Scheduled()
+        let engine = makeEngine(scheduled: scheduled)
+        engine.start()
+        scheduled.run()
+        FakeProfile.loadError = FakeEngineError()
+        let page = engine.makePage(profileID: profileID)
+        page.load(url)
+        let other = engine.makePage(profileID: profileID)
+        engine.setWindowPages([page, other], active: page, profileID: profileID)
+        #expect(page.loadError == PageLoadError(kind: .other, code: "AXO_PROFILE_NOT_LOADED", url: url))
+        #expect(!page.isLoading)
+        #expect(await engine.deleteHistory(from: nil, to: nil, profileID: profileID) == false)
+        await #expect(throws: ChromiumEngineError.self) { try await engine.installPackage(at: url, profileID: profileID) }
+        let loads = FakeProfile.loads.count
+        for _ in 0..<5 { _ = engine.extensions(profileID: profileID) }
+        #expect(FakeProfile.loads.count == loads, "Redrawing the toolbar doesn't keep trying")
+
+        page.retryFailedLoad()
+        #expect(page.loadError != nil, "Still not")
+        FakeProfile.loadError = nil
+        page.retryFailedLoad()
+        #expect(page.loadError == nil)
+        #expect(FakePage.made.first?.loads == [url], "It loads what it was asked to")
+        #expect(FakePage.made.first?.reloads == 0, "Once, not reloaded as well")
+        #expect(other.loadError == nil && FakePage.made.count == 2, "The profile's other pages come back too")
+        #expect(FakeWindow.made.first?.pages.count == 2, "Both in its window")
+    }
+
+    @Test func aProfileIsntRemovedByAnEngineThatIsntRunning() async {
+        let engine = makeEngine(scheduled: Scheduled())
+        FakeProfile.removalError = nil
+        await #expect(throws: ChromiumEngineError.self) { try await engine.removeWebsiteData(for: profileID) }
+        #expect(FakeProfile.removed.isEmpty)
+    }
+
     /// Clearing one site (#110) hands the engine the site's address; the engine works out the site.
     @Test func aSitesDataGoesToTheEngine() async throws {
         let scheduled = Scheduled()
