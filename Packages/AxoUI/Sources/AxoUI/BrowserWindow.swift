@@ -389,6 +389,11 @@ public struct BrowserWindow: View {
                 // The footer's Downloads and the address bar's extensions and summary are the
                 // page's tools only while the toolbar is gone.
                 .environment(\.pageToolsInSidebar, sidebarReplacesToolbar && navigationBarPlacement == .sidebar)
+                // The page card's shadow, over the theme, where it reaches past the card's margin.
+                .background {
+                    LibraryCardShadow(library: model.library, canvas: themeCanvas, sidebarWidth: dockedSidebarWidth,
+                                      reachesTop: hidesToolbar)
+                }
                 // The shown Space's theme behind the sidebar, its footer, and the toolbar above it.
                 .modifier(SpaceThemeModifier(model: model))
                 // Without a theme, the same plain material as the page card's margin, over the

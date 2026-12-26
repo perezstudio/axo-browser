@@ -129,6 +129,8 @@ public struct SettingsView: View {
             SettingsWindowControls()
                 .ignoresSafeArea(.container, edges: .top)
         }
+        // The card's shadow, where it reaches past the card's margin.
+        .background { PageCardShadowOverSidebar() }
         // The browser window's sidebar background: the Space's theme, or the plain material.
         .modifier(SpaceThemeModifier(model: model))
         .background { UnthemedSidebarMaterial(model: model) }
