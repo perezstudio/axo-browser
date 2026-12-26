@@ -115,6 +115,8 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
         engine.onHistoryChange = { [weak self, store] change, profileID in
             self?.enqueue { try? await Self.apply(change, to: store.history, profileID: profileID) }
         }
+        // Visits extensions added just before history is deleted are recorded first, then deleted.
+        model.engineHistoryChangesApplied = { [weak self] in await self?.dataWorkFinished() }
         profilesTask = Task { [weak self, store] in
             do {
                 for try await list in store.observeProfiles() {
@@ -269,7 +271,7 @@ final class ChromiumExtensionBridge: ExtensionToolbarProviding, ExtensionManagin
         scheduleBookmarkSend(profileID: profileID)
     }
 
-    /// Waits for the queued bookmark and history work, for tests.
+    /// Waits for the bookmark and history work queued so far.
     func dataWorkFinished() async {
         await dataWork?.value
     }

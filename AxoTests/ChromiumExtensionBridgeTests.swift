@@ -186,6 +186,19 @@ struct ChromiumExtensionBridgeTests {
         try await waitUntil(async: { try await history.recent(profileID: profileID).isEmpty })
     }
 
+    /// Clearing history (#59) waits for visits extensions added just before, so none comes back.
+    @Test func clearingHistoryTakesVisitsStillOnTheirWay() async throws {
+        await model.openTab(url: URL(string: "https://example.com/")!)
+        let profile = try #require(FakeProfile.made[profileID])
+        for number in 0..<20 {
+            profile.onHistoryChange?(FakeHistoryChange(kind: .visited, urls: [URL(string: "https://added.example/\(number)")!], title: "Added", date: Date()))
+        }
+        await model.clearHistory(.all, profileID: profileID)
+        await bridge.dataWorkFinished()
+        #expect(try await store.history.recent(profileID: profileID).isEmpty)
+        #expect(profile.deletedRanges.count == 1)
+    }
+
     @Test func historyChangesApplyInTheOrderTheyCame() async throws {
         await model.openTab(url: URL(string: "https://example.com/")!)
         let profile = try #require(FakeProfile.made[profileID])

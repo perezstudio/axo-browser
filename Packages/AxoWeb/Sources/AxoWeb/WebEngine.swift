@@ -29,6 +29,15 @@ public protocol WebEngine: AnyObject {
     /// signing the profile out of it. History and permission answers stay.
     func clearWebsiteData(forSite url: URL, profileID: Profile.ID) async
 
+    /// Deletes the visits to these pages before `end` from the engine's own copy of a profile's
+    /// history (#59), if it keeps one: Chromium's visited links and extensions' `chrome.history`
+    /// come from it. WebKit keeps none. Returns whether it's done; a failed or closing engine isn't.
+    func deleteHistory(of urls: [URL], before end: Date, profileID: Profile.ID) async -> Bool
+
+    /// Deletes the visits from `start` (`nil` for the beginning) to `end` (`nil` for no end) from
+    /// the engine's own copy of a profile's history, if it keeps one. Returns whether it's done.
+    func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async -> Bool
+
     /// Deletes a deleted profile's website data for good. The pool closes the profile's pages
     /// first.
     func removeWebsiteData(for profileID: Profile.ID) async throws
@@ -57,6 +66,8 @@ public protocol WebEngine: AnyObject {
 }
 
 extension WebEngine {
+    public func deleteHistory(of urls: [URL], before end: Date, profileID: Profile.ID) async -> Bool { true }
+    public func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async -> Bool { true }
     public func setWindowPages(_ pages: [any EnginePage], active: (any EnginePage)?, profileID: Profile.ID) {}
     public func setLastingPermission(_ kind: PermissionKind, origin: PageOrigin, decision: PermissionDecision?, profileID: Profile.ID) {}
     public func replaceLastingPermissions(_ answers: [LastingPermission], profileID: Profile.ID) {}

@@ -93,6 +93,28 @@ public final class FakeEngine: WebEngine {
         clearedSites.append((url, profileID))
     }
 
+    /// The pages, and the ranges of time, deleted from the engine's copy of history, in order.
+    public private(set) var deletedPages: [(urls: [URL], end: Date, profileID: Profile.ID)] = []
+    public private(set) var deletedRanges: [(start: Date?, end: Date?, profileID: Profile.ID)] = []
+    /// Runs as the engine deletes history, for what can happen meanwhile.
+    public var whileDeletingHistory: () async -> Void = {}
+    /// Whether it can delete history, as an engine that failed or is closing can't.
+    public var deletesHistory = true
+
+    public func deleteHistory(of urls: [URL], before end: Date, profileID: Profile.ID) async -> Bool {
+        guard deletesHistory else { return false }
+        deletedPages.append((urls, end, profileID))
+        await whileDeletingHistory()
+        return true
+    }
+
+    public func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async -> Bool {
+        guard deletesHistory else { return false }
+        deletedRanges.append((start, end, profileID))
+        await whileDeletingHistory()
+        return true
+    }
+
     public func removeWebsiteData(for profileID: Profile.ID) async throws {
         removedProfiles.append(profileID)
     }

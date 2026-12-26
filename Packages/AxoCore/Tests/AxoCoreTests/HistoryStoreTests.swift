@@ -376,4 +376,144 @@ struct HistoryStoreTests {
             #expect(try await seen.next()?.map(\.page.title) == ["Newts", "Ponds"])
         }
     }
+
+    // MARK: Deleting (#59)
+
+    @Test func clearingARangeForgetsThePagesLastVisitedInIt() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = url("https://old.example/"), daily = url("https://daily.example/"), new = url("https://new.example/")
+        let later = url("https://later.example/")
+        try await history.recordVisit(to: old, title: "Old", profileID: profileID, at: now - 7200)
+        try await history.recordVisit(to: daily, title: "Daily", profileID: profileID, at: now - 90_000)
+        try await history.recordVisit(to: daily, title: "Daily", profileID: profileID, at: now - 60)
+        try await history.recordVisit(to: new, title: "New", profileID: profileID, at: now)
+        // Visited again while the engine deletes its copy.
+        try await history.recordVisit(to: later, title: "Later", profileID: profileID, at: now + 5)
+        try await history.recordChoice(query: "dai", url: daily, profileID: profileID, at: now - 90_000)
+        try await history.recordChoice(query: "old", url: old, profileID: profileID, at: now - 7200)
+        // Typed to go to a tab already open, which visits nothing.
+        try await history.recordChoice(query: "private words", url: old, profileID: profileID, at: now - 60)
+        let other = try await store.createProfile(name: "Work").id
+        try await history.recordVisit(to: new, title: "New", profileID: other, at: now)
+
+        let cleared = try await history.clear(from: now - 3600, through: now, profileID: profileID)
+        #expect(Set(cleared.urls) == [daily, new])
+        #expect(try await history.recent(profileID: profileID).map(\.url) == [later, old])
+        #expect(try await history.search("daily", profileID: profileID).isEmpty, "Nor in the search index")
+        #expect(try await choices() == ["old"], "What the command bar learned from the pages, and in that time")
+        #expect(try await history.recent(profileID: other).count == 1, "Other profiles keep theirs")
+
+        try await history.clear(from: nil, through: now, profileID: profileID)
+        #expect(try await history.recent(profileID: profileID).map(\.url) == [later])
+    }
+
+    @Test func clearingEverythingAlsoForgetsChoicesForPagesAlreadyGone() async throws {
+        try await history.recordChoice(query: "gone", url: url("https://gone.example/"), profileID: profileID, at: .distantPast)
+        try await history.clear(from: nil, profileID: profileID)
+        #expect(try await choices().isEmpty)
+    }
+
+    @Test func clearedHistoryTakesTheTabsClosedThenWithIt() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let spaceID = try #require(try await store.spaces().first).id
+        let page = url("https://closed.example/")
+        let open = try await store.openTab(url: page, in: spaceID)
+        let before = try await store.openTab(url: page, in: spaceID)
+        let during = try await store.openTab(url: page, in: spaceID)
+        try await store.archiveTab(id: before.id, at: now - 7200)
+        try await store.archiveTab(id: during.id, at: now - 60)
+        let work = try await store.createProfile(name: "Work").id
+        let workSpace = try await store.createSpace(name: "Work", profileID: work)
+        let elsewhere = try await store.openTab(url: page, in: workSpace.id)
+        try await store.archiveTab(id: elsewhere.id, at: now - 60)
+
+        try await history.clear(from: now - 3600, through: now, profileID: profileID)
+        #expect(try await store.archivedTabs(in: spaceID).map(\.id) == [before.id])
+        try await history.forget(page, through: now, profileID: profileID)
+        #expect(try await store.archivedTabs(in: spaceID).isEmpty)
+        #expect(try await store.tabs(in: spaceID).map(\.id) == [open.id], "Open tabs stay")
+        #expect(try await store.archivedTabs(in: workSpace.id).map(\.id) == [elsewhere.id])
+    }
+
+    @Test func forgettingAPageLeavesTheOthersAndALaterVisit() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let one = url("https://one.example/"), two = url("https://two.example/")
+        try await history.recordVisit(to: one, title: "One", profileID: profileID, at: now - 90_000)
+        try await history.recordVisit(to: two, title: "Two", profileID: profileID, at: now + 1)
+        try await history.forget(one, through: now, profileID: profileID)
+        try await history.forget(two, through: now, profileID: profileID)
+        #expect(try await history.recent(profileID: profileID).map(\.url) == [two])
+    }
+
+    /// The saved icons are a list of sites visited too.
+    @Test func iconsGoWithTheLastPageOfTheirSite() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let spaceID = try #require(try await store.spaces().first).id
+        for name in ["gone", "kept", "open", "favorite"] {
+            try await store.saveFavicon(Data(name.utf8), for: url("https://\(name).example/"))
+            try await history.recordVisit(to: url("https://\(name).example/"), title: name, profileID: profileID, at: now)
+        }
+        try await history.recordVisit(to: url("https://kept.example/older"), title: "Older", profileID: profileID, at: now - 90_000)
+        _ = try await store.openTab(url: url("https://open.example/elsewhere"), in: spaceID)
+        _ = try await store.favorites.add(url: url("https://favorite.example/"), title: "Favorite", profileID: profileID)
+
+        try await history.clear(from: now - 3600, through: now, profileID: profileID)
+        let hosts = ["gone", "kept", "open", "favorite"].map { "\($0).example" }
+        #expect(try await store.favicons(forHosts: hosts).keys.sorted() == ["favorite.example", "kept.example", "open.example"])
+        try await history.forget(url("https://kept.example/older"), through: now, profileID: profileID)
+        #expect(try await store.favicons(forHosts: hosts).keys.sorted() == ["favorite.example", "open.example"])
+    }
+
+    @Test func aClosedTabsIconGoesWithIt() async throws {
+        let spaceID = try #require(try await store.spaces().first).id
+        let page = url("https://closed.example/")
+        let tab = try await store.openTab(url: page, in: spaceID)
+        try await store.saveFavicon(Data([1]), for: page)
+        try await store.archiveTab(id: tab.id)
+        try await history.clear(from: nil, profileID: profileID)
+        #expect(try await store.favicons(forHosts: ["closed.example"]).isEmpty)
+    }
+
+    /// Kept until the engine's copy is gone too, so quitting partway leaves nothing there.
+    @Test func deletionsAreKeptUntilTheyreFinished() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), page = url("https://one.example/")
+        try await history.recordVisit(to: page, title: "One", profileID: profileID, at: now)
+        let ranged = try await history.clear(from: now - 60, through: now, profileID: profileID)
+        let forgotten = try await history.forget(page, through: now + 1, profileID: profileID)
+        #expect(try await history.unfinishedDeletions() == [ranged, forgotten])
+        #expect(ranged.urls == [page] && ranged.isRange && !forgotten.isRange)
+
+        // A visit on its way then, and one made since.
+        try await history.recordVisit(to: page, title: "One", profileID: profileID, at: now - 30)
+        try await history.recordVisit(to: url("https://since.example/"), title: "Since", profileID: profileID, at: now + 30)
+        try await history.repeat(ranged)
+        #expect(try await history.recent(profileID: profileID).map(\.title) == ["Since"])
+        try await history.finish(ranged)
+        #expect(try await history.unfinishedDeletions() == [forgotten])
+    }
+
+    /// The file itself, its write-ahead log, and the search index in it.
+    @Test func clearingEverythingLeavesNothingReadableInTheFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "HistoryStoreTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = TabStore(database: try AppDatabase.openOnDisk(at: folder.appending(path: "Axo.sqlite")))
+        let profileID = try await store.bootstrap().profileID
+        for page in 0..<300 {
+            try await store.history.recordVisit(to: url("https://zebrafish.example/\(page)"), title: "Quokka \(page)", profileID: profileID)
+        }
+        func isReadable(_ word: String) throws -> Bool {
+            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .contains { try Data(contentsOf: $0).range(of: Data(word.utf8)) != nil }
+        }
+        #expect(try isReadable("zebrafish") && isReadable("quokka"), "Found while it's there")
+        try await store.history.clear(from: nil, profileID: profileID)
+        #expect(try !isReadable("zebrafish"))
+        #expect(try !isReadable("quokka") && !isReadable("Quokka"))
+        try await store.history.recordVisit(to: url("https://after.example/"), title: "After", profileID: profileID)
+        #expect(try await store.history.search("after", profileID: profileID).count == 1, "Search still works")
+    }
+
+    private func choices() async throws -> [String] {
+        try await store.database.writer.read { try String.fetchAll($0, sql: "SELECT query FROM commandChoice ORDER BY query") }
+    }
 }

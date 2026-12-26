@@ -41,6 +41,17 @@ struct SpotlightTests {
         #expect(history.first.flatMap { SpotlightTarget(identifier: $0.identifier) } == .page(URL(string: "https://news.example.com/a")!))
     }
 
+    @Test func deletedHistoryLeavesTheIndexAtOnce() async throws {
+        let index = FakeSpotlightIndex()
+        let indexer = SpotlightIndexer(store: store, index: index, delay: .seconds(600))
+        try await store.history.recordVisit(to: URL(string: "https://news.example.com/a")!, title: "News", profileID: home.profileID)
+        await indexer.updateNow()
+        #expect(await index.domains[SpotlightIndexer.historyDomain]?.count == 1)
+        try await store.history.clear(from: nil, profileID: home.profileID)
+        await indexer.updateNow()
+        #expect(await index.domains[SpotlightIndexer.historyDomain] == [])
+    }
+
     @Test func identifiersThatArentAxosAreIgnored() {
         #expect(SpotlightTarget(identifier: "tab:not-a-uuid") == nil)
         #expect(SpotlightTarget(identifier: "something-else") == nil)

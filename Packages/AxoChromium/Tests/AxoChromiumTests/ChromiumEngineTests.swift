@@ -1329,6 +1329,26 @@ struct ChromiumEngineTests {
         #expect(FakeProfile.made[profileID]?.clearCount == 0, "Never the whole profile")
     }
 
+    /// Deleting Axo's history deletes the engine's copy (#59).
+    @Test func deletedHistoryGoesFromTheEnginesCopy() async throws {
+        let scheduled = Scheduled()
+        let engine = makeEngine(scheduled: scheduled)
+        let page = URL(string: "https://example.com/")!, start = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(await engine.deleteHistory(of: [page], before: start, profileID: profileID) == false, "Not done by an engine that isn't running")
+        engine.start()
+        let deleting = Task {
+            let pages = await engine.deleteHistory(of: [page], before: start, profileID: profileID)
+            let range = await engine.deleteHistory(from: start, to: nil, profileID: profileID)
+            return pages && range
+        }
+        await Task.yield()
+        scheduled.run()
+        #expect(await deleting.value)
+        let profile = try #require(FakeProfile.made[profileID])
+        #expect(profile.deletedPages == [[page]])
+        #expect(profile.deletedRanges.map(\.start) == [start] && profile.deletedRanges.map(\.end) == [nil])
+    }
+
     /// Extensions' access to a site (#110) is Chrome's, read from the profile once the engine runs.
     @Test func extensionSiteAccessComesFromTheEngine() async throws {
         let scheduled = Scheduled()

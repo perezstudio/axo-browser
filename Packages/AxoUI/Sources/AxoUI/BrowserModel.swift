@@ -382,6 +382,17 @@ public final class BrowserModel {
     var siteExtensionAccessKey: SiteAccessKey?
     /// Clearing a site's website data that the window's alert is asking about, if any.
     public var siteDataClear: SiteDataClear?
+    /// The Clear History sheet's request, while it's open (#59).
+    public var historyClear: HistoryClearRequest?
+    /// Counts the deletions of history, for the Back and Forward menus: the engine can take
+    /// deleted pages out of them.
+    var historyDeletionCount = 0
+    /// Runs once Axo's history has lost what the person deleted, for what else shows it. Set by
+    /// the app, for Spotlight.
+    @ObservationIgnored public var historyWasDeleted: @MainActor () async -> Void = {}
+    /// Waits until the history changes the engine reported so far are in Axo's history. Set by the
+    /// app for an engine with a copy of its own.
+    @ObservationIgnored public var engineHistoryChangesApplied: @MainActor () async -> Void = {}
     /// Turns iCloud sync on and off, for the iCloud pane in Settings. Set by the app.
     @ObservationIgnored public var iCloudSync: (any SyncControlling)?
     /// Reads and imports other browsers' data. Set by the app.
@@ -434,7 +445,7 @@ public final class BrowserModel {
     public internal(set) var linkRoutes: [LinkRoute] = []
     @ObservationIgnored private var linkRoutesObservationTask: Task<Void, Never>?
     /// The most recent page-change save; each new one waits for it, keeping saves in order.
-    @ObservationIgnored private var pageChangeSave: Task<Void, Never>?
+    @ObservationIgnored private(set) var pageChangeSave: Task<Void, Never>?
     /// Tabs whose current page was already counted as a visit since launch. A tab's first page
     /// change counts even if its saved URL is unchanged, since that's a fresh load.
     @ObservationIgnored private var hasRecordedVisit: Set<AxoCore.Tab.ID> = []
@@ -666,6 +677,7 @@ public final class BrowserModel {
             await syncLastingPermissions()
             pool.startHibernationTimer()
             startArchiving()
+            Task { await finishHistoryDeletions() }
         } catch {
             report(error, "Axo couldn't load your tabs.")
         }

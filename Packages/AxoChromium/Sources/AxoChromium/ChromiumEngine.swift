@@ -424,6 +424,20 @@ public final class ChromiumEngine: WebEngine {
         await profile.clearWebsiteData(forSite: url)
     }
 
+    /// Deletes these pages' visits before `end` from the engine's copy of a profile's history,
+    /// once it's ready, so their links stop showing as visited and extensions no longer find them
+    /// (#59). False when the engine failed or is shutting down.
+    public func deleteHistory(of urls: [URL], before end: Date, profileID: Profile.ID) async -> Bool {
+        guard await whenReady(), let profile = readyProfile(profileID) else { return false }
+        return await profile.deleteHistory(of: urls, before: end)
+    }
+
+    /// Deletes a range of visits from the engine's copy of a profile's history, once it's ready.
+    public func deleteHistory(from start: Date?, to end: Date?, profileID: Profile.ID) async -> Bool {
+        guard await whenReady(), let profile = readyProfile(profileID) else { return false }
+        return await profile.deleteHistory(from: start, to: end)
+    }
+
     /// Deletes a profile's engine data for good, once the engine is ready. The profile is never
     /// loaded again.
     public func removeWebsiteData(for profileID: Profile.ID) async throws {

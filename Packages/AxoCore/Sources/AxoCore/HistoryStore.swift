@@ -358,6 +358,120 @@ public final class HistoryStore: Sendable {
         }
     }
 
+    // MARK: Deleting for the person (#59)
+
+    /// Deletes a page the person asked to forget from a profile's history, with the closed tabs
+    /// that were on it, which Reopen Closed Tab would otherwise bring back.
+    ///
+    /// - Parameter end: A page visited again after this stays.
+    /// - Returns: What to delete from the engine's copy, kept until ``finish(_:)``.
+    @discardableResult
+    public func forget(_ url: URL, through end: Date = Date(), profileID: Profile.ID) async throws -> HistoryDeletion {
+        let deletion = HistoryDeletion(profileID: profileID, isRange: false, start: nil, end: end, urls: [url])
+        try await database.writer.write { db in
+            try deletion.insert(db)
+            try Self.apply(deletion, db)
+        }
+        try await deleteUnusedIcons()
+        return deletion
+    }
+
+    /// Clears a profile's history the way the person asks for it: the pages last visited from
+    /// `start` (`nil` for the beginning) through `end`, with their earlier visits, since Axo keeps
+    /// one row per page; what the command bar learned from them, and learned in that time; and the
+    /// tabs closed in it, which Reopen Closed Tab would otherwise bring back. Other profiles keep
+    /// theirs.
+    ///
+    /// - Returns: What to delete from the engine's copy, kept until ``finish(_:)``.
+    @discardableResult
+    public func clear(from start: Date?, through end: Date = Date(), profileID: Profile.ID) async throws -> HistoryDeletion {
+        let deletion = try await database.writer.write { db in
+            var deletion = HistoryDeletion(profileID: profileID, isRange: true, start: start.map { min($0, end) }, end: end, urls: [])
+            if let start = deletion.start {
+                // The engine needs their addresses, for their earlier visits.
+                deletion.urls = try URL.fetchAll(db, sql: """
+                    SELECT url FROM historyItem WHERE profileID = ? AND lastVisitedAt BETWEEN ? AND ?
+                    """, arguments: [profileID, start, end])
+            }
+            try deletion.insert(db)
+            try Self.apply(deletion, db)
+            return deletion
+        }
+        try await deleteUnusedIcons()
+        if start == nil {
+            // Nothing readable is left in the file: the search index keeps deleted words until it's
+            // rebuilt, and the write-ahead log deleted pages until it's emptied. The history is
+            // gone from Axo either way, so another reader in the way isn't an error.
+            try? await database.writer.writeWithoutTransaction { db in
+                try db.execute(sql: "INSERT INTO historyItem_ft(historyItem_ft) VALUES ('rebuild')")
+                try db.execute(sql: "VACUUM")
+                try db.checkpoint(.truncate)
+            }
+        }
+        return deletion
+    }
+
+    /// Deletes again what `deletion` did, for a visit that was on its way to Axo's history then.
+    public func `repeat`(_ deletion: HistoryDeletion) async throws {
+        try await database.writer.write { db in try Self.apply(deletion, db) }
+    }
+
+    /// Forgets a deletion, once the engine's copy of what it deleted is gone too.
+    public func finish(_ deletion: HistoryDeletion) async throws {
+        _ = try await database.writer.write { db in try deletion.delete(db) }
+    }
+
+    /// The deletions the engine's copy hasn't followed yet: Axo quit first, or the engine failed.
+    public func unfinishedDeletions() async throws -> [HistoryDeletion] {
+        try await database.writer.read { db in try HistoryDeletion.order(Column("end")).fetchAll(db) }
+    }
+
+    private static func apply(_ deletion: HistoryDeletion, _ db: Database) throws {
+        let profileID = deletion.profileID, start = deletion.start ?? .distantPast, end = deletion.end
+        let spaces = Space.filter(Column("profileID") == profileID).select(Column("id"))
+        let closedTabs = Tab
+            .filter(spaces.contains(Tab.Columns.spaceID))
+            .filter(Tab.Columns.archivedAt != nil && Tab.Columns.archivedAt >= start && Tab.Columns.archivedAt <= end)
+        if deletion.isRange {
+            let range: StatementArguments = [profileID, start, end]
+            // Learned in that time, or from a page that goes.
+            try db.execute(sql: "DELETE FROM commandChoice WHERE profileID = ? AND lastChosenAt BETWEEN ? AND ?", arguments: range)
+            try db.execute(sql: """
+                DELETE FROM commandChoice WHERE profileID = ? AND EXISTS (
+                    SELECT 1 FROM historyItem WHERE historyItem.profileID = commandChoice.profileID
+                    AND historyItem.url = commandChoice.url AND lastVisitedAt BETWEEN ? AND ?)
+                """, arguments: range)
+            try db.execute(sql: "DELETE FROM historyItem WHERE profileID = ? AND lastVisitedAt BETWEEN ? AND ?", arguments: range)
+            try closedTabs.deleteAll(db)
+        } else {
+            for url in deletion.urls {
+                try db.execute(sql: "DELETE FROM commandChoice WHERE profileID = ? AND url = ? AND lastChosenAt <= ?", arguments: [profileID, url, end])
+                try db.execute(sql: "DELETE FROM historyItem WHERE profileID = ? AND url = ? AND lastVisitedAt <= ?", arguments: [profileID, url, end])
+                try closedTabs.filter(Tab.Columns.url == url).deleteAll(db)
+            }
+        }
+    }
+
+    /// Deletes the saved icons of sites that no page in history, tab, or favorite of any profile
+    /// is on anymore: they'd still say which sites were visited. (A pinned tab's or favorite's own
+    /// icon goes with it instead.) The sites are read before the write, so a long history doesn't
+    /// hold up other writes.
+    private func deleteUnusedIcons() async throws {
+        let unused = try await database.writer.read { db in
+            var hosts = try Set(String.fetchAll(db, sql: "SELECT host FROM favicon WHERE host NOT LIKE 'home:%'"))
+            let used = try URL.fetchCursor(db, sql: """
+                SELECT url FROM historyItem UNION ALL SELECT url FROM tab UNION ALL SELECT homeURL FROM tab WHERE homeURL IS NOT NULL
+                UNION ALL SELECT url FROM favorite
+                """)
+            while !hosts.isEmpty, let url = try used.next() {
+                if let host = Favicon.key(for: url) { hosts.remove(host) }
+            }
+            return hosts
+        }
+        guard !unused.isEmpty else { return }
+        _ = try await database.writer.write { db in try Favicon.deleteAll(db, keys: unused) }
+    }
+
     /// Deletes a profile's history, and the command bar's choices learned from it.
     public func clear(profileID: Profile.ID) async throws {
         _ = try await database.writer.write { db in
@@ -372,4 +486,22 @@ extension TabStore {
     public var history: HistoryStore {
         HistoryStore(database: database)
     }
+}
+
+/// History the person deleted (#59), kept until the engine's own copy of it is gone too, so a
+/// deletion that quitting cut short is finished at the next launch.
+public struct HistoryDeletion: Codable, Hashable, Identifiable, Sendable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "historyDeletion"
+
+    public var id = UUID()
+    public var profileID: Profile.ID
+    /// Whether every page last visited from ``start`` through ``end`` went, or only ``urls``.
+    public var isRange: Bool
+    /// When a range begins, or `nil` for the beginning of history.
+    public var start: Date?
+    /// When the person asked: later visits stay.
+    public var end: Date
+    /// The pages whose visits all go, up to ``end``: those of a range that begins somewhere have
+    /// earlier visits outside it. Empty for a range from the beginning, which covers them.
+    public var urls: [URL]
 }

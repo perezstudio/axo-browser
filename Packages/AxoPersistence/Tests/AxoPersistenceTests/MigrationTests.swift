@@ -632,4 +632,27 @@ struct MigrationTests {
             #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syncChange") == 0, "Unpinned tabs don't sync")
         }
     }
+
+    /// Deleted history the engine's copy hasn't followed yet (#59) goes with its profile.
+    @Test func v24HistoryDeletionsBelongToAProfile() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v23-tab-names")
+        let profileID = UUID()
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO profile (id, name) VALUES (?, 'Default')", arguments: [profileID])
+            try db.execute(sql: "INSERT INTO historyItem (profileID, url, title, visitCount, lastVisitedAt) VALUES (?, 'https://a.com', 'A', 1, ?)", arguments: [profileID, Date()])
+        }
+        try AppDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM historyItem") == 1, "History is kept")
+            try db.execute(sql: "INSERT INTO historyDeletion (id, profileID, isRange, end, urls) VALUES (?, ?, 1, ?, '[]')", arguments: [UUID(), profileID, Date()])
+            try db.execute(sql: "DELETE FROM profile")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM historyDeletion") == 0)
+        }
+    }
+
+    @Test func deletedRowsAreOverwrittenInTheFile() throws {
+        let database = try AppDatabase.makeInMemory()
+        #expect(try database.writer.read { try Int.fetchOne($0, sql: "PRAGMA secure_delete") } == 1)
+    }
 }
