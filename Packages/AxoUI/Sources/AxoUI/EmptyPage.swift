@@ -24,6 +24,8 @@ struct EmptyPage: View {
             Button("New Tab") { model.beginNewTab() }
                 .accessibilityIdentifier("emptyStateNewTabButton")
         }
+        // Contained, or its identifier would replace the button's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("emptyState")
     }
 }
