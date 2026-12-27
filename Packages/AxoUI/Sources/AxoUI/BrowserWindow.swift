@@ -623,8 +623,12 @@ public struct BrowserWindow: View {
                 .overlay(alignment: .top) { RestoringSnapshot(page: model.selectedPage) }
                 .overlay(alignment: .top) { if model.showsPageLoadingBar { LoadingBar(page: model.selectedPage) } }
                 .pageProblem(for: tab.id, model: model)
-        } else {
+        } else if model.space != nil {
             EmptyPage(model: model)
+        } else {
+            // Starting: the tabs aren't read yet, so nothing says there are none, and reading a
+            // photo now would slow the launch for a picture a tab then covers.
+            Color.clear
         }
     }
 }

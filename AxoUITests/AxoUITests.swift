@@ -204,6 +204,12 @@ final class AxoUITests: XCTestCase {
         let credit = app.buttons["emptyStatePhotoCredit"]
         XCTAssertTrue(credit.waitForExistence(timeout: 5))
         XCTAssertTrue(credit.label.hasPrefix("Photo by "), credit.label)
+        // Above the text's shade there's only the photo; its placeholder is one flat color.
+        let page = app.descendants(matching: .any)["emptyState"].frame
+        let above = CGRect(x: page.minX + 20, y: page.minY + 20, width: page.width - 40, height: page.height * 0.4)
+        let deadline = Date.now.addingTimeInterval(10)
+        while Self.shadeRange(in: above, of: app.windows.firstMatch) < 0.1, Date.now < deadline { usleep(200_000) }
+        XCTAssertGreaterThan(Self.shadeRange(in: above, of: app.windows.firstMatch), 0.1, "The photo is drawn")
         add(XCTAttachment(screenshot: app.windows.firstMatch.screenshot()))
 
         app.buttons["emptyStateNewTabButton"].click()

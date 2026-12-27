@@ -1,3 +1,5 @@
+import AxoCore
+import AxoWeb
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -73,7 +75,7 @@ struct EmptyPagePhotoTests {
     @Test(arguments: EmptyPagePhoto.all) func theTextReadsOnEveryPhoto(photo: EmptyPagePhoto) async throws {
         let url = try #require(photo.url)
         let image = try #require(await EmptyPagePhoto.read(url, maxPixelSize: 1440))
-        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420)] {
+        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420), CGSize(width: 700, height: 240)] {
             #expect(try worstContrast(photo, image, size) >= 4.5, "\(photo.id) at \(size)")
             #expect(try worstContrast(photo, nil, size) >= 4.5, "\(photo.id)'s color at \(size)")
         }
@@ -110,6 +112,39 @@ struct EmptyPagePhotoTests {
             }
         }
         return 1.05 / (brightest + 0.05)
+    }
+
+    /// Showing the page reads its photo once, at the size shown, not also before it knows its
+    /// size.
+    @Test func showingThePageReadsThePhotoOnce() async throws {
+        let model = BrowserModel(store: try TabStore.makeInMemory(), pool: WebViewPool(makeDataStore: { _ in .nonPersistent() }))
+        var sizes: [Int] = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: PhotoEmptyPage(model: model, readPhoto: { url, size in
+            sizes.append(size)
+            return await EmptyPagePhoto.read(url, maxPixelSize: size)
+        }).environment(\.displayScale, 1).frame(width: 1000, height: 600))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitUntil { !sizes.isEmpty }
+        // Anything else it would read has started by the time a few updates have gone by.
+        for _ in 0..<20 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(sizes == [1440])
+    }
+
+    /// A read that was given up on isn't done.
+    @Test func aCancelledReadDoesNothing() async throws {
+        let url = try #require(EmptyPagePhoto.all[0].url)
+        let read = Task { () -> Bool in
+            while !Task.isCancelled { await Task.yield() }
+            return await EmptyPagePhoto.read(url, maxPixelSize: 480) == nil
+        }
+        read.cancel()
+        #expect(await read.value)
     }
     #endif
 }

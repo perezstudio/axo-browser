@@ -30,8 +30,10 @@ struct EmptyPage: View {
 
 /// The empty page with the day's photo. The photo is read when the page shows and let go when a
 /// tab opens, since only this view holds it.
-private struct PhotoEmptyPage: View {
+struct PhotoEmptyPage: View {
     let model: BrowserModel
+    /// Reads a photo's file at a size in pixels; tests count the reads.
+    var readPhoto: (URL, Int) async -> CGImage? = { await EmptyPagePhoto.read($0, maxPixelSize: $1) }
     @State private var photo = EmptyPagePhoto.photo(on: .now)
     @State private var picture: Picture?
     @State private var size = CGSize.zero
@@ -50,6 +52,12 @@ private struct PhotoEmptyPage: View {
         let pixelSize: Int
     }
 
+    /// Nothing until the page knows its size.
+    private var request: Request? {
+        guard size != .zero else { return nil }
+        return Request(photo: photo, pixelSize: EmptyPagePhoto.pixelSize(filling: size, scale: displayScale))
+    }
+
     private var image: CGImage? { picture?.photoID == photo.id ? picture?.image : nil }
 
     var body: some View {
@@ -57,8 +65,10 @@ private struct PhotoEmptyPage: View {
             .overlay(alignment: .bottom) { message }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-            .task(id: Request(photo: photo, pixelSize: EmptyPagePhoto.pixelSize(filling: size, scale: displayScale))) {
-                await read()
+            // The request as it was when this task was made: read in the task, it's the latest one,
+            // which the first task (before the size is known) would then read as well.
+            .task(id: request) { [request] in
+                if let request { await read(request) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
                 photo = EmptyPagePhoto.photo(on: .now)
@@ -67,15 +77,15 @@ private struct PhotoEmptyPage: View {
             .accessibilityIdentifier("emptyState")
     }
 
-    private func read() async {
-        guard size != .zero, let url = photo.url else { return }
-        let pixelSize = EmptyPagePhoto.pixelSize(filling: size, scale: displayScale)
+    private func read(_ request: Request) async {
+        guard !Task.isCancelled, let url = request.photo.url else { return }
         // A window made smaller keeps the larger picture it has.
-        if let image, max(image.width, image.height) >= pixelSize { return }
-        let isFirst = image == nil
-        guard let read = await EmptyPagePhoto.read(url, maxPixelSize: pixelSize), !Task.isCancelled else { return }
+        let shown = picture?.photoID == request.photo.id ? picture?.image : nil
+        if let shown, max(shown.width, shown.height) >= request.pixelSize { return }
+        let isFirst = shown == nil
+        guard let read = await readPhoto(url, request.pixelSize), !Task.isCancelled else { return }
         withAnimation(isFirst && !reduceMotion ? .easeOut(duration: 0.35) : nil) {
-            picture = Picture(photoID: photo.id, image: read)
+            picture = Picture(photoID: request.photo.id, image: read)
         }
     }
 
@@ -178,8 +188,10 @@ struct EmptyPageBackdrop: View {
                 .init(color: .black.opacity(shade), location: 0.4),
                 .init(color: .black.opacity(shade), location: 1),
             ], startPoint: .top, endPoint: .bottom)
-                .frame(maxHeight: Self.shadeHeight)
+                // As tall in a short window, whose top it runs past, so the text stays on it.
+                .frame(height: Self.shadeHeight)
         }
+        .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

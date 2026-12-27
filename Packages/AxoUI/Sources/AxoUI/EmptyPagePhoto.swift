@@ -36,8 +36,8 @@ nonisolated struct EmptyPagePhoto: Identifiable, Hashable, Sendable {
     let unsplashID: String
     /// The part of the photo that stays in view when the page is narrower or shorter than it.
     let focus: UnitPoint
-    /// How dark the shade under the text gets, from 0 to 1: as little as keeps white text readable
-    /// on this photo (`EmptyPagePhotoTests` measures it).
+    /// How dark the shade under the text gets, from 0 to 1: enough to keep white text readable on
+    /// this photo (`EmptyPagePhotoTests` measures it).
     let shade: Double
     /// The photo's overall color (sRGB, 0xRRGGBB), shown until the photo is read.
     let color: UInt32
@@ -58,13 +58,13 @@ nonisolated struct EmptyPagePhoto: Identifiable, Hashable, Sendable {
         EmptyPagePhoto(id: "mountain-lake", photographer: "Jamie Cooper", place: "Mt. Hood, Oregon",
                        unsplashID: "MNNQ8-m5l80", focus: UnitPoint(x: 0.5, y: 0.6), shade: 0.5, color: 0x888180),
         EmptyPagePhoto(id: "half-dome", photographer: "Casey Horner", place: "Yosemite",
-                       unsplashID: "O0R5XZfKUGQ", focus: UnitPoint(x: 0.52, y: 0.65), shade: 0.2, color: 0x0C3644),
+                       unsplashID: "O0R5XZfKUGQ", focus: UnitPoint(x: 0.52, y: 0.65), shade: 0.35, color: 0x0C3644),
         EmptyPagePhoto(id: "tea-hills", photographer: "Nguyễn Đức", place: nil,
                        unsplashID: "766vG3HtUkU", focus: UnitPoint(x: 0.45, y: 0.5), shade: 0.6, color: 0x889887),
         EmptyPagePhoto(id: "pink-dunes", photographer: "Vlad D", place: "Huacachina, Peru",
-                       unsplashID: "Ag9cWC8-eY8", focus: UnitPoint(x: 0.6, y: 0.4), shade: 0.35, color: 0x93695E),
+                       unsplashID: "Ag9cWC8-eY8", focus: UnitPoint(x: 0.6, y: 0.4), shade: 0.45, color: 0x93695E),
         EmptyPagePhoto(id: "autumn-fog", photographer: "Brendan Beale", place: nil,
-                       unsplashID: "YJsw2TfZ_F4", focus: UnitPoint(x: 0.55, y: 0.4), shade: 0.25, color: 0x514F4C),
+                       unsplashID: "YJsw2TfZ_F4", focus: UnitPoint(x: 0.55, y: 0.4), shade: 0.4, color: 0x514F4C),
         EmptyPagePhoto(id: "misty-valley", photographer: "Anjith Paul", place: "Munnar, India",
                        unsplashID: "biC4hql1lWU", focus: UnitPoint(x: 0.6, y: 0.6), shade: 0.55, color: 0x8A8A8A),
         EmptyPagePhoto(id: "milky-way", photographer: "Benjaminrobyn Jespersen", place: "Olympic Peninsula",
@@ -88,6 +88,7 @@ nonisolated struct EmptyPagePhoto: Identifiable, Hashable, Sendable {
     /// Reads a photo off the main actor, no larger than it's shown, so a small window doesn't
     /// hold a full-size picture.
     @concurrent static func read(_ url: URL, maxPixelSize: Int) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
