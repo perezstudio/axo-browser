@@ -24,6 +24,8 @@ let package = Package(
                 .product(name: "GRDBQuery", package: "GRDBQuery"),
                 .product(name: "OpalIcons", package: "opal-icons"),
             ],
+            // The photos the empty page shows (EmptyPagePhoto); PHOTOS.md lists their credits.
+            resources: [.copy("Resources/EmptyPagePhotos")],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(

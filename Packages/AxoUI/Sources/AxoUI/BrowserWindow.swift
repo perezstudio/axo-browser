@@ -624,15 +624,7 @@ public struct BrowserWindow: View {
                 .overlay(alignment: .top) { if model.showsPageLoadingBar { LoadingBar(page: model.selectedPage) } }
                 .pageProblem(for: tab.id, model: model)
         } else {
-            ContentUnavailableView {
-                Label("No Tab Open", axoSymbol: "safari")
-            } description: {
-                Text("Open a tab to start browsing.")
-            } actions: {
-                Button("New Tab") { model.beginNewTab() }
-                    .accessibilityIdentifier("emptyStateNewTabButton")
-            }
-            .accessibilityIdentifier("emptyState")
+            EmptyPage(model: model)
         }
     }
 }
