@@ -1889,7 +1889,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         add(XCTAttachment(screenshot: app.windows.containing(.any, identifier: "profileList").firstMatch.screenshot()))
         XCTAssertFalse(app.popUpButtons["replacementProfilePicker"].exists, "No Space needs another profile")
-        XCTAssertTrue(app.sheets.staticTexts.containing(NSPredicate(format: "value CONTAINS 'the profile “Throwaway”' OR label CONTAINS 'the profile “Throwaway”'"))
+        XCTAssertTrue(app.sheets.staticTexts.matching(NSPredicate(format: "value CONTAINS 'the profile “Throwaway”' OR label CONTAINS 'the profile “Throwaway”'"))
             .firstMatch.exists, "It asks about the profile, by name")
         confirm.click()
         XCTAssertTrue(list.staticTexts["Throwaway"].waitForNonExistence(timeout: 5))
