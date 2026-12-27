@@ -3,7 +3,8 @@ import SwiftUI
 // Mac only for now; iPhone and iPad have their own chrome.
 #if os(macOS)
 /// The General pane in Settings: where the navigation bar goes, whether the toolbar above the page
-/// takes the page's color, and how the sidebar's address bar shows and edits the address.
+/// takes the page's color, how the sidebar's address bar shows and edits the address, and what the
+/// page shows with no tab open.
 struct GeneralSettings: View {
     /// Software updates, when this build has them (#180).
     var softwareUpdate: SoftwareUpdate?
@@ -12,6 +13,7 @@ struct GeneralSettings: View {
     @AppStorage(AddressBarSettings.showsFullAddressKey) private var showsFullAddress = false
     @AppStorage(AddressEditingPlacement.storageKey) private var addressEditingPlacement = AddressEditingPlacement.commandBar
     @AppStorage(ToolbarTintSettings.storageKey) private var tintsToolbar = true
+    @AppStorage(EmptyPageStyle.storageKey) private var emptyPageStyle = EmptyPageStyle.photo
 
     /// The navigation bar's place, above the page while tabs are at the top.
     private var navigationBarPlacement: NavigationBarPlacement {
@@ -66,6 +68,16 @@ struct GeneralSettings: View {
             .disabled(navigationBarPlacement != .sidebar)
             .accessibilityIdentifier("addressEditingPlacementPicker")
             Text("Clicking the address bar or pressing ⌘L opens the command bar over the page, or edits the address right in the sidebar, with suggestions below it.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Picker("Empty page", selection: $emptyPageStyle) {
+                ForEach(EmptyPageStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .accessibilityIdentifier("emptyPageStylePicker")
+            Text("With no tab open, the page shows a nature photo, a new one each day, or stays plain. The photos come with Axo, so nothing is downloaded.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if let softwareUpdate {

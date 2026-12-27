@@ -193,7 +193,40 @@ final class AxoUITests: XCTestCase {
 
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["emptyState"].waitForExistence(timeout: 5))
+    }
+
+    /// The empty page shows the day's photo with New Tab and a credit; Settings › General makes it
+    /// plain.
+    @MainActor
+    func testEmptyPageShowsAPhotoOrStaysPlain() throws {
+        let app = launchApp()
+        let credit = app.buttons["emptyStatePhotoCredit"]
+        XCTAssertTrue(credit.waitForExistence(timeout: 5))
+        XCTAssertTrue(credit.label.hasPrefix("Photo by "), credit.label)
+        // Above the text's shade there's only the photo; its placeholder is one flat color.
+        let page = app.descendants(matching: .any)["emptyState"].frame
+        let above = CGRect(x: page.minX + 20, y: page.minY + 20, width: page.width - 40, height: page.height * 0.4)
+        let deadline = Date.now.addingTimeInterval(10)
+        while Self.shadeRange(in: above, of: app.windows.firstMatch) < 0.1, Date.now < deadline { usleep(200_000) }
+        XCTAssertGreaterThan(Self.shadeRange(in: above, of: app.windows.firstMatch), 0.1, "The photo is drawn")
+        add(XCTAttachment(screenshot: app.windows.firstMatch.screenshot()))
+
+        app.buttons["emptyStateNewTabButton"].click()
+        let field = app.textFields["commandField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "New Tab opens the command bar")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.typeKey(",", modifierFlags: .command)
+        AxoUITests.selectSettingsPane("general", in: app)
+        let plain = app.radioButtons["Plain"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 5))
+        plain.click()
+        app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["No Tab Open"].waitForExistence(timeout: 5))
+        XCTAssertFalse(credit.exists)
+        XCTAssertTrue(app.buttons["emptyStateNewTabButton"].exists)
     }
 
     /// Open a tab, navigate, go back, and close it, using the keyboard and toolbar.
@@ -206,7 +239,7 @@ final class AxoUITests: XCTestCase {
         // ⌘T focuses the address field for a new tab.
         AxoUITests.openPage(page("First"), in: app)
         XCTAssertTrue(sidebar.staticTexts["First"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["No Tab Open"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["emptyState"].exists)
 
         // After submitting, the address bar holds the loaded URL (which percent-encodes the
         // markup), not the raw text that was typed.
@@ -231,7 +264,7 @@ final class AxoUITests: XCTestCase {
 
         // ⌘W closes the tab and shows the empty state again.
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(app.staticTexts["No Tab Open"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["emptyState"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.windows.firstMatch.exists, "Closing the last tab must not close the window")
 
         // With no tab open, ⌘W closes the window.
