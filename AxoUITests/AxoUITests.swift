@@ -1860,6 +1860,11 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
         app.typeKey(",", modifierFlags: .command)
         AxoUITests.selectSettingsPane("profiles", in: app)
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 5), "The pane shows")
+        /// Whether the sheet open says `text`, which macOS gives as a text's value or its label.
+        func sheetSays(_ text: String) -> Bool {
+            app.sheets.staticTexts.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)).firstMatch.exists
+        }
         let list = app.outlines["profileList"].exists ? app.outlines["profileList"] : app.tables["profileList"]
         app.buttons["addProfileButton"].click()
         let nameField = app.textFields["settingsNewProfileName"]
@@ -1872,12 +1877,15 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(list.staticTexts["Throwaway"].waitForExistence(timeout: 5))
 
         AxoUITests.selectSettingsPane("spaces", in: app)
+        XCTAssertTrue(app.textFields["spaceNameSettingsField"].waitForExistence(timeout: 5), "The pane shows")
         let spaces = app.outlines["spaceList"].exists ? app.outlines["spaceList"] : app.tables["spaceList"]
         XCTAssertTrue(spaces.staticTexts["Office"].waitForExistence(timeout: 5))
         spaces.staticTexts["Office"].click()
         app.buttons["deleteSpaceButton"].click()
         let confirmSpace = app.sheets.buttons["Delete Space"].firstMatch
         XCTAssertTrue(confirmSpace.waitForExistence(timeout: 5))
+        XCTAssertTrue(sheetSays("the Space “Office”"), "It asks about the Space, by name")
+        XCTAssertTrue(sheetSays("“Throwaway”; you can delete it in Settings › Profiles"), "It says where its profile is")
         confirmSpace.click()
         XCTAssertTrue(spaces.staticTexts["Office"].waitForNonExistence(timeout: 5))
 
@@ -1889,8 +1897,7 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         add(XCTAttachment(screenshot: app.windows.containing(.any, identifier: "profileList").firstMatch.screenshot()))
         XCTAssertFalse(app.popUpButtons["replacementProfilePicker"].exists, "No Space needs another profile")
-        XCTAssertTrue(app.sheets.staticTexts.matching(NSPredicate(format: "value CONTAINS 'the profile “Throwaway”' OR label CONTAINS 'the profile “Throwaway”'"))
-            .firstMatch.exists, "It asks about the profile, by name")
+        XCTAssertTrue(sheetSays("the profile “Throwaway”"), "It asks about the profile, by name")
         confirm.click()
         XCTAssertTrue(list.staticTexts["Throwaway"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(list.staticTexts["Default"].exists)

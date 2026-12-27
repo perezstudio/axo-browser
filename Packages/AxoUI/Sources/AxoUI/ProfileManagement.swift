@@ -18,6 +18,8 @@ extension BrowserModel {
     /// delete that too.
     func spaceDeletionMessage(for space: Space) -> String {
         let message = "Its tabs will be closed. Its profile and website data are kept."
+        // The Space as it is now: it can have moved to another profile since it was asked about.
+        let space = spaces.first { $0.id == space.id } ?? space
         guard allProfiles.count > 1, !spaces(using: space.profileID).contains(where: { $0.id != space.id }),
               let profile = allProfiles.first(where: { $0.id == space.profileID }) else { return message }
         return message + " No other Space uses the profile “\(profile.name)”; you can delete it in Settings › Profiles."

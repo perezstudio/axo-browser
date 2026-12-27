@@ -85,6 +85,13 @@ struct ProfileManagementTests {
         #expect(model.spaceDeletionMessage(for: space) == "Its tabs will be closed. Its profile and website data are kept."
             + " No other Space uses the profile “Work”; you can delete it in Settings › Profiles.")
 
+        // Asked with the record from before it moved, it goes by the profile the Space has now.
+        await model.moveSpace(space.id, toProfile: home.profileID)
+        try await waitUntil { model.spaces(using: home.profileID).count == 2 }
+        #expect(!model.spaceDeletionMessage(for: space).contains("Settings"), "Home uses its profile too")
+        await model.moveSpace(space.id, toProfile: work.id)
+        try await waitUntil { model.spaces(using: work.id).count == 1 }
+
         await model.moveSpace(home.id, toProfile: work.id)
         try await waitUntil { model.spaces(using: work.id).count == 2 }
         #expect(model.spaceDeletionMessage(for: space) == "Its tabs will be closed. Its profile and website data are kept.")
