@@ -1897,10 +1897,14 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         add(XCTAttachment(screenshot: app.windows.containing(.any, identifier: "profileList").firstMatch.screenshot()))
         XCTAssertFalse(app.popUpButtons["replacementProfilePicker"].exists, "No Space needs another profile")
-        XCTAssertTrue(sheetSays("the profile “Throwaway”"), "It asks about the profile, by name")
+        // A heading, whose text macOS gives as its label (its value is a number), of any type.
+        let question = app.descendants(matching: .any)["Delete the profile “Throwaway”?"]
+        let asksByName = question.exists
+        let sheet = asksByName ? "" : app.sheets.firstMatch.debugDescription
         confirm.click()
         XCTAssertTrue(list.staticTexts["Throwaway"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(list.staticTexts["Default"].exists)
+        XCTAssertTrue(asksByName, "It asks about the profile, by name: \(sheet)")
     }
 
     /// Settings › Spaces gives a Space a color and icon, adds a Space, renames it, and deletes it.
