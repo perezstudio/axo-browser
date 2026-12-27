@@ -87,15 +87,15 @@ struct SpaceSheets: ViewModifier {
                 NewSpaceSheet(model: model).windowAppearance()
             }
             .confirmationDialog(
-                "Delete “\(model.spaceToDelete?.name ?? "")”?",
+                BrowserModel.spaceDeletionTitle(for: model.spaceToDelete),
                 isPresented: Binding(get: { model.spaceToDelete != nil }, set: { if !$0 { model.spaceToDelete = nil } }),
                 presenting: model.spaceToDelete
             ) { space in
                 Button("Delete Space", role: .destructive) {
                     Task { await model.deleteSpace(space.id) }
                 }
-            } message: { _ in
-                Text("Its tabs will be closed. Its profile and website data are kept.")
+            } message: { space in
+                Text(model.spaceDeletionMessage(for: space))
             }
     }
 }

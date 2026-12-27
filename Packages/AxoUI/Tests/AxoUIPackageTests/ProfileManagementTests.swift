@@ -70,6 +70,26 @@ struct ProfileManagementTests {
         #expect(model.pool.liveWebView(for: tabID) !== oldWebView, "Its page reloads with the new profile's data")
     }
 
+    /// A Space and its profile often share a name, so each question says which one it deletes, and
+    /// the Space's says where its profile goes once nothing else uses it.
+    @Test func deleteQuestionsTellASpaceFromItsProfile() async throws {
+        let home = try #require(model.space)
+        try await waitUntil { model.allProfiles.count == 1 }
+        #expect(!model.spaceDeletionMessage(for: home).contains("Settings"), "The only profile can't be deleted")
+
+        let work = try #require(await model.addProfile(named: "Work", firstSpaceName: "Work"))
+        try await waitUntil { model.allProfiles.count == 2 && model.spaces.count == 2 }
+        let space = try #require(model.spaces(using: work.id).first)
+        #expect(BrowserModel.spaceDeletionTitle(for: space) == "Delete the Space “Work”?")
+        #expect(BrowserModel.profileDeletionTitle(for: work) == "Delete the profile “Work”?")
+        #expect(model.spaceDeletionMessage(for: space) == "Its tabs will be closed. Its profile and website data are kept."
+            + " No other Space uses the profile “Work”; you can delete it in Settings › Profiles.")
+
+        await model.moveSpace(home.id, toProfile: work.id)
+        try await waitUntil { model.spaces(using: work.id).count == 2 }
+        #expect(model.spaceDeletionMessage(for: space) == "Its tabs will be closed. Its profile and website data are kept.")
+    }
+
     @Test func spacesMoveBetweenProfiles() async throws {
         let home = try #require(model.space)
         let work = try #require(await model.addProfile(named: "Work"))

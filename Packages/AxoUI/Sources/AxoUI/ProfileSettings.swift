@@ -153,7 +153,7 @@ private struct DeleteProfileSheet: View {
     var body: some View {
         let spaces = model.spaces(using: profile.id)
         Form {
-            Text("Delete “\(profile.name)”?")
+            Text(BrowserModel.profileDeletionTitle(for: profile))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             Text("Its favorites, history, list of downloads, cookies, logins, and website data are deleted. Files you've downloaded stay, and downloads still running are cancelled. This can't be undone.")

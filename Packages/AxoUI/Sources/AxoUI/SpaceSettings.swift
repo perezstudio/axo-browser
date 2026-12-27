@@ -59,7 +59,7 @@ struct SpaceSettings: View {
             NewSpaceSheet(model: model)
         }
         .confirmationDialog(
-            "Delete “\(spaceToDelete?.name ?? "")”?",
+            BrowserModel.spaceDeletionTitle(for: spaceToDelete),
             isPresented: Binding(get: { spaceToDelete != nil }, set: { if !$0 { spaceToDelete = nil } }),
             presenting: spaceToDelete
         ) { space in
@@ -67,8 +67,8 @@ struct SpaceSettings: View {
                 selection = model.spaces.first { $0.id != space.id }?.id
                 Task { await model.deleteSpace(space.id) }
             }
-        } message: { _ in
-            Text("Its tabs will be closed. Its profile and website data are kept.")
+        } message: { space in
+            Text(model.spaceDeletionMessage(for: space))
         }
     }
 
