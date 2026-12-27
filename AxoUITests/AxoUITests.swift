@@ -1852,6 +1852,61 @@ final class AxoUITests: XCTestCase {
         XCTAssertTrue(list.staticTexts["Work"].exists)
     }
 
+    /// A profile whose Space was deleted, so none uses it, deletes from Settings › Profiles too,
+    /// without asking where its Spaces go.
+    @MainActor
+    func testDeletingAProfileNoSpaceUses() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar"].waitForExistence(timeout: 5))
+        app.typeKey(",", modifierFlags: .command)
+        AxoUITests.selectSettingsPane("profiles", in: app)
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 5), "The pane shows")
+        /// Whether the sheet open says `text`, which macOS gives as a text's value or its label.
+        func sheetSays(_ text: String) -> Bool {
+            app.sheets.staticTexts.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)).firstMatch.exists
+        }
+        let list = app.outlines["profileList"].exists ? app.outlines["profileList"] : app.tables["profileList"]
+        app.buttons["addProfileButton"].click()
+        let nameField = app.textFields["settingsNewProfileName"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.typeText("Throwaway")
+        let firstSpace = app.textFields["profileFirstSpaceField"]
+        firstSpace.click()
+        firstSpace.typeText("Office")
+        app.buttons["createProfileButton"].click()
+        XCTAssertTrue(list.staticTexts["Throwaway"].waitForExistence(timeout: 5))
+
+        AxoUITests.selectSettingsPane("spaces", in: app)
+        XCTAssertTrue(app.textFields["spaceNameSettingsField"].waitForExistence(timeout: 5), "The pane shows")
+        let spaces = app.outlines["spaceList"].exists ? app.outlines["spaceList"] : app.tables["spaceList"]
+        XCTAssertTrue(spaces.staticTexts["Office"].waitForExistence(timeout: 5))
+        spaces.staticTexts["Office"].click()
+        app.buttons["deleteSpaceButton"].click()
+        let confirmSpace = app.sheets.buttons["Delete Space"].firstMatch
+        XCTAssertTrue(confirmSpace.waitForExistence(timeout: 5))
+        XCTAssertTrue(sheetSays("the Space “Office”"), "It asks about the Space, by name")
+        XCTAssertTrue(sheetSays("“Throwaway”; you can delete it in Settings › Profiles"), "It says where its profile is")
+        confirmSpace.click()
+        XCTAssertTrue(spaces.staticTexts["Office"].waitForNonExistence(timeout: 5))
+
+        AxoUITests.selectSettingsPane("profiles", in: app)
+        XCTAssertTrue(list.staticTexts["Throwaway"].waitForExistence(timeout: 5), "Its profile stays")
+        list.staticTexts["Throwaway"].click()
+        app.buttons["deleteProfileButton"].click()
+        let confirm = app.buttons["confirmDeleteProfileButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        add(XCTAttachment(screenshot: app.windows.containing(.any, identifier: "profileList").firstMatch.screenshot()))
+        XCTAssertFalse(app.popUpButtons["replacementProfilePicker"].exists, "No Space needs another profile")
+        // A heading, whose text macOS gives as its label (its value is a number), of any type.
+        let question = app.descendants(matching: .any)["Delete the profile “Throwaway”?"]
+        let asksByName = question.exists
+        let sheet = asksByName ? "" : app.sheets.firstMatch.debugDescription
+        confirm.click()
+        XCTAssertTrue(list.staticTexts["Throwaway"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["Default"].exists)
+        XCTAssertTrue(asksByName, "It asks about the profile, by name: \(sheet)")
+    }
+
     /// Settings › Spaces gives a Space a color and icon, adds a Space, renames it, and deletes it.
     @MainActor
     func testSpacesInSettings() throws {

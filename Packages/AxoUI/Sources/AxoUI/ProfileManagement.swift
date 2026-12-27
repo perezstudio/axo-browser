@@ -8,6 +8,28 @@ extension BrowserModel {
         spaces.filter { $0.profileID == profileID }
     }
 
+    /// The question before deleting a Space. It says it's the Space, since a profile can have the
+    /// same name and asks a question of its own (``profileDeletionTitle(for:)``).
+    static func spaceDeletionTitle(for space: Space?) -> String {
+        "Delete the Space “\(space?.name ?? "")”?"
+    }
+
+    /// What deleting a Space does and keeps and, when no other Space uses its profile, where to
+    /// delete that too.
+    func spaceDeletionMessage(for space: Space) -> String {
+        let message = "Its tabs will be closed. Its profile and website data are kept."
+        // The Space as it is now: it can have moved to another profile since it was asked about.
+        let space = spaces.first { $0.id == space.id } ?? space
+        guard allProfiles.count > 1, !spaces(using: space.profileID).contains(where: { $0.id != space.id }),
+              let profile = allProfiles.first(where: { $0.id == space.profileID }) else { return message }
+        return message + " No other Space uses the profile “\(profile.name)”; you can delete it in Settings › Profiles."
+    }
+
+    /// The question before deleting a profile.
+    static func profileDeletionTitle(for profile: Profile) -> String {
+        "Delete the profile “\(profile.name)”?"
+    }
+
     /// Creates a profile with its first Space (#176) and shows that Space.
     @discardableResult
     public func addProfile(named name: String, firstSpaceName: String) async -> Profile? {
