@@ -97,6 +97,46 @@ final class AxoiOSUITests: XCTestCase {
         XCTAssertTrue(sidebar.staticTexts["Pond"].waitForExistence(timeout: 10))
     }
 
+    /// With no tab open, the iPad's page shows the day's photo with its credit, and New Tab, a
+    /// finger's size, in both orientations and after the command bar's keyboard goes.
+    @MainActor
+    func testTheIPadsEmptyPageShowsAPhoto() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "The iPhone shows its tabs view")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp()
+        let newTab = app.buttons["emptyStateNewTabButton"]
+        let credit = app.buttons["emptyStatePhotoCredit"]
+        XCTAssertTrue(newTab.waitForExistence(timeout: 10))
+        // A tap on nothing, so a system alert over Axo is declined (`setUp`) before the audit,
+        // which can't look past one.
+        app.staticTexts["All clear"].tap()
+        for (name, orientation) in [("landscape", UIDeviceOrientation.landscapeLeft), ("portrait", .portrait)] {
+            XCUIDevice.shared.orientation = orientation
+            let isTurned = NSPredicate { _, _ in
+                let window = app.windows.firstMatch.frame
+                return (window.width > window.height) == orientation.isLandscape
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isTurned, object: nil)], timeout: 10), .completed)
+            XCTAssertTrue(newTab.waitForExistence(timeout: 10))
+            XCTAssertTrue(credit.exists)
+            XCTAssertTrue(credit.label.hasPrefix("Photo by "), credit.label)
+            XCTAssertGreaterThanOrEqual(newTab.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(credit.frame.height, 44)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "iPad empty page, \(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection])
+
+        newTab.tap()
+        let field = app.textFields["commandField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("data:text/html,<title>Pond</title><p>Axolotls</p>\n")
+        XCTAssertTrue(app.descendants(matching: .any)["webContent"].waitForExistence(timeout: 10))
+        XCTAssertFalse(credit.exists, "A tab takes the photo's place")
+    }
+
     /// The iPhone's bar (#181): the address edits in the command bar, the ••• menu goes back
     /// and forward nearest the thumb, and moves the bar to the top and back.
     @MainActor

@@ -255,6 +255,8 @@ struct RecentTabsTests {
         _ = b
     }
 
+    #if os(macOS)
+    /// Mac only: the switcher starts from where the mouse is, which iOS has no way to ask.
     @Test func thePointerHighlightsOnlyOnceItMoves() async throws {
         let a = try await open("a")
         let b = try await open("b")
@@ -271,6 +273,7 @@ struct RecentTabsTests {
         #expect(model.recentSwitcher?.highlightedItem.id != b, "Rows scrolling under a resting pointer don't take it")
         model.cancelRecentTabSwitch()
     }
+    #endif
 
     @Test func aSplitIsOneRowForTheMenusToo() async throws {
         let a = try await open("a")

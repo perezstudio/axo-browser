@@ -6,7 +6,9 @@ import SwiftUI
 import Testing
 @testable import AxoUI
 
-@MainActor
+/// One at a time: reading every photo at once took all of Swift's threads, which the iOS
+/// Simulator's decoder then waited on forever. Axo reads one.
+@MainActor @Suite(.serialized)
 struct EmptyPagePhotoTests {
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -69,22 +71,22 @@ struct EmptyPagePhotoTests {
         #expect(line?.contains(photo.link.absoluteString) == true)
     }
 
-    #if os(macOS)
     /// White text reads (4.5:1) wherever the message and the credit can be, on every photo, before
-    /// and after it's read, in windows of every shape.
+    /// and after it's read, in windows of every shape, the iPad's too, and with large text.
     @Test(arguments: EmptyPagePhoto.all) func theTextReadsOnEveryPhoto(photo: EmptyPagePhoto) async throws {
         let url = try #require(photo.url)
         let image = try #require(await EmptyPagePhoto.read(url, maxPixelSize: 1440))
-        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420), CGSize(width: 700, height: 240)] {
+        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420), CGSize(width: 700, height: 240), CGSize(width: 1032, height: 1300), CGSize(width: 1056, height: 960)] {
             #expect(try worstContrast(photo, image, size) >= 4.5, "\(photo.id) at \(size)")
             #expect(try worstContrast(photo, nil, size) >= 4.5, "\(photo.id)'s color at \(size)")
         }
+        #expect(try worstContrast(photo, image, CGSize(width: 834, height: 1100), textHeight: 520) >= 4.5, "\(photo.id) with large text")
     }
 
     /// The lowest contrast white has with an area about a letter's size (12 pt), in the part of
     /// the page the text is in.
-    private func worstContrast(_ photo: EmptyPagePhoto, _ image: CGImage?, _ size: CGSize) throws -> Double {
-        let renderer = ImageRenderer(content: EmptyPageBackdrop(photo: photo, image: image).frame(width: size.width, height: size.height))
+    private func worstContrast(_ photo: EmptyPagePhoto, _ image: CGImage?, _ size: CGSize, textHeight: CGFloat = 178) throws -> Double {
+        let renderer = ImageRenderer(content: EmptyPageBackdrop(photo: photo, image: image, textHeight: textHeight).frame(width: size.width, height: size.height))
         let rendered = try #require(renderer.cgImage)
         let width = Int(size.width), height = Int(size.height)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -99,7 +101,7 @@ struct EmptyPagePhotoTests {
         }
         let inset = Int(EmptyPageBackdrop.inset), cell = 12
         var brightest = 0.0
-        for top in stride(from: height - inset - 150, to: height - inset - cell, by: cell) {
+        for top in stride(from: height - Int(textHeight), to: height - inset - cell, by: cell) {
             for left in stride(from: inset, to: width - inset - cell, by: cell) {
                 var sum = 0.0
                 for y in top..<(top + cell) {
@@ -114,6 +116,7 @@ struct EmptyPagePhotoTests {
         return 1.05 / (brightest + 0.05)
     }
 
+    #if os(macOS)
     /// Showing the page reads its photo once, at the size shown, not also before it knows its
     /// size.
     @Test func showingThePageReadsThePhotoOnce() async throws {
@@ -135,6 +138,7 @@ struct EmptyPagePhotoTests {
         }
         #expect(sizes == [1440])
     }
+    #endif
 
     /// A read that was given up on isn't done.
     @Test func aCancelledReadDoesNothing() async throws {
@@ -146,5 +150,4 @@ struct EmptyPagePhotoTests {
         read.cancel()
         #expect(await read.value)
     }
-    #endif
 }

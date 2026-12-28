@@ -188,16 +188,13 @@ struct MobilePage: View {
                     .ignoresSafeArea(edges: isPhone && barPlacement == .bottom && !model.isFindBarVisible ? .top : [])
                     .accessibilityIdentifier("webContent")
                     .pageProblem(for: tab.id, model: model)
+            } else if isPhone {
+                PlainEmptyPage(model: model)
+            } else if model.space != nil {
+                EmptyPage(model: model)
             } else {
-                ContentUnavailableView {
-                    Label("No Tab Open", axoSymbol: "safari")
-                } description: {
-                    Text("Open a tab to start browsing.")
-                } actions: {
-                    Button("New Tab") { model.beginNewTab() }
-                        .accessibilityIdentifier("emptyStateNewTabButton")
-                }
-                .accessibilityIdentifier("emptyState")
+                // Starting: the tabs aren't read yet, so nothing says there are none.
+                Color.clear
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
