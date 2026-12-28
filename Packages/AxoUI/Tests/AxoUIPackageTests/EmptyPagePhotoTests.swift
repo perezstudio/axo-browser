@@ -76,9 +76,15 @@ struct EmptyPagePhotoTests {
     @Test(arguments: EmptyPagePhoto.all) func theTextReadsOnEveryPhoto(photo: EmptyPagePhoto) async throws {
         let url = try #require(photo.url)
         let image = try #require(await EmptyPagePhoto.read(url, maxPixelSize: 1440))
-        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420), CGSize(width: 700, height: 240), CGSize(width: 1032, height: 1300), CGSize(width: 1056, height: 960)] {
+        for size in [CGSize(width: 1150, height: 800), CGSize(width: 1900, height: 1000), CGSize(width: 420, height: 800), CGSize(width: 900, height: 420), CGSize(width: 700, height: 240)] {
             #expect(try worstContrast(photo, image, size) >= 4.5, "\(photo.id) at \(size)")
             #expect(try worstContrast(photo, nil, size) >= 4.5, "\(photo.id)'s color at \(size)")
+        }
+        // The iPad's text reaches higher: the home indicator is under it, the buttons are taller,
+        // and in a narrow page the credit is under New Tab.
+        for (size, textHeight) in [(CGSize(width: 1032, height: 1300), 210.0), (CGSize(width: 1056, height: 960), 210),
+                                   (CGSize(width: 500, height: 1100), 270), (CGSize(width: 320, height: 960), 270)] {
+            #expect(try worstContrast(photo, image, size, textHeight: textHeight) >= 4.5, "\(photo.id) on iPad at \(size)")
         }
         #expect(try worstContrast(photo, image, CGSize(width: 834, height: 1100), textHeight: 520) >= 4.5, "\(photo.id) with large text")
     }
@@ -137,6 +143,44 @@ struct EmptyPagePhotoTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(sizes == [1440])
+    }
+    #endif
+
+    #if os(macOS)
+    /// The shade is at full strength behind all the text, also where the text wraps and reaches
+    /// higher than usual, as large text does on iPad.
+    @Test func theShadeReachesAsHighAsTheText() async throws {
+        let model = BrowserModel(store: try TabStore.makeInMemory(), pool: WebViewPool(makeDataStore: { _ in .nonPersistent() }))
+        // A white picture, so what's drawn beside the text is the shade alone.
+        let context = try #require(CGContext(data: nil, width: 1440, height: 960, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: 1440, height: 960))
+        let white = try #require(context.makeImage())
+        let size = NSSize(width: 130, height: 800)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = NSHostingView(rootView: PhotoEmptyPage(model: model, readPhoto: { _, _ in white }).frame(width: size.width, height: size.height))
+        window.contentView = view
+
+        /// How many points up from the bottom edge the shade is at full strength.
+        func fullShade() throws -> Int {
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let scale = Double(bitmap.pixelsHigh) / size.height
+            func brightness(_ up: Int) -> Double {
+                Double(bitmap.colorAt(x: Int(6 * scale), y: bitmap.pixelsHigh - 1 - Int(Double(up) * scale))?.greenComponent ?? 0)
+            }
+            // Nothing to measure until the picture is drawn, at full strength.
+            guard brightness(Int(size.height) - 5) > 0.95 else { return 0 }
+            let full = brightness(5)
+            return (5..<Int(size.height)).first { brightness($0) > full + 0.02 } ?? 0
+        }
+        let textHeight = NSHostingController(rootView: PhotoEmptyPage(model: model).message).sizeThatFits(in: size).height
+        #expect(textHeight > 230, "Taller than the usual shade covers")
+        try await waitUntilAsync { try fullShade() >= Int(textHeight) }
     }
     #endif
 

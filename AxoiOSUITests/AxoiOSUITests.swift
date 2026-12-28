@@ -98,7 +98,7 @@ final class AxoiOSUITests: XCTestCase {
     }
 
     /// With no tab open, the iPad's page shows the day's photo with its credit, and New Tab, a
-    /// finger's size, in both orientations and after the command bar's keyboard goes.
+    /// finger's size, in both orientations, and again when the command bar closes without a tab.
     @MainActor
     func testTheIPadsEmptyPageShowsAPhoto() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "The iPhone shows its tabs view")
@@ -120,8 +120,15 @@ final class AxoiOSUITests: XCTestCase {
             XCTAssertTrue(newTab.waitForExistence(timeout: 10))
             XCTAssertTrue(credit.exists)
             XCTAssertTrue(credit.label.hasPrefix("Photo by "), credit.label)
-            XCTAssertGreaterThanOrEqual(newTab.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(credit.frame.height, 44)
+            // Frames can come a fraction of a point short.
+            XCTAssertGreaterThanOrEqual(newTab.frame.height, 43.5)
+            XCTAssertGreaterThanOrEqual(credit.frame.height, 43.5)
+            // Above the text's shade there's only the photo; its placeholder is one flat color.
+            let isDrawn = NSPredicate { _, _ in
+                MainActor.assumeIsolated { Self.shadeRange(inTopOf: app.descendants(matching: .any)["emptyState"]) > 0.1 }
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isDrawn, object: nil)], timeout: 10), .completed,
+                           "The photo is drawn, \(name)")
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "iPad empty page, \(name)"
             shot.lifetime = .keepAlways
@@ -129,12 +136,40 @@ final class AxoiOSUITests: XCTestCase {
         }
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection])
 
+        let place = newTab.frame
         newTab.tap()
         let field = app.textFields["commandField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let typing = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        typing.name = "iPad empty page, command bar"
+        typing.lifetime = .keepAlways
+        add(typing)
+        app.buttons["commandCancelButton"].tap()
+        XCTAssertTrue(newTab.waitForExistence(timeout: 5))
+        XCTAssertEqual(newTab.frame.midY, place.midY, accuracy: 1)
+
+        newTab.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("data:text/html,<title>Pond</title><p>Axolotls</p>\n")
         XCTAssertTrue(app.descendants(matching: .any)["webContent"].waitForExistence(timeout: 10))
         XCTAssertFalse(credit.exists, "A tab takes the photo's place")
+    }
+
+    /// How far apart the lightest and darkest parts of the top 40% of `element` are, from 0 to 1.
+    @MainActor
+    private static func shadeRange(inTopOf element: XCUIElement) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        // Within its edges, clear of what's beside it.
+        let area = CGRect(x: Double(image.width) * 0.1, y: Double(image.height) * 0.1,
+                          width: Double(image.width) * 0.8, height: Double(image.height) * 0.3).integral
+        guard let part = image.cropping(to: area) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: part.width,
+                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        return Double((pixels.max() ?? 0) - (pixels.min() ?? 0)) / 255
     }
 
     /// The iPhone's bar (#181): the address edits in the command bar, the ••• menu goes back

@@ -114,7 +114,8 @@ struct PhotoEmptyPage: View {
         }
     }
 
-    private var message: some View {
+    /// The words, New Tab, and the credit. Not private, so a test can measure it.
+    var message: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .bottom, spacing: 24) {
                 words
