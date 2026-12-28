@@ -10,7 +10,7 @@ import Testing
 /// The docked sidebar shows whenever the split view says it does, also when AppKit leaves the
 /// view around it hidden (`SidebarRepair`). Each test has a window of its own, off screen.
 @MainActor @Suite(.serialized) struct SidebarRepairTests {
-    private struct Browser {
+    @MainActor private struct Browser {
         let model: BrowserModel
         let window: NSWindow
         let split: NSSplitViewController
