@@ -1,9 +1,8 @@
 import SwiftUI
 
-// Mac only for now; iPad's empty page is still the plain one.
-#if os(macOS)
-/// The page's area while no tab is open: the day's photo over the whole card with a short message
-/// and New Tab, or the plain empty state (Settings › General › Empty page).
+/// The page's area while no tab is open, on the Mac and iPad: the day's photo over all of it with
+/// a short message and New Tab, or the plain empty state (Settings › General › Empty page; iPad
+/// has no setting for it until iOS Settings, #185).
 struct EmptyPage: View {
     let model: BrowserModel
     @AppStorage(EmptyPageStyle.storageKey) private var style = EmptyPageStyle.photo
@@ -11,11 +10,17 @@ struct EmptyPage: View {
     var body: some View {
         switch style {
         case .photo: PhotoEmptyPage(model: model)
-        case .plain: plain
+        case .plain: PlainEmptyPage(model: model)
         }
     }
+}
 
-    private var plain: some View {
+/// The system's plain empty state, with New Tab. The iPhone always has this one: its tabs view is
+/// what shows with no tab open.
+struct PlainEmptyPage: View {
+    let model: BrowserModel
+
+    var body: some View {
         ContentUnavailableView {
             Label("No Tab Open", axoSymbol: "safari")
         } description: {
@@ -39,8 +44,11 @@ struct PhotoEmptyPage: View {
     @State private var photo = EmptyPagePhoto.photo(on: .now)
     @State private var picture: Picture?
     @State private var size = CGSize.zero
+    /// How far up from the page's bottom edge the message reaches.
+    @State private var messageReach: CGFloat = 0
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// A photo as read, so a new day's never shows the old picture under its name.
     private struct Picture {
@@ -63,10 +71,21 @@ struct PhotoEmptyPage: View {
     private var image: CGImage? { picture?.photoID == photo.id ? picture?.image : nil }
 
     var body: some View {
-        EmptyPageBackdrop(photo: photo, image: image)
-            .overlay(alignment: .bottom) { message }
+        // The message lies over the page, so it never makes a small window's page larger.
+        Color.clear
+            .overlay(alignment: .bottom) {
+                // Measured with the safe area under it (the iPad's home indicator), which the
+                // photo fills.
+                message.onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { messageReach = $0 }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
+            .background {
+                EmptyPageBackdrop(photo: photo, image: image, textHeight: messageReach)
+                    .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
+                    .ignoresSafeArea(edges: .bottom)
+            }
+            // The keyboard, up for the command bar on iPad, covers the message rather than pushing it.
+            .ignoresSafeArea(.keyboard)
             // The request as it was when this task was made: read in the task, it's the latest one,
             // which the first task (before the size is known) would then read as well.
             .task(id: request) { [request] in
@@ -74,6 +93,10 @@ struct PhotoEmptyPage: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
                 photo = EmptyPagePhoto.photo(on: .now)
+            }
+            // iPad can miss midnight while Axo is in the background.
+            .onChange(of: scenePhase) {
+                if scenePhase == .active { photo = EmptyPagePhoto.photo(on: .now) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("emptyState")
@@ -91,7 +114,8 @@ struct PhotoEmptyPage: View {
         }
     }
 
-    private var message: some View {
+    /// The words, New Tab, and the credit. Not private, so a test can measure it.
+    var message: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .bottom, spacing: 24) {
                 words
@@ -109,6 +133,13 @@ struct PhotoEmptyPage: View {
         .environment(\.colorScheme, .dark)
     }
 
+    #if os(iOS)
+    /// The least height a finger needs.
+    private static let controlHeight: CGFloat = 44
+    #else
+    private static let controlHeight: CGFloat = 34
+    #endif
+
     private var words: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("All clear")
@@ -121,11 +152,13 @@ struct PhotoEmptyPage: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("New Tab")
+                    #if os(macOS)
                     Text("⌘T").opacity(0.8)
+                    #endif
                 }
                 .font(.body.weight(.medium))
                 .padding(.horizontal, 16)
-                .frame(height: 34)
+                .frame(minHeight: Self.controlHeight)
                 .contentShape(.capsule)
             }
             // Not `.glass`, whose text fades on the photo while the window is inactive.
@@ -142,7 +175,13 @@ struct PhotoEmptyPage: View {
         Button {
             Task { await model.openTab(url: photo.link) }
         } label: {
-            Text(photo.credit).font(.callout)
+            Text(photo.credit)
+                .font(.callout)
+                #if os(iOS)
+                // A finger's target around the small text.
+                .frame(minHeight: Self.controlHeight)
+                .contentShape(.rect)
+                #endif
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -158,12 +197,19 @@ struct PhotoEmptyPage: View {
 struct EmptyPageBackdrop: View {
     let photo: EmptyPagePhoto
     let image: CGImage?
+    /// How far up from the bottom edge the text reaches, which grows with the text size.
+    var textHeight: CGFloat = 0
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// The text's distance from the page's edges.
     static let inset: CGFloat = 28
-    /// How far up from the page's bottom the shade reaches.
-    static let shadeHeight: CGFloat = 320
+    /// How far down the shade reaches its full strength, as a part of its height.
+    static let fullShade = 0.4
+
+    /// How far up from the page's bottom the shade reaches: at full strength behind all the text.
+    static func shadeHeight(behind textHeight: CGFloat) -> CGFloat {
+        max(320, textHeight / (1 - fullShade))
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -187,11 +233,11 @@ struct EmptyPageBackdrop: View {
         .overlay(alignment: .bottom) {
             LinearGradient(stops: [
                 .init(color: .black.opacity(0), location: 0),
-                .init(color: .black.opacity(shade), location: 0.4),
+                .init(color: .black.opacity(shade), location: Self.fullShade),
                 .init(color: .black.opacity(shade), location: 1),
             ], startPoint: .top, endPoint: .bottom)
                 // As tall in a short window, whose top it runs past, so the text stays on it.
-                .frame(height: Self.shadeHeight)
+                .frame(height: Self.shadeHeight(behind: textHeight))
         }
         .clipped()
         .allowsHitTesting(false)
@@ -200,4 +246,3 @@ struct EmptyPageBackdrop: View {
 
     private var shade: Double { contrast == .increased ? min(photo.shade + 0.25, 0.9) : photo.shade }
 }
-#endif
