@@ -661,7 +661,8 @@ NS_SWIFT_UI_ACTOR
 /// place in its window, so extensions still list it (as `discarded`, also when it joins a window
 /// later), as Chrome discards tabs to save memory. It loads its current entry again when shown, or
 /// with `-loadIfDiscarded`. Returns whether the page is now discarded: NO when there's nothing to
-/// discard (already discarded, or closed) or Chromium skipped it (a navigation about to commit).
+/// discard (already discarded, or closed), Chromium skipped it (a navigation about to commit), or
+/// the page has never been in a window, since Chromium discards only tabs.
 /// Don't discard a page that's showing.
 - (BOOL)discard;
 /// Whether the page is discarded, until it loads again.
@@ -672,7 +673,7 @@ NS_SWIFT_UI_ACTOR
 
 /// Back and forward history, serialized in Chrome's session format, for Duplicate Tab (handed to
 /// a new page's `-restoreNavigationState:`). `nil` before the page has committed a navigation.
-/// (Hibernation uses `-discard`, which keeps history in the page.)
+/// (Hibernation uses `-discard`, which keeps history in the page, and this when that says no.)
 @property(nonatomic, readonly, nullable) NSData* navigationState;
 /// Restores history saved from `navigationState` and loads its current entry. Only on a page with
 /// no history of its own yet (a new page); otherwise, or for data it can't read, it does nothing.

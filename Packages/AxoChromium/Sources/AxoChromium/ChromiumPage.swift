@@ -77,9 +77,9 @@ final class ChromiumPage: NSObject, EnginePage {
     var canGoBack: Bool { page?.canGoBack ?? false }
     var canGoForward: Bool { page?.canGoForward ?? false }
 
-    /// The engine's serialized history, or `nil` while Chromium doesn't support saving it yet.
-    /// Hibernation doesn't need it: Chromium pages are discarded (``discard()``), which keeps
-    /// their history.
+    /// The engine's serialized history, or `nil` for a page that has loaded nothing. A discarded
+    /// page (``discard()``) keeps its history itself; this is for Duplicate Tab, and for
+    /// hibernating a page the engine won't discard.
     var interactionState: Any? { page?.navigationState }
 
     /// Discards the page as Chrome discards a tab: its renderer goes, the page stays, with its
