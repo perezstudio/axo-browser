@@ -384,6 +384,8 @@ public struct BrowserWindow: View {
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
+                // Shows the sidebar when AppKit says it's shown but left it hidden.
+                .background { SidebarRepair().accessibilityHidden(true) }
                 // The content alone: the theme behind it stays for the Library.
                 .modifier(LibrarySidebarFade(library: model.library))
                 // The footer's Downloads and the address bar's extensions and summary are the

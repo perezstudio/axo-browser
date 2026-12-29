@@ -50,7 +50,7 @@ struct PageLayerTests {
             Self.pageFrame(in: window).map { abs($0.maxY - (top - 8)) < 1 && abs($0.minX - 8) < 1 && abs($0.minY - 8) < 1 } ?? false
         }
         split.toggleSidebar(nil)
-        try await Self.waitUntil("the sidebar shows again") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the sidebar shows again") { Self.isOnScreen(sidebar) }
 
         // With the sidebar's address bar hidden, the toolbar comes back, with the page below it.
         model.setSidebarAddressBarShown(false)
@@ -176,7 +176,7 @@ struct PageLayerTests {
         let split = try #require(Self.splitController(in: window.contentView))
         let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
         if sidebar.isCollapsed { split.toggleSidebar(nil) }
-        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the sidebar shows") { Self.isOnScreen(sidebar) }
 
         func edgeViews() -> [NSView] {
             // AppKit's own views for the divider and the shadow (AxoUI's `SplitViewEdge`).
@@ -192,7 +192,7 @@ struct PageLayerTests {
         split.toggleSidebar(nil)
         try await Self.waitUntil("the sidebar collapses") { sidebar.isCollapsed }
         split.toggleSidebar(nil)
-        try await Self.waitUntil("the sidebar shows again") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the sidebar shows again") { Self.isOnScreen(sidebar) }
         try await Self.waitUntil("the edge stays see-through after showing the sidebar again") {
             let views = edgeViews()
             return !views.isEmpty && views.allSatisfy { $0.alphaValue == 0 }
@@ -237,7 +237,7 @@ struct PageLayerTests {
         let split = try #require(Self.splitController(in: window.contentView))
         let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
         if sidebar.isCollapsed { split.toggleSidebar(nil) }
-        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the sidebar shows") { Self.isOnScreen(sidebar) }
         func scrollViews(in view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { $0.documentView is NSTableView ? [$0] : [] } ?? [])
                 + view.subviews.flatMap(scrollViews(in:))
@@ -456,7 +456,7 @@ struct PageLayerTests {
         let split = try #require(Self.splitController(in: window.contentView))
         let sidebar = try #require(split.splitViewItems.first { $0.behavior == .sidebar })
         if sidebar.isCollapsed { split.toggleSidebar(nil) }
-        try await Self.waitUntil("the sidebar shows") { !sidebar.isCollapsed }
+        try await Self.waitUntil("the sidebar shows") { Self.isOnScreen(sidebar) }
 
         func tables(in view: NSView) -> [NSTableView] {
             (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables(in:))
@@ -1197,6 +1197,12 @@ struct PageLayerTests {
         return nil
     }
 
+    /// Whether the sidebar shows: its item says so and AppKit didn't leave its view hidden, which
+    /// `SidebarRepair` puts right a moment later.
+    private static func isOnScreen(_ sidebar: NSSplitViewItem) -> Bool {
+        !sidebar.isCollapsed && !sidebar.viewController.view.isHiddenOrHasHiddenAncestor
+    }
+
     /// What the browser window shows, for a wait that timed out: these tests share one window,
     /// so a timeout often means an earlier test left it in another state.
     private static func windowState() -> String {
@@ -1207,7 +1213,7 @@ struct PageLayerTests {
             "Library open: \(model.library.isOpen)",
             "Space: \(model.space?.name ?? "none") of \(model.spaces.map(\.name))",
             "tabs: \(model.tabs.map(\.title)), selected: \(model.selectedTabID.map { id in model.tabs.first { $0.id == id }?.title ?? "a favorite" } ?? "none")",
-            "sidebar collapsed: \(sidebar.map { "\($0.isCollapsed)" } ?? "no sidebar"), width: \(sidebar?.viewController.view.frame.width ?? -1)",
+            "sidebar collapsed: \(sidebar.map { "\($0.isCollapsed)" } ?? "no sidebar"), width: \(sidebar?.viewController.view.frame.width ?? -1), on screen: \(sidebar.map(isOnScreen) ?? false)",
             "floating sidebar: \(model.isFloatingSidebarShown), first run: \(model.firstRun != nil)",
             "window: \(window.frame), key: \(window.isKeyWindow), visible: \(window.isVisible)",
         ].joined(separator: "; ")
